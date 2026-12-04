@@ -13,6 +13,7 @@
 
 component: tv
 note: LG 43" UR75-size LCD TV on a slim wall bracket (F15)
+model: 'LG 43" 4K UHD TV'
 device: { kind: tv, label: TV, screen: screen, image: screens/screensaver.svg }
 params:
   w: "967mm"        # LG spec

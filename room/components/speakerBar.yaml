@@ -5,6 +5,7 @@
 
 component: speakerBar
 note: Cyber Acoustics CA-2890, 210 x 66 x 95 mm with its clamp (F6; colour assumed)
+model: "Cyber Acoustics CA-2890"
 params:
   w: "210mm"
   h: "50mm"

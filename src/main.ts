@@ -106,7 +106,7 @@ async function apply(source: RoomSource) {
     if (firstLoad && params.get('view') === 'plan') viewer.setPlanView(true);
     const cam = vecFromUrl('cam'), look = vecFromUrl('look');
     if (firstLoad && cam && look) viewer.controls.setPose(cam, look);
-    $('time-now').onclick = () => sun && setTime(nowMinutes(sun));
+    $('time-now').onclick = () => sun && setTime(nowMinutes());
     firstLoad = false;
   } catch (err) {
     console.error('[room] failed to load room:', err);

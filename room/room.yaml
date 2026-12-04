@@ -171,7 +171,7 @@ environment:
     lon: 77.59
     utcOffset: 5.5
     northOffsetDeg: 0              # placeholder: top wall faces north
-    time: "11:00"
+    time: now                      # the visitor's own clock (browser timezone); "HH:MM" pins it
     intensity: 3.5
 
 camera:
@@ -650,6 +650,7 @@ scene:
       - id: monitorLeft
         note: F3 Dell P2725QE
         use: monitor
+        model: Dell P2725QE
         movable: true   # rides on the F2 arm
         device: { kind: monitor, label: Monitor, screen: screen, image: screens/blog.jpg }
         link:
@@ -672,6 +673,7 @@ scene:
       - id: monitorRight
         note: F4 Dell U2424HE
         use: monitor
+        model: Dell U2424HE
         movable: true   # rides on the F2 arm
         device: { kind: monitor, label: Monitor, screen: screen, image: screens/projects.jpg }
         link:

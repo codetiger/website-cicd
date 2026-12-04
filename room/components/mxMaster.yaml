@@ -17,6 +17,7 @@
 
 component: mxMaster
 note: Logitech MX Master 3S, graphite (F22)
+model: "Logitech MX Master 3S"
 params:
   l: "124.9mm"      # Logitech spec
   w: "84.3mm"       # Logitech spec

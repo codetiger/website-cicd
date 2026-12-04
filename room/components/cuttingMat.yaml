@@ -8,6 +8,7 @@
 
 component: cuttingMat
 note: Self-healing PVC cutting mat, A3 450 x 300 mm (F8; thickness and corner radius assumed)
+model: "A3 self-healing cutting mat"
 params:
   w: "30cm"         # across (x)
   l: "45cm"         # along (z)

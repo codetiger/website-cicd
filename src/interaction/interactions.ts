@@ -22,12 +22,18 @@ const DEG = Math.PI / 180;
 /** Atomberg Renesa speeds 1..5 (rpm, approximate). */
 const FAN_RPM = [0, 120, 175, 230, 285, 340];
 
-type Target =
+type Target = (
   | { kind: 'board'; board: Board; dist: number }
   | { kind: 'drawer'; drawer: Drawer; dist: number }
   | { kind: 'curtain'; sim: ClothSim; dist: number; point: THREE.Vector3 }
   | { kind: 'thing'; thing: Thing & { kind: 'loose' | 'monitor' }; dist: number; point: THREE.Vector3 }
-  | { kind: 'link'; spot: LinkSpot; dist: number };
+  | { kind: 'link'; spot: LinkSpot; dist: number }
+  /** Something that only has a name (`model:`): pointing at it says what it is, a click does nothing. */
+  | { kind: 'model'; dist: number }
+) & {
+  /** What is under the pointer, when it has a make and model. */
+  model?: ModelSpot;
+};
 
 /** A press on something that can be held: it becomes a hold once the pointer moves or stays down. */
 interface Press {
@@ -57,6 +63,15 @@ interface Module {
   x: number;
 }
 /** Something that links to another page (`link:` in the room file): a click opens a popover to go there. */
+/** A thing with a `model:`, found by where the pointer lands on it (the static ones are merged away). */
+interface ModelSpot {
+  node: THREE.Object3D;
+  model: string;
+  /** Its meshes' boxes, each in the frame of the nearest node that stays in the tree (so moving parts follow). */
+  parts: { frame: THREE.Object3D; box: THREE.Box3 }[];
+  /** Volume of all its parts: when several hold the point, the smallest wins (a webcam on a monitor). */
+  volume: number;
+}
 interface LinkSpot {
   path: string;
   node: THREE.Object3D;
@@ -163,6 +178,7 @@ export class Interactions {
   private linkPanel: LinkPopover;
   private boards: Board[] = [];
   private links: LinkSpot[] = [];
+  private models: ModelSpot[] = [];
   private lights: LightCircuit[] = [];
   private indicators: { circuit: string; glow: Glow }[] = [];
   private fans: Fan[] = [];
@@ -326,6 +342,13 @@ export class Interactions {
       if (link) this.links.push(this.makeLink(path, node, link));
     }
 
+    // things with a make and model, smallest first
+    this.models = [];
+    room.root.traverse((node) => {
+      if (typeof node.userData.model === 'string') this.models.push(this.makeModel(node, node.userData.model));
+    });
+    this.models.sort((a, b) => a.volume - b.volume);
+
     // devices
     for (const [path, node] of registry) {
       const def = node.userData.device as DeviceDef | undefined;
@@ -477,6 +500,52 @@ export class Interactions {
     return { path, node, link, center, normal, proxy };
   }
 
+  private makeModel(node: THREE.Object3D, model: string): ModelSpot {
+    const parts: ModelSpot['parts'] = [];
+    let volume = 0;
+    node.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh || !isShown(mesh)) return;
+      // the merge takes static meshes out of the tree, but their groups stay: the
+      // nearest movable one (a fan rotor, the keyboard tray) or the thing itself
+      let frame: THREE.Object3D = node;
+      for (let a = mesh.parent; a && a !== node; a = a.parent) {
+        if (a.userData.movable) { frame = a; break; }
+      }
+      mesh.geometry.computeBoundingBox();
+      const toFrame = new THREE.Matrix4().copy(frame.matrixWorld).invert().multiply(mesh.matrixWorld);
+      // a hair bigger, so a hit on a face is surely inside
+      const box = mesh.geometry.boundingBox!.clone().applyMatrix4(toFrame).expandByScalar(0.0005);
+      const size = box.getSize(new THREE.Vector3());
+      volume += size.x * size.y * size.z;
+      parts.push({ frame, box });
+    });
+    return { node, model, parts, volume };
+  }
+
+  /**
+   * The make and model at a world point: the smallest thing with a `model:` that has a
+   * part within `tol` (m) of it. With `near`, only things it is part of or that are part
+   * of it count (the résumé lies on the desk mat but is not the desk mat).
+   */
+  private modelAt(point: THREE.Vector3, tol: number, near: THREE.Object3D | null): ModelSpot | undefined {
+    const inv = new THREE.Matrix4();
+    const local = new THREE.Vector3();
+    for (const m of this.models) {
+      if (near && !isUnder(m.node, near) && !isUnder(near, m.node)) continue;
+      let frame: THREE.Object3D | null = null;
+      for (const p of m.parts) {
+        if (p.frame !== frame) {
+          frame = p.frame;
+          local.copy(point).applyMatrix4(inv.copy(frame.matrixWorld).invert());
+        }
+        if (p.box.distanceToPoint(local) <= tol) return m;
+      }
+    }
+    // a target that is itself a thing with a model (a monitor), wherever on it the ray landed
+    return near ? this.models.find((m) => isUnder(near, m.node)) : undefined;
+  }
+
   private makeDevice(path: string, node: THREE.Object3D, def: DeviceDef): Device {
     const d: Device = {
       path, def, node,
@@ -620,7 +689,9 @@ export class Interactions {
       const r = this.viewer.renderer.domElement.getBoundingClientRect();
       this.pointer = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     }
-    const target = this.pick(locked ? new THREE.Vector2(0, 0) : this.pointer);
+    const picked = this.pick(locked ? new THREE.Vector2(0, 0) : this.pointer);
+    // something that only has a name does nothing when clicked
+    const target = picked?.kind === 'model' ? null : picked;
     if (!target) {
       if (this.panel.isOpen || this.linkPanel.isOpen) {
         this.closePanel();
@@ -806,6 +877,9 @@ export class Interactions {
     const hits = this.raycaster.intersectObject(room.root, true).filter((h) => isShown(h.object));
     const first = hits[0];
     let best: Target | null = null;
+    // the nearest surface under the pointer, for what it is (its make and model)
+    // (a mesh hit is exact; a physics collider can stand a few mm proud of its meshes)
+    let at: { point: THREE.Vector3; dist: number; tol: number } | null = first ? { point: first.point, dist: first.distance, tol: 0 } : null;
     if (first) {
       for (let a: THREE.Object3D | null = first.object; a; a = a.parent) {
         const it = a.userData.interact as { action?: string } | undefined;
@@ -826,6 +900,8 @@ export class Interactions {
     const ph = this.physics.raycast(ray.origin, ray.direction, REACH, true);
     if (ph && ph.dist < firstDist) {
       firstDist = ph.dist;
+      // the mesh just behind a collider is the same thing, and exact
+      if (!first || first.distance - ph.dist > 0.03) at = { point: ph.point, dist: ph.dist, tol: 0.005 };
       best = null;
       const th = ph.thing;
       if (th?.kind === 'loose' || th?.kind === 'monitor') best = { kind: 'thing', thing: th, dist: ph.dist, point: ph.point };
@@ -845,10 +921,26 @@ export class Interactions {
       const h = this.raycaster.intersectObject(l.proxy, false)[0];
       if (h && h.distance <= firstDist + 0.004 && (!best || h.distance < best.dist)) best = { kind: 'link', spot: l, dist: h.distance };
     }
-    return best;
+    if (!at) return best;
+    const model = this.modelAt(at.point, at.tol, best && this.nodeOf(best));
+    if (best) return model ? { ...best, model } : best;
+    return model ? { kind: 'model', dist: at.dist, model } : null;
   }
 
-  private hintFor(t: Target) {
+  /** The node a target acts on. */
+  private nodeOf(t: Target): THREE.Object3D | null {
+    switch (t.kind) {
+      case 'board': return t.board.node;
+      case 'drawer': return t.drawer.root;
+      case 'curtain': return t.sim.half;
+      case 'link': return t.spot.node;
+      case 'thing': return t.thing.kind === 'monitor' ? t.thing.object : t.thing.loose.src.node;
+      case 'model': return null;
+    }
+  }
+
+  private hintFor(t: Target): { title: string; action: string } {
+    if (t.kind === 'model') return { title: t.model?.model ?? '', action: '' };
     const link = this.linkOf(t);
     if (link) {
       const open = this.linkPanel.openPath === link.path;
@@ -987,20 +1079,32 @@ export class Interactions {
       document.body.classList.remove('pointing');
       return;
     }
-    const { title, action } = this.hintFor(this.hover);
-    const key = `${title}|${action}`;
+    const hint = this.hintFor(this.hover);
+    const model = this.hover.kind === 'model' ? undefined : this.hover.model;
+    // what it is, then what it does: a link keeps its name first when the model is
+    // the linked thing itself (the monitors are the blog and the projects); anything
+    // else is named by its model, e.g. the keyboard over "Keyboard drawer", the
+    // webcam over "Blog"
+    const linkFirst = model && this.linkOf(this.hover)?.node === model.node;
+    const [title, sub] = !model ? [hint.title, ''] : linkFirst ? [hint.title, model.model] : [model.model, hint.title];
+    const key = `${title}|${sub}|${hint.action}`;
     if (el.dataset.key !== key) {
       el.dataset.key = key;
-      const t = document.createElement('span');
-      t.className = 'ph-title';
-      t.textContent = title;
-      const a = document.createElement('span');
-      a.className = 'ph-action';
-      a.textContent = action;
-      el.replaceChildren(t, a);
+      const line = (cls: string, text: string) => {
+        const span = document.createElement('span');
+        span.className = cls;
+        span.textContent = text;
+        return span;
+      };
+      el.replaceChildren(
+        line('ph-title', title),
+        ...(sub ? [line('ph-sub', sub)] : []),
+        ...(hint.action ? [line('ph-action', hint.action)] : []),
+      );
     }
     el.hidden = false;
-    document.body.classList.add('pointing');
+    // only things that do something on a click get the pointing hand
+    document.body.classList.toggle('pointing', this.hover.kind !== 'model');
     if (this.viewer.controls.locked || !this.pointer) {
       el.style.left = '50%';
       el.style.top = 'calc(var(--view-h, 100vh) / 2 + 18px)';

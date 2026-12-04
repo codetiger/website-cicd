@@ -11,6 +11,7 @@
 
 component: macMini
 note: Mac mini M2 Pro in a black wall cradle (F18)
+model: "Apple Mac mini (M2 Pro, 2023)"
 device: { kind: computer, label: Mac mini }
 params:
   w: "197mm"        # Apple spec

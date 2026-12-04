@@ -28,7 +28,7 @@ export function sunAt(date: Date, sun: SunDef): SunState {
   return { dir, altitudeDeg, daylight };
 }
 
-/** Minutes since local midnight (in the room's UTC offset) -> Date. */
+/** Minutes since midnight at the room (its UTC offset), on today's date -> Date. */
 export function dateAtMinutes(minutes: number, sun: SunDef): Date {
   const offsetMs = sun.utcOffset * 3600_000;
   let y: number, m: number, d: number;
@@ -36,20 +36,25 @@ export function dateAtMinutes(minutes: number, sun: SunDef): Date {
     [y, m, d] = sun.date.split('-').map(Number);
     m -= 1;
   } else {
-    const local = new Date(Date.now() + offsetMs);
-    [y, m, d] = [local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()];
+    // today, as the visitor's own calendar has it (the slider is their clock)
+    const today = new Date();
+    [y, m, d] = [today.getFullYear(), today.getMonth(), today.getDate()];
   }
   return new Date(Date.UTC(y, m, d) + minutes * 60_000 - offsetMs);
 }
 
-/** Current minutes since midnight in the room's timezone. */
-export function nowMinutes(sun: SunDef): number {
-  const local = new Date(Date.now() + sun.utcOffset * 3600_000);
-  return local.getUTCHours() * 60 + local.getUTCMinutes();
+/**
+ * Minutes since midnight on the visitor's own clock (the browser's timezone), so
+ * the room shows the light of their time of day: evening for them is evening in
+ * the room, wherever they are.
+ */
+export function nowMinutes(): number {
+  const now = new Date();
+  return now.getHours() * 60 + now.getMinutes();
 }
 
 export function initialMinutes(sun: SunDef): number {
-  if (!sun.time || sun.time === 'now') return nowMinutes(sun);
+  if (!sun.time || sun.time === 'now') return nowMinutes();
   const [h, m] = sun.time.split(':').map(Number);
   return h * 60 + m;
 }

@@ -25,8 +25,34 @@ body.locked #app canvas { cursor: none; }
   padding: 10px 12px;
 }
 
+/* the notch: black, flush with the top edge, rounded below and flared into the edge
+   above (the ::before/::after "ears"), the name in it. Over the loading screen too. */
+.notch {
+  --ear: 9px;
+  position: fixed; top: 0; left: 50%; z-index: 21; transform: translateX(-50%);
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 7px 28px 9px; border-radius: 0 0 16px 16px;
+  background: #000; color: #f4f2ee; text-align: center; white-space: nowrap;
+  pointer-events: none; user-select: none; -webkit-user-select: none;
+}
+.notch::before, .notch::after {
+  content: ''; position: absolute; top: 0; width: var(--ear); height: var(--ear);
+}
+.notch::before { right: 100%; background: radial-gradient(circle at 0 100%, transparent calc(var(--ear) - 0.5px), #000 var(--ear)); }
+.notch::after { left: 100%; background: radial-gradient(circle at 100% 100%, transparent calc(var(--ear) - 0.5px), #000 var(--ear)); }
+.notch-name { margin: 0; font-size: 13px; font-weight: 600; line-height: 1.2; letter-spacing: 0.01em; }
+.notch-site { margin: 0; font-size: 10.5px; line-height: 1.2; letter-spacing: 0.08em; color: var(--muted); }
+body.plan .notch { display: none; }
+@media (max-width: 640px) {
+  .notch { padding: 6px 20px 8px; }
+  .notch-name { font-size: 12px; }
+  .notch-site { font-size: 10px; }
+}
+
 .hud { top: 14px; left: 14px; padding: 6px; border-radius: 12px; transition: opacity 0.3s; }
 body.locked .hud { opacity: 0.35; }
+/* narrow screens: the HUD drops below the notch instead of running under it */
+@media (max-width: 640px) { .hud { top: 54px; } }
 .hud-bar { display: flex; align-items: center; gap: 4px; }
 /* a control: its picture over a word */
 .ctl { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 2px 8px; }
@@ -177,6 +203,7 @@ body.plan .stick { display: none; }
   white-space: nowrap;
 }
 .pick-hint .ph-title { font-weight: 600; font-size: 12px; }
+.pick-hint .ph-sub { color: var(--muted); font-size: 11px; }
 .pick-hint .ph-action { color: var(--accent); font-size: 11px; }
 body.plan .pick-hint, .pick-hint[hidden] { display: none; }
 

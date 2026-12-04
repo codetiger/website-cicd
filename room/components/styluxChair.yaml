@@ -22,6 +22,7 @@
 
 component: styluxChair
 note: Stylux ergonomic office chair, high back, Black & Grey (F31)
+model: "The Sleep Company Stylux"
 params:
   seatH: "46cm"       # seat top above the floor; chart 43-49 cm (setting assumed)
   recline: 0          # degrees past upright, 0-30 (90-120°); upright assumed

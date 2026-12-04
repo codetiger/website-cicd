@@ -311,14 +311,14 @@
               "type": "number",
               "minimum": -12,
               "maximum": 14,
-              "description": "Hours, for the time slider"
+              "description": "Hours: the room's timezone, where the sun is for a time on the slider"
             },
             "northOffsetDeg": {
               "description": "Compass bearing the room's -z axis faces",
               "type": "number"
             },
             "time": {
-              "description": "\"now\" or \"HH:MM\" local time",
+              "description": "\"now\" (the visitor's clock, in the browser's timezone) or \"HH:MM\"",
               "type": "string",
               "pattern": "^(now|\\d{1,2}:\\d{2})$"
             },
@@ -2675,6 +2675,10 @@
             "title"
           ],
           "additionalProperties": false
+        },
+        "model": {
+          "description": "Make and model shown when pointing at it, e.g. \"Logitech MX Keys S\". The smallest thing with a model round the point wins, so a webcam on a monitor shows its own",
+          "type": "string"
         }
       },
       "additionalProperties": false

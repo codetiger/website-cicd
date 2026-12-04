@@ -322,6 +322,7 @@ export interface NodeDef {
   device?: z.infer<typeof DeviceS>;
   physics?: z.infer<typeof PhysicsS>;
   link?: z.infer<typeof LinkS>;
+  model?: string;
 }
 export type InteractDef = z.infer<typeof InteractS>;
 export type ClothDef = z.infer<typeof ClothS>;
@@ -376,6 +377,10 @@ const nodeFields = () => ({
     device: DeviceS.optional().describe('An appliance powered through electrical feeds; the viewer switches it on and off'),
     physics: PhysicsS.optional().describe('A loose object moved by the physics simulation (it is kept out of the static merge and the bake)'),
     link: LinkS.optional().describe('A link to another page: a click opens a popover with a button that goes there. Works on fixed things and on the monitors on the arm (they can still be dragged)'),
+    model: z
+      .string()
+      .optional()
+      .describe('Make and model shown when pointing at it, e.g. "Logitech MX Keys S". The smallest thing with a model round the point wins, so a webcam on a monitor shows its own'),
 });
 
 export const NodeS: z.ZodType<NodeDef> = z.lazy(() => z.strictObject(nodeFields()));
@@ -446,13 +451,13 @@ export const EnvironmentS = z.strictObject({
     .strictObject({
       lat: z.number().min(-90).max(90),
       lon: z.number().min(-180).max(180),
-      utcOffset: z.number().min(-12).max(14).describe('Hours, for the time slider'),
+      utcOffset: z.number().min(-12).max(14).describe('Hours: the room\'s timezone, where the sun is for a time on the slider'),
       northOffsetDeg: z.number().optional().describe('Compass bearing the room\'s -z axis faces'),
       time: z
         .string()
         .regex(/^(now|\d{1,2}:\d{2})$/)
         .optional()
-        .describe('"now" or "HH:MM" local time'),
+        .describe('"now" (the visitor\'s clock, in the browser\'s timezone) or "HH:MM"'),
       date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
       intensity: z.number().min(0).optional(),
       shadowMapSize: z.number().int().min(256).max(8192).optional(),

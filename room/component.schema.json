@@ -1964,6 +1964,10 @@
       ],
       "additionalProperties": false
     },
+    "model": {
+      "description": "Make and model shown when pointing at it, e.g. \"Logitech MX Keys S\". The smallest thing with a model round the point wins, so a webcam on a monitor shows its own",
+      "type": "string"
+    },
     "materials": {
       "description": "Materials this component needs; the room file can override them by name",
       "type": "object",
@@ -4816,6 +4820,10 @@
             "title"
           ],
           "additionalProperties": false
+        },
+        "model": {
+          "description": "Make and model shown when pointing at it, e.g. \"Logitech MX Keys S\". The smallest thing with a model round the point wins, so a webcam on a monitor shows its own",
+          "type": "string"
         }
       },
       "additionalProperties": false

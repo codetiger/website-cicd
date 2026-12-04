@@ -12,6 +12,7 @@
 
 component: mxKeys
 note: Logitech MX Keys S, graphite (F20)
+model: "Logitech MX Keys S"
 params:
   w: "430.2mm"      # Logitech spec
   d: "131.63mm"     # Logitech spec

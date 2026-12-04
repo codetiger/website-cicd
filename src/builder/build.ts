@@ -248,6 +248,7 @@ export function buildRoom(def: ResolvedRoomDef): BuiltRoom {
       ...(cur.device && { device: cur.device }),
       ...(cur.physics && { physics: cur.physics, movable: true }),
       ...(cur.link && { link: cur.link }),
+      ...(cur.model && { model: cur.model }),
     };
     if (cur.visible === false) obj.visible = false;
     try {

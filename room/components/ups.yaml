@@ -11,6 +11,7 @@
 
 component: ups
 note: APC Back-UPS 600VA BX600C-IN, 107 x 218 x 237 mm (F17)
+model: "APC Back-UPS 600VA (BX600C-IN)"
 device: { kind: ups, label: UPS }
 params:
   w: "107mm"        # published

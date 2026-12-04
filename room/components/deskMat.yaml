@@ -5,6 +5,7 @@
 
 component: deskMat
 note: Premium vegan leather desk mat, 90 x 45 cm, 2.4 mm (F7; corner radius assumed)
+model: "Vegan leather desk mat, 90 × 45 cm"
 params:
   w: "45cm"         # across (x)
   l: "90cm"         # along (z)

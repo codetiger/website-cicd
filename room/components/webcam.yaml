@@ -5,6 +5,7 @@
 
 component: webcam
 note: Logitech Brio 500, 110 x 31.5 x 31.5 mm body, 51.5 mm tall with the clip (F5)
+model: "Logitech Brio 500"
 params:
   w: "110mm"
   size: "31.5mm"    # body height and depth

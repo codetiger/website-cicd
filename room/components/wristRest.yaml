@@ -14,6 +14,7 @@
 
 component: wristRest
 note: Tukzer gel memory foam wrist rest, black (F21)
+model: "Tukzer gel memory foam wrist rest"
 params:
   l: "17in"         # Tukzer listing (keyboard piece)
   w: "3.4in"        # Tukzer listing
