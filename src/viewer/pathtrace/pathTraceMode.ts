@@ -14,6 +14,12 @@ import { SkyEquirect } from './skyEquirect';
  * materials, moved things and the curtains are noticed by polling the scene each
  * frame and restart the accumulation.
  *
+ * Everything that moves (chair, ball, monitors, drawers, rockers) is merged by
+ * optimizeStaticMeshes into skinned meshes sharing one skeleton: moving a thing
+ * moves its bone, not a mesh. The tracer poses skinned geometry only when the
+ * scene is captured, so moved bones (like rewritten curtain vertices) rebuild the
+ * scene once they have been still for a moment.
+ *
  * What it changes in the shared scene while active (undone by `exit()`):
  * the sky dome, interaction overlays and helpers leave the scene (WebGL
  * shaders/lines the tracer cannot read), the mirror's Reflector shader becomes a
@@ -23,16 +29,31 @@ import { SkyEquirect } from './skyEquirect';
 
 /** Bulb radius given to spot lights (m): a point light casts razor-sharp shadows. */
 const SPOT_RADIUS = 0.03;
+/**
+ * How long after a reset (camera moved, light switched) only the low-res preview
+ * renders (ms). It accumulates meanwhile, so it is less noisy when shown.
+ */
+const PREVIEW_MS = 300;
 /** Exposure step for [ and ] (stops). */
 const EV_STEP = 0.5;
-/** Curtains and other rewritten geometry: rebuild once they have been still this long (ms). */
-const GEOMETRY_SETTLE_MS = 300;
+/** Moved things and rewritten geometry (curtains): rebuild once they have been still this long (ms). */
+const POSE_SETTLE_MS = 300;
+/**
+ * Smallest change of a matrix element that counts as moved (m, or ~rad). A
+ * disturbed physics body (the chair) can keep jittering by ~1e-5 for ever, which
+ * would otherwise restart the render every frame or never let a rebuild settle.
+ */
+const MOVE_TOLERANCE = 5e-4;
 
 export interface PathTraceOptions {
   /** Stop accumulating at this many samples per pixel. */
   maxSamples: number;
   /** Starting exposure on top of the viewer's (stops). */
   ev: number;
+  /** Render resolution as a fraction of the canvas (CSS pixels); the image is interpolated up. */
+  scale: number;
+  /** Average samples per pixel the full-res image needs before it replaces the preview. */
+  minSamples: number;
 }
 
 /** Starts the mode, or explains in the badge why it cannot run (no WebGPU). */
@@ -80,13 +101,15 @@ class PathTraceMode implements RenderOverride {
   private meshes: THREE.Mesh[] = [];
   private materials: THREE.Material[] = [];
   private dynamic: THREE.Mesh[] = [];
+  /** Bones of the merged moving meshes (one per movable thing). */
+  private bones: THREE.Object3D[] = [];
   private lightWatch = new Watch();
   private materialWatch = new Watch();
-  private transformWatch = new Watch();
-  private geometryWatch = new Watch();
+  private transformWatch = new Watch(MOVE_TOLERANCE);
+  private poseWatch = new Watch(MOVE_TOLERANCE);
   private envWatch = new Watch();
-  private geometryChangedAt = 0;
-  private geometryPending = false;
+  private poseChangedAt = 0;
+  private posePending = false;
 
   constructor(
     private viewer: Viewer,
@@ -124,7 +147,8 @@ class PathTraceMode implements RenderOverride {
     if (!(this.renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend) {
       throw new Error('WebGPU is unavailable (three fell back to WebGL)');
     }
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    // CSS pixels, then `scale` of those: converges far faster than the raster's retina size
+    this.renderer.setPixelRatio(1);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.AgXToneMapping;
     new ResizeObserver(() => this.resize()).observe(this.container);
@@ -132,6 +156,9 @@ class PathTraceMode implements RenderOverride {
 
     this.tracer = new WebGPUPathTracer(this.renderer);
     this.tracer.maxSamples = this.opts.maxSamples;
+    this.tracer.renderScale = this.opts.scale;
+    this.tracer.minSamples = this.opts.minSamples;
+    this.tracer.renderDelay = PREVIEW_MS;
     this.tracer.addEventListener('progress', (e) => this.onProgress(e as unknown as ProgressEvent));
     await this.enter();
   }
@@ -167,11 +194,11 @@ class PathTraceMode implements RenderOverride {
       camera.updateMatrixWorld();
       t.updateCamera();
     }
-    if (this.geometryChanged()) {
-      this.geometryChangedAt = performance.now();
-      this.geometryPending = true;
-    } else if (this.geometryPending && performance.now() - this.geometryChangedAt > GEOMETRY_SETTLE_MS) {
-      this.geometryPending = false;
+    if (this.poseChanged()) {
+      this.poseChangedAt = performance.now();
+      this.posePending = true;
+    } else if (this.posePending && performance.now() - this.poseChangedAt > POSE_SETTLE_MS) {
+      this.posePending = false;
       this.refitDynamic();
       this.build();
       return;
@@ -216,7 +243,7 @@ class PathTraceMode implements RenderOverride {
       await this.tracer.setScene(scene, camera);
       this.hasScene = true;
       this.updateEnvironment();
-      console.info(`[rt] scene captured in ${(performance.now() - t0).toFixed(0)} ms (${this.meshes.length} meshes, ${this.lights.length} lights)`);
+      console.info(`[rt] scene captured in ${(performance.now() - t0).toFixed(0)} ms (${this.meshes.length} meshes, ${this.bones.length} moving things, ${this.lights.length} lights)`);
     };
     const p = run()
       .catch((err) => {
@@ -248,6 +275,7 @@ class PathTraceMode implements RenderOverride {
     this.lights = [];
     this.meshes = [];
     this.dynamic = [];
+    const bones = new Set<THREE.Object3D>();
     const materials = new Set<THREE.Material>();
     scene.traverse((o) => {
       const reflector = o as THREE.Mesh & { isReflector?: boolean };
@@ -270,22 +298,25 @@ class PathTraceMode implements RenderOverride {
       if (mesh.isMesh) {
         if (!insideFanRotor(mesh)) this.meshes.push(mesh);
         if (mesh.userData.cloth || mesh.userData.dynamicGeometry || mesh.parent?.userData.cloth) this.dynamic.push(mesh);
+        const skinned = mesh as THREE.SkinnedMesh;
+        if (skinned.isSkinnedMesh) for (const b of skinned.skeleton.bones) if (!insideFanRotor(b)) bones.add(b);
         for (const m of [mesh.material].flat()) materials.add(m);
       }
     });
     this.materials = [...materials];
+    this.bones = [...bones];
 
     this.savedEnvironment = scene.environment;
     this.envWatch.reset();
     this.envChanged(); // draws the sky texture
     scene.environment = this.sky.texture;
 
-    for (const w of [this.lightWatch, this.materialWatch, this.transformWatch, this.geometryWatch]) w.reset();
+    for (const w of [this.lightWatch, this.materialWatch, this.transformWatch, this.poseWatch]) w.reset();
     this.lightsChanged();
     this.materialsChanged();
     this.transformsChanged();
-    this.geometryChanged();
-    this.geometryPending = false;
+    this.poseChanged();
+    this.posePending = false;
   }
 
   private restoreScene() {
@@ -381,7 +412,10 @@ class PathTraceMode implements RenderOverride {
     });
   }
 
-  /** Moved things and visibility; the spinning fan rotor is left out (it would never converge). */
+  /**
+   * Unmerged meshes moved or shown/hidden (the merged moving things are bones:
+   * see poseChanged). The spinning fan rotor is left out: it would never converge.
+   */
   private transformsChanged() {
     return this.transformWatch.sample((w) => {
       for (const mesh of this.meshes) {
@@ -391,12 +425,14 @@ class PathTraceMode implements RenderOverride {
     });
   }
 
-  private geometryChanged() {
-    return this.geometryWatch.sample((w) => {
+  /** Things moved (their bones) or curtain vertices rewritten: both need a rebuild. */
+  private poseChanged() {
+    return this.poseWatch.sample((w) => {
       for (const mesh of this.dynamic) {
         const pos = mesh.geometry.getAttribute('position');
         w((pos as THREE.BufferAttribute).version ?? 0, pos.count);
       }
+      for (const b of this.bones) w(...b.matrixWorld.elements);
     });
   }
 
@@ -411,7 +447,7 @@ class PathTraceMode implements RenderOverride {
       const s = e.samples;
       const max = this.opts.maxSamples;
       this.setStatus(
-        `RT · ${Math.floor(s.avg)}${max > 0 ? ` / ${max}` : ''} spp · ${(s.renderTime / 1000).toFixed(1)} s` +
+        `RT ${this.renderSize()} · ${Math.floor(s.avg)}${max > 0 ? ` / ${max}` : ''} spp · ${(s.renderTime / 1000).toFixed(1)} s` +
           (max > 0 && s.min >= max ? ' · done' : ''),
       );
     }
@@ -433,6 +469,12 @@ class PathTraceMode implements RenderOverride {
   private updateButtons() {
     this.toggleBtn.textContent = this.active ? 'raster' : 'path trace';
     this.saveBtn.disabled = !this.active;
+  }
+
+  /** The full-res image's size, as the tracer derives it from the canvas. */
+  private renderSize() {
+    const s = this.opts.scale;
+    return `${Math.floor(s * this.canvas.width)}×${Math.floor(s * this.canvas.height)}`;
   }
 
   private resize() {
@@ -473,12 +515,18 @@ function insideFanRotor(o: THREE.Object3D) {
   return false;
 }
 
-/** Remembers a list of numbers between frames and says when it changed. */
+/**
+ * Remembers a list of numbers and says when it changed by more than `tolerance`.
+ * The comparison is against the values last reported as changed, not last frame's,
+ * so a slow drift still adds up to a change.
+ */
 class Watch {
   private prev = new Float64Array(0);
   private next = new Float64Array(256);
   private n = 0;
   private fresh = true;
+
+  constructor(private tolerance = 0) {}
 
   reset() {
     this.fresh = true;
@@ -488,8 +536,10 @@ class Watch {
     this.n = 0;
     fill(this.write);
     const changed = this.fresh || this.n !== this.prev.length || !this.same();
-    if (this.n !== this.prev.length) this.prev = new Float64Array(this.n);
-    this.prev.set(this.next.subarray(0, this.n));
+    if (changed) {
+      if (this.n !== this.prev.length) this.prev = new Float64Array(this.n);
+      this.prev.set(this.next.subarray(0, this.n));
+    }
     this.fresh = false;
     return changed;
   }
@@ -504,7 +554,8 @@ class Watch {
   };
 
   private same() {
-    for (let i = 0; i < this.n; i++) if (this.prev[i] !== this.next[i]) return false;
+    const tol = this.tolerance;
+    for (let i = 0; i < this.n; i++) if (Math.abs(this.prev[i] - this.next[i]) > tol) return false;
     return true;
   }
 }

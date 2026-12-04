@@ -119,15 +119,26 @@ async function apply(source: RoomSource) {
 /**
  * Hidden experiment: ?rt path traces the room on WebGPU (T switches back to the
  * normal renderer, [ and ] change the exposure). ?rt=256 stops at 256 samples per
- * pixel (default 1024, 0 = never); ?ev=1 sets the starting exposure (default +2 stops).
+ * pixel (default 1024, 0 = never); ?ev=1 sets the starting exposure (default +2 stops);
+ * ?rtscale=0.75 renders at 3/4 of the window's CSS pixels (default 0.5); ?rtmin=32 shows
+ * the low-res preview until the full image has 32 samples per pixel (default 8).
  * Its own chunk: nobody else downloads it.
  */
 async function startPathTrace() {
-  const n = Number(params.get('rt'));
-  const maxSamples = params.get('rt') !== '' && Number.isFinite(n) && n >= 0 ? Math.floor(n) : 1024;
-  const ev = Number(params.get('ev') ?? NaN);
+  /** A number URL param within [min, max], or the default. */
+  const num = (key: string, def: number, min: number, max: number) => {
+    const raw = params.get(key);
+    const v = raw === null || raw === '' ? NaN : Number(raw);
+    return Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : def;
+  };
+  const opts = {
+    maxSamples: Math.floor(num('rt', 1024, 0, 1e6)),
+    ev: num('ev', 2, -10, 10),
+    scale: num('rtscale', 0.5, 0.1, 2),
+    minSamples: Math.floor(num('rtmin', 8, 0, 1024)),
+  };
   const { startPathTrace } = await import('./viewer/pathtrace/pathTraceMode');
-  const mode = await startPathTrace(viewer, $('app'), { maxSamples, ev: Number.isFinite(ev) ? ev : 2 });
+  const mode = await startPathTrace(viewer, $('app'), opts);
   if (import.meta.env.DEV && mode) Object.assign(window, { pathTrace: mode });
 }
 
