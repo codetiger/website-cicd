@@ -18,7 +18,7 @@ const SUBSTEPS = 2;
 const ITERATIONS = 5;
 const THICKNESS = 0.008; // keeps the cloth this far off surfaces
 const DRAW_TIME = 2.4; // seconds to draw a half fully open or closed
-const DAMP = 0.99; // air drag per substep
+const DRAG = 3; // air drag (1/s): heavy curtain fabric loses a swing in about a second
 
 /**
  * Position-based cloth for one curtain half (the curtain generator's grid).
@@ -26,10 +26,14 @@ const DAMP = 0.99; // air drag per substep
  * - The top row hangs from the hooks: it is pinned to the generator's
  *   tailored shape at the current `draw`, which slides along the rail.
  * - Particles are held by inextensible links (across at the fabric spacing,
- *   down at the row spacing): cloth cannot stretch but buckles freely. Gravity
- *   pulls it down and a soft pull draws it towards the tailored folds, firm
- *   under the hooks and loose at the hem, so the hem lags and swings and the
- *   cloth settles into neat pleats.
+ *   down at the row spacing): cloth cannot stretch but buckles freely. Each
+ *   particle is also kept within its hanging length of the hook above it
+ *   (a long-range attachment), so the weight of the fabric below never
+ *   stretches it and it does not bounce up and down like elastic.
+ * - Gravity pulls it down and air drag slows it. A soft pull draws it back
+ *   into the tailored folds, firm under the hooks and loose at the hem; it
+ *   moves the cloth without adding speed, so it settles into neat pleats
+ *   instead of springing past them.
  * - It collides with the wall behind (always) and with collider boxes.
  * - It sleeps when still, so a curtain at rest costs nothing.
  * - Things moving through it (the walker, a thrown ball: `touch`) push it
@@ -46,13 +50,16 @@ export class ClothSim {
   private rows: number;
   private pos: Float32Array;
   private prev: Float32Array;
+  private start: Float32Array; // pos at the start of the frame, to tell real motion
   private out: Float32Array; // the mesh's position attribute (full grid)
   private normals: Float32Array;
   private normalSign = 1;
+  private hooks: THREE.Mesh | null;
   private target: Float32Array; // tailored shape (full grid)
   private cons: Int32Array;
   private rest: Float32Array;
   private pull: Float32Array;
+  private hang: Float32Array; // per row: fabric length from the hooks
   private gravity = new THREE.Vector3();
   private toCol: { m: number[]; inv: number[]; box: THREE.Box3; reach: THREE.Box3 }[] = [];
   private wallZ: number;
@@ -93,6 +100,8 @@ export class ClothSim {
       }
     }
     this.prev = Float32Array.from(this.pos);
+    this.hooks = (half.getObjectByName('hooks') as THREE.Mesh | undefined) ?? null;
+    this.start = Float32Array.from(this.pos);
     this.draw = this.from = this.to = layout.draw;
 
     const c: number[] = [], r: number[] = [];
@@ -105,6 +114,9 @@ export class ClothSim {
     }
     this.cons = Int32Array.from(c);
     this.rest = Float32Array.from(r);
+
+    this.hang = new Float32Array(rows);
+    for (let j = 0; j < rows; j++) this.hang[j] = ys[0] - ys[j];
 
     this.pull = new Float32Array(rows);
     for (let j = 0; j < rows; j++) this.pull[j] = 9 - 6.5 * Math.sqrt(j / (rows - 1));
@@ -229,13 +241,16 @@ export class ClothSim {
       const e = this.t < 0.5 ? 4 * this.t ** 3 : 1 - (-2 * this.t + 2) ** 3 / 2;
       this.draw = this.from + (this.to - this.from) * e;
       this.layout.placeHooks(this.draw);
+      if (this.hooks) this.hooks.geometry.computeBoundingBox();
     }
     this.layout.shapeAt(this.draw, this.target);
 
     const { pos, prev, target, cons, rest, cols, rows } = this;
+    this.start.set(pos);
     const fullCols = this.layout.cols;
     const h = dt / SUBSTEPS;
     const gx = this.gravity.x * h * h, gy = this.gravity.y * h * h, gz = this.gravity.z * h * h;
+    const damp = Math.exp(-DRAG * h);
     for (let s = 0; s < SUBSTEPS; s++) {
       for (let j = 0; j < rows; j++) {
         const k = 1 - Math.exp(-h * this.pull[j]);
@@ -259,13 +274,15 @@ export class ClothSim {
             pos[p + 2] += (ht.z - pos[p + 2]) * 0.5;
             continue;
           }
-          const vx = (pos[p] - prev[p]) * DAMP, vy = (pos[p + 1] - prev[p + 1]) * DAMP, vz = (pos[p + 2] - prev[p + 2]) * DAMP;
-          prev[p] = pos[p];
-          prev[p + 1] = pos[p + 1];
-          prev[p + 2] = pos[p + 2];
-          pos[p] += vx + gx + (target[q] - pos[p]) * k;
-          pos[p + 1] += vy + gy + (target[q + 1] - pos[p + 1]) * k;
-          pos[p + 2] += vz + gz + (target[q + 2] - pos[p + 2]) * k;
+          const vx = (pos[p] - prev[p]) * damp, vy = (pos[p + 1] - prev[p + 1]) * damp, vz = (pos[p + 2] - prev[p + 2]) * damp;
+          // the pull towards the folds moves both, so it shifts the cloth without giving it speed
+          const px = (target[q] - pos[p]) * k, py = (target[q + 1] - pos[p + 1]) * k, pz = (target[q + 2] - pos[p + 2]) * k;
+          prev[p] = pos[p] + px;
+          prev[p + 1] = pos[p + 1] + py;
+          prev[p + 2] = pos[p + 2] + pz;
+          pos[p] = prev[p] + vx + gx;
+          pos[p + 1] = prev[p + 1] + vy + gy;
+          pos[p + 2] = prev[p + 2] + vz + gz;
         }
       }
       // inextensible links: only pull together when stretched
@@ -299,20 +316,41 @@ export class ClothSim {
           }
         }
       }
+      this.attach();
       this.collide();
     }
+    // how far it really moved this frame (pos - prev also holds the corrections of a cloth at rest)
     let moved = 0;
     for (let p = cols * 3; p < pos.length; p++) {
-      const d = Math.abs(pos[p] - prev[p]);
+      const d = Math.abs(pos[p] - this.start[p]);
       if (d > moved) moved = d;
     }
 
     this.writeMesh();
-    if (this.held < 0 && this.t >= 1 && moved < 3e-5) this.still += dt;
+    if (this.held < 0 && this.t >= 1 && moved < 0.004 * dt) this.still += dt;
     else this.still = 0;
     this.updateBounds();
     if (this.still > 0.5) this.awake = false;
     return true;
+  }
+
+  /** Long-range attachments: no particle may be further from its column's hook than the fabric between them. */
+  private attach() {
+    const { pos, cols, rows, hang } = this;
+    for (let j = 1; j < rows; j++) {
+      const r = hang[j];
+      for (let i = 0; i < cols; i++) {
+        const p = (j * cols + i) * 3, t = i * 3;
+        if (p === this.held * 3) continue;
+        const dx = pos[p] - pos[t], dy = pos[p + 1] - pos[t + 1], dz = pos[p + 2] - pos[t + 2];
+        const len2 = dx * dx + dy * dy + dz * dz;
+        if (len2 <= r * r) continue;
+        const f = r / Math.sqrt(len2);
+        pos[p] = pos[t] + dx * f;
+        pos[p + 1] = pos[t + 1] + dy * f;
+        pos[p + 2] = pos[t + 2] + dz * f;
+      }
+    }
   }
 
   /** Simulated columns go straight in; the ones between follow the tailored fold. */
@@ -335,6 +373,9 @@ export class ClothSim {
     geo.getAttribute('position').needsUpdate = true;
     this.gridNormals();
     geo.getAttribute('normal').needsUpdate = true;
+    // picking tests a ray against the box first: it must follow the cloth, or only
+    // where the curtain hung at load could be clicked
+    geo.computeBoundingBox();
   }
 
   private gridNormals() {
