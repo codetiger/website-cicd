@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=../component.schema.json
+#
+# E1-E6 Legrand Myrius 2-module 6/16 A three-pin socket (Indian pattern: earth hole
+# at the top, live and neutral below). Use inside a switchPlate and set `slot`.
+# Local frame: origin at the centre of its two slots on the plate front, +z out.
+
+component: socketModule
+note: Legrand Myrius 2-module 6/16 A socket (E1-E6)
+at: ["($slot + 1 - $M / 2) * $mw", 0, $pt]
+children:
+  - id: face
+    geo: { box: { size: ["2 * $mw - 0.8mm", "$mh - 0.8mm", "1.5mm"] } }
+    at: [0, 0, "0.75mm"]
+    mat: plateWhite
+  - id: earth
+    geo: { cylinder: { r: "3.4mm", h: "0.3mm", segments: 20 } }
+    rot: [90, 0, 0]
+    at: [0, "9mm", "1.6mm"]
+    mat: plateHole
+  - id: pin
+    note: live and neutral
+    geo: { cylinder: { r: "2.6mm", h: "0.3mm", segments: 16 } }
+    rot: [90, 0, 0]
+    at: ["9.5mm", "-6.5mm", "1.6mm"]
+    mirror: [x]
+    mat: plateHole

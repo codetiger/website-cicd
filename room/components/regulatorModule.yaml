@@ -1,0 +1,28 @@
+# yaml-language-server: $schema=../component.schema.json
+#
+# E1 Legrand Myrius 2-module step fan regulator with a rotary knob.
+# Use inside a switchPlate and set `slot`.
+# Local frame: origin at the centre of its two slots on the plate front, +z out.
+
+component: regulatorModule
+note: Legrand Myrius 2-module fan regulator (E1)
+at: ["($slot + 1 - $M / 2) * $mw", 0, $pt]
+children:
+  - id: face
+    geo: { box: { size: ["2 * $mw - 0.8mm", "$mh - 0.8mm", "1.5mm"] } }
+    at: [0, 0, "0.75mm"]
+    mat: plateWhite
+  - id: knob
+    note: turns to set the speed (pointer up = step 1, clockwise to step 5)
+    movable: true
+    at: [0, 0, "1.5mm"]
+    children:
+      - id: body
+        geo: { cylinder: { rTop: "11mm", rBottom: "12mm", h: "7mm", segments: 32 } }
+        rot: [90, 0, 0]
+        at: [0, 0, "3.5mm"]
+        mat: plateWhite
+      - id: pointer
+        geo: { box: { size: ["1.5mm", "7mm", "0.4mm"] } }
+        at: [0, "5mm", "7.2mm"]
+        mat: plateSeam

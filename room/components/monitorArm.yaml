@@ -1,0 +1,48 @@
+# yaml-language-server: $schema=../component.schema.json
+#
+# F2 Jin Office "Dual Monitor Heavy Duty Gas Spring Arm Desk Mount"
+# = LUMI LDT52-C024. Built by the `ldtDualArm` generator
+# (src/builder/generators/ldtDualArm.ts), which solves the joints so each VESA
+# plate lands on its monitor and warns when the real arm could not get there.
+#
+# Local frame: origin at the centre of the posts on the desk surface;
+# -x faces the user, +x is the desk's back edge, -z is the left monitor.
+#
+# Datasheet (LUMI LDT52-C024 sheet, dimension drawing):
+#   posts 92 mm apart; lower arm 170 mm post axis to elbow axis
+#   forearm 235-290 mm elbow axis to head axis; head axis to VESA face 54 mm
+#   VESA centre 255-550 mm above the desk; VESA 75/100, plate 115 mm
+#   tilt +-45, swivel +-90, rotation +-180; clamp / grommet 10-45 mm
+#   1-15 kg per arm, 17-35" screens; aluminium, steel, plastic; space grey
+#   1020 x 130 x 630 mm overall (130 = base depth)
+
+component: monitorArm
+note: LDT52-C024 dual gas spring arm, clamp base on the back edge (F2)
+generator: ldtDualArm
+params:
+  edge: "59mm"      # post centre to the desk's back edge (130 mm base, clamp bar behind the edge)
+  wall: "71mm"      # post centre to the wall behind the desk; elbows must clear it
+  ply: "18mm"       # desk top thickness, for the clamp
+  postGap: "92mm"   # datasheet
+  r1: "170mm"       # lower arm, post axis to elbow axis (datasheet)
+  l2: "290mm"       # forearm, elbow axis to head axis when level (datasheet: 235-290)
+  head: "54mm"      # head axis to VESA face (datasheet)
+  pivotH: "372mm"   # forearm upper pivot above the desk (from the 255-550 mm VESA range)
+  headRise: "30mm"  # VESA centre above the forearm's front upper pivot (from the same range)
+  maxTilt: 36       # forearm tilt limit, degrees (from 235 mm at full tilt)
+  cables: 1         # 1 = draw the monitor cables along the arms
+  # Targets: centre of each monitor's back (VESA) surface, relative to the base.
+  # The instance in room.yaml sets these from the monitor layout.
+  lx: -0.3
+  ly: 0.33
+  lz: -0.3
+  rx: -0.3
+  ry: 0.35
+  rz: 0.3
+materials:
+  armFrame: { base: "#7d8086", metal: 0.55, rough: 0.38 }   # space grey powder coat
+  armCover: { base: "#1b1c1f", rough: 0.5 }                 # gas spring top covers, clips
+  armPlate: { base: "#c5c8cc", metal: 0.7, rough: 0.32 }    # VESA plates
+  armChrome: { base: "#d8dadd", metal: 1, rough: 0.18 }    # pivot pins, screws, USB shells
+  armRubber: { base: "#121212", rough: 0.85 }               # clamp pads, rings, gas spring body, hex keys
+  cable:    { base: "#151515", rough: 0.55 }

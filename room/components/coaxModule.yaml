@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=../component.schema.json
+#
+# E3 Legrand Myrius 1-module TV (coaxial) socket. Use inside a switchPlate and set `slot`.
+# Local frame: origin at the centre of its slot on the plate front, +z out.
+
+component: coaxModule
+note: Legrand Myrius 1-module TV coax socket (E3)
+at: ["($slot + 0.5 - $M / 2) * $mw", 0, $pt]
+children:
+  - id: face
+    geo: { box: { size: ["$mw - 0.8mm", "$mh - 0.8mm", "1.5mm"] } }
+    at: [0, 0, "0.75mm"]
+    mat: plateWhite
+  - id: connector
+    geo: { cylinder: { r: "4.75mm", h: "4mm", segments: 24 } }
+    rot: [90, 0, 0]
+    at: [0, 0, "3.5mm"]
+    mat: plateChrome
+  - id: hole
+    geo: { cylinder: { r: "1.8mm", h: "0.3mm", segments: 16 } }
+    rot: [90, 0, 0]
+    at: [0, 0, "5.6mm"]
+    mat: plateHole

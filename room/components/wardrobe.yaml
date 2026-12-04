@@ -1,0 +1,113 @@
+# yaml-language-server: $schema=../component.schema.json
+#
+# F9 wardrobe: laminated carcass with three sliding doors on a two-track system.
+# Local frame: origin on the floor, centred on the wardrobe's length, at its back
+# face (against the wall). x = length, +z points into the room, y up.
+#
+# Front: a laminated face frame $fw wide runs all round. Its face is the
+# wardrobe's front and is flush with the F10 loft above. The doors slide behind
+# it, tucked $tuck behind the frame on every side, so the tracks are hidden.
+# Doors (closed): the middle one runs in the front track, the outer two in the
+# back track, overlapping each neighbour by $overlap. Door edges are plain
+# laminate (no profiles).
+# Each door has a $patch-high band across its full width at mid-height: a
+# frosted metallic finish between gold and a darker shade of the laminate. The two
+# outer doors each have a pair of gold fin handles ($handleW thick, $patch
+# tall, $handleD proud) $handleGap apart, level with the band, near the outer edge.
+
+component: wardrobe
+note: Laminated wardrobe with three sliding doors, metallic band and paired gold fin handles (F9)
+params:
+  length: "7ft"     # given
+  depth: "2ft"      # given, overall to the face frame
+  height: "82in"    # given
+  fw: "2.5in"       # face frame width (given)
+  ply: "18mm"       # carcass and frame board (assumed)
+  doorT: "18mm"     # door board (assumed)
+  overlap: "1in"    # door overlap at each meeting edge (assumed)
+  tuck: "0.5in"     # doors run this far behind the frame (assumed)
+  patch: "10in"     # metallic band height (given)
+  handleW: "8mm"    # fin thickness (given as thicker than 4 mm; 8 mm assumed)
+  handleD: "1in"    # fin projection from the door (given)
+  handleGap: "2in"  # the two fins of a pair, centre to centre (given)
+  handleIn: "2in"   # first fin in from the frame edge (assumed)
+materials:
+  laminate:   { base: "#AB9B91", rough: 0.55, clearcoat: 0.1 }   # F9 / F1.6 same laminate as the desk
+  bandMetal:  { base: "#d2b990", metal: 0.92, rough: 0.6 }       # frosted metallic, halfway between gold and a darker laminate shade
+  goldHandle: { base: "#d6ad5c", metal: 1, rough: 0.28 }         # metallic gold handles
+children:
+  # ---- carcass, behind the face frame
+  - id: side
+    geo: { box: { size: [$ply, $height, "$depth - $ply"] } }
+    at: ["$length / 2 - $ply / 2", "$height / 2", "($depth - $ply) / 2"]
+    mirror: [x]
+    mat: laminate
+  - id: top
+    geo: { box: { size: ["$length - 2 * $ply", $ply, "$depth - $ply"] } }
+    at: [0, "$height - $ply / 2", "($depth - $ply) / 2"]
+    mat: laminate
+  - id: bottom
+    geo: { box: { size: ["$length - 2 * $ply", $ply, "$depth - $ply"] } }
+    at: [0, "$fw - $tuck - 0.5in - $ply / 2", "($depth - $ply) / 2"]
+    mat: laminate
+  - id: back
+    geo: { box: { size: ["$length - 2 * $ply", "$height - 2 * $ply", "6mm"] } }
+    at: [0, "$height / 2", "3mm"]
+    mat: laminate
+
+  # ---- face frame, flush with the loft
+  - id: frameSide
+    geo: { box: { size: [$fw, $height, $ply] } }
+    at: ["$length / 2 - $fw / 2", "$height / 2", "$depth - $ply / 2"]
+    mirror: [x]
+    mat: laminate
+  - id: frameTop
+    geo: { box: { size: ["$length - 2 * $fw", $fw, $ply] } }
+    at: [0, "$height - $fw / 2", "$depth - $ply / 2"]
+    mat: laminate
+  - id: frameBottom
+    geo: { box: { size: ["$length - 2 * $fw", $fw, $ply] } }
+    at: [0, "$fw / 2", "$depth - $ply / 2"]
+    mat: laminate
+
+  # ---- doors and tracks
+  - id: doors
+    params:
+      open: "$length - 2 * $fw"                          # visible opening
+      dw: "($length - 2 * $fw + 2 * $tuck + 2 * $overlap) / 3"
+      y0: "$fw - $tuck"
+      y1: "$height - $fw + $tuck"
+      zFront: "$depth - $ply - 3mm - $doorT / 2"
+      zBack: "$depth - $ply - 3mm - 1.5 * $doorT - 10mm"
+    children:
+      - id: topTrack
+        geo: { box: { size: ["$length - 2 * $ply", "1in", "2 * $doorT + 6mm"] } }
+        at: [0, "$y1 + 2mm + 0.5in", "($zFront + $zBack) / 2"]
+        mat: laminate
+      - id: bottomTrack
+        geo: { box: { size: ["$length - 2 * $ply", "0.5in", "2 * $doorT + 6mm"] } }
+        at: [0, "$y0 - 2mm - 0.25in", "($zFront + $zBack) / 2"]
+        mat: laminate
+      - id: outer
+        note: left and right doors, back track, with handles
+        at: ["-$open / 2 - $tuck + $dw / 2", "($y0 + $y1) / 2", $zBack]
+        mirror: [x]
+        children:
+          - &panel
+            id: panel
+            geo: { box: { size: [$dw, "$y1 - $y0", $doorT] } }   # flat box: bakes like the frame (a rounded edge would take the curved-surface bake path)
+            mat: laminate
+          - &patch
+            id: patch
+            geo: { box: { size: [$dw, $patch, "0.6mm"] } }
+            at: [0, 0, "$doorT / 2 + 0.3mm"]
+            mat: bandMetal
+          - id: handle
+            array: { count: 2, step: [0, 0, 0] }
+            geo: { roundedBox: { size: [$handleW, $patch, $handleD], radius: "2mm" } }
+            at: ["-$dw / 2 + $tuck + $handleIn + $i * $handleGap", 0, "$doorT / 2 + 0.6mm + $handleD / 2"]
+            mat: goldHandle
+      - id: middle
+        note: front track
+        at: [0, "($y0 + $y1) / 2", $zFront]
+        children: [*panel, *patch]

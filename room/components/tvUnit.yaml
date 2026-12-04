@@ -1,0 +1,66 @@
+# yaml-language-server: $schema=../component.schema.json
+#
+# F13 TV unit: wall-hung drawer unit, three drawers side by side.
+# Local frame: origin on the top surface, centred on its length, at the wall
+# (so the room places it at the height of its top). x = length, +z points into the room, y up.
+#
+# A full-depth top board in the desk laminate runs over everything; the white
+# laminate drawer fronts sit under it, set back $overhang from its front edge,
+# so from above only the board is seen. Fronts overlay the sides and bottom with
+# 1/8" gaps, each with the desk's gold knob (drawerKnob.yaml), centred and
+# 1.75" below the top edge as on the desk. $height is the overall height.
+
+component: tvUnit
+note: Wall-hung TV unit, three white drawers with gold knobs (F13)
+params:
+  length: "54in"    # 3 x 18" drawers; the room instance sets the real length
+  frontH: "8.5in"   # drawer front height (given)
+  depth: "14in"     # given, the top board (wall to front edge)
+  count: 3          # drawers side by side (given)
+  ply: "18mm"       # carcass board (assumed)
+  frontT: "0.75in"  # drawer front thickness (as the desk)
+  seam: "0.125in"   # gap between and around the fronts (as the desk)
+  overhang: "0.25in" # top board past the drawer fronts (assumed)
+  height: "$ply + $seam + $frontH"
+materials:
+  laminate:      { base: "#AB9B91", rough: 0.55, clearcoat: 0.1 }   # F13 / F1.6 same laminate as the desk
+  cupboardWhite: { base: "#f5f4f0", rough: 0.45, clearcoat: 0.15 }  # white laminate fronts (as F11)
+components:
+  drawerKnob: drawerKnob.yaml
+children:
+  - id: body
+    note: built from the underside up, then lowered by $height
+    at: [0, "-$height", 0]
+    children:
+      - id: top
+        note: full-depth top board, over the drawer fronts
+        geo: { box: { size: [$length, $ply, $depth] } }
+        at: [0, "$height - $ply / 2", "$depth / 2"]
+        mat: laminate
+      - id: carcass
+        params: { cd: "$depth - $overhang - $frontT", ch: "$height - $ply" }
+        children:
+          - id: side
+            geo: { box: { size: [$ply, $ch, $cd] } }
+            at: ["$length / 2 - $ply / 2", "$ch / 2", "$cd / 2"]
+            mirror: [x]
+            mat: laminate
+          - id: bottom
+            geo: { box: { size: ["$length - 2 * $ply", $ply, $cd] } }
+            at: [0, "$ply / 2", "$cd / 2"]
+            mat: laminate
+          - id: back
+            geo: { box: { size: ["$length - 2 * $ply", "$ch - $ply", "6mm"] } }
+            at: [0, "$ply + ($ch - $ply) / 2", "3mm"]
+            mat: laminate
+      - id: front
+        params:
+          fw: "($length - ($count + 1) * $seam) / $count"
+        array: { count: $count, step: [0, 0, 0] }
+        geo: { box: { size: [$fw, $frontH, $frontT] } }
+        at: ["-$length / 2 + $seam + $fw / 2 + $i * ($fw + $seam)", "$frontH / 2", "$depth - $overhang - $frontT / 2"]
+        mat: cupboardWhite
+        children:
+          - id: knob
+            use: drawerKnob
+            at: [0, "$frontH / 2 - 1.75in", "$frontT / 2"]

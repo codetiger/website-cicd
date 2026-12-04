@@ -1,0 +1,33 @@
+# yaml-language-server: $schema=../component.schema.json
+#
+# W1, W2: white UPVC two-track sliding window, both sashes closed.
+# Local frame: origin at the centre of the opening, on the inner wall face,
+# +z into the room. The outer frame uses the `upvc` material from sash.yaml.
+
+component: window
+note: White UPVC sliding window with toughened glass (W1, W2)
+params:
+  w: "48in"         # opening width
+  h: "54in"         # opening height
+  wall: "6in"       # wall thickness
+  frame: "2.5in"    # outer frame face (assumed)
+components:
+  sash: sash.yaml
+children:
+  - id: frame
+    geo:
+      extrude:
+        shape: { rect: ["$w - 0.1in", "$h - 0.1in"], holes: [{ rect: ["$w - 2 * $frame", "$h - 2 * $frame"] }] }
+        depth: "3.5in"
+    at: [0, 0, "-$wall / 2"]
+    mat: upvc
+  - id: sashLeft
+    note: outer track
+    use: sash
+    params: { sw: "($w - 2 * $frame) / 2 + 1in", sh: "$h - 2 * $frame" }
+    at: ["-($w - 2 * $frame) / 4 + 0.5in", 0, "-$wall / 2 - 0.8in"]
+  - id: sashRight
+    note: inner track
+    use: sash
+    params: { sw: "($w - 2 * $frame) / 2 + 1in", sh: "$h - 2 * $frame" }
+    at: ["($w - 2 * $frame) / 4 - 0.5in", 0, "-$wall / 2 + 0.8in"]

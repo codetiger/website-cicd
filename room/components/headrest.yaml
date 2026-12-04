@@ -1,0 +1,105 @@
+# yaml-language-server: $schema=../component.schema.json
+#
+# F27 headrest: a dark brown board on the wall behind the cot, covered with
+# seven vertical velvet cushions side by side.
+# Local frame: origin on the wall at floor level, centred on the length;
+# front facing +z, x = length, y up.
+#
+# - Board: 18 mm, dark brown, $length long (the room sets it to the wall space it
+#   fills), floor to $height, standing $ledGap off the wall. That leaves a long
+#   gap along the top between the board and the wall, with a yellow-tinted LED
+#   strip inside it facing up, washing the wall above.
+# - Cushions: widths (given) 10, 7, 15.5, 15.5, 15.5, 7, 10 in, butted together
+#   (80.5") and centred on the board. Each is a bulged velvet panel (`cushion`
+#   generator) over the full height, reaching $depth from the wall at its
+#   middle, just short of the cot.
+# - Cutout (optional, $cutW > 0): a switchboard set into the end cushion at the
+#   right end (seen from the cot), centred across that cushion so velvet shows on
+#   both sides. The plates mount on the board; the velvet rolls down into the cutout
+#   over $cutBevel all round them, so they sit inside the cushion.
+
+component: headrest
+note: Wall headrest with seven vertical velvet cushions (F27)
+params:
+  c1: "10in"          # given, from one end
+  c2: "7in"
+  c3: "15.5in"
+  height: "48in"      # given, headrest and cushions
+  depth: "4in"        # given, wall to the cushion faces (the cot is 4" off the wall)
+  cushY0: "0in"       # given: the cushions cover the full height
+  ledGap: "1in"       # given, gap behind the board along the top, holding the LED strip
+  ledDrop: "0.5in"    # strip below the top of the board, out of sight (assumed)
+  ply: "18mm"         # board (assumed)
+  cushL: "2 * ($c1 + $c2) + 3 * $c3"
+  length: $cushL      # board length; the room sets it
+  face: "$ledGap + $ply"
+  bulge: "$depth - $face - 2mm"
+  cushH: "$height - $cushY0"
+  cutW: "0in"         # cutout in the right-end cushion, width; 0 = none (the room sets it)
+  cutH: "0in"         # cutout height
+  cutX: "0in"         # cutout centre from the end cushion's centre, + to the right (given: centred, about 1" of cushion each side)
+  cutTop: "15in"      # cutout's top edge below the headrest top
+  cutBevel: "1in"     # width over which the velvet rolls into the cutout (assumed)
+materials:
+  headBoard: { base: "#3a281e", rough: 0.6, clearcoat: 0.1 }                        # dark brown
+  velvet:    { base: "#4a3226", rough: 0.85, sheen: 1, sheenColor: "#9a7559" }      # dark brown velvet
+  ledWarm:   { base: "#fff1d6", emissive: "#ffc46b", emissiveIntensity: 3 }          # lit LED strip, yellow tinted
+children:
+  - id: board
+    note: dark brown board behind the cushions
+    geo: { box: { size: [$length, $height, $ply] } }
+    at: [0, "$height / 2", "$ledGap + $ply / 2"]
+    mat: headBoard
+  - id: led
+    note: yellow-tinted LED strip in the gap behind the board, facing up
+    at: [0, "$height - $ledDrop", "$ledGap / 2"]
+    children:
+      - id: strip
+        geo: { box: { size: ["$length - 1in", "2mm", "10mm"] } }
+        at: [0, "-1mm", 0]
+        mat: ledWarm
+        castShadow: false
+      - id: glow
+        at: [0, "1mm", 0]
+        light: { type: rectArea, color: "#ffc46b", intensity: 30, dir: [0, 1, 0], size: ["$length - 1in", "12mm"], giGroup: headrest }
+  - id: cushions
+    note: 10, 7, 15.5, 15.5, 15.5, 7, 10 in, left to right as seen from the cot
+    at: [0, $cushY0, $face]
+    params: { x0: "-$cushL / 2" }
+    children:
+      - id: c1
+        generator: cushion
+        params: { w: $c1, h: $cushH, d: $bulge }
+        at: ["$x0 + $c1 / 2", 0, 0]
+      - id: c2
+        generator: cushion
+        params: { w: $c2, h: $cushH, d: $bulge }
+        at: ["$x0 + $c1 + $c2 / 2", 0, 0]
+      - id: c3
+        generator: cushion
+        params: { w: $c3, h: $cushH, d: $bulge }
+        at: ["$x0 + $c1 + $c2 + $c3 / 2", 0, 0]
+      - id: c4
+        generator: cushion
+        params: { w: $c3, h: $cushH, d: $bulge }
+        at: [0, 0, 0]
+      - id: c5
+        generator: cushion
+        params: { w: $c3, h: $cushH, d: $bulge }
+        at: ["-$x0 - $c1 - $c2 - $c3 / 2", 0, 0]
+      - id: c6
+        generator: cushion
+        params: { w: $c2, h: $cushH, d: $bulge }
+        at: ["-$x0 - $c1 - $c2 / 2", 0, 0]
+      - id: c7
+        generator: cushion
+        params:
+          w: $c1
+          h: $cushH
+          d: $bulge
+          holeW: $cutW
+          holeH: $cutH
+          holeX: $cutX
+          holeY: "$height - $cutTop - $cutH / 2 - $cushY0"
+          holeBevel: $cutBevel
+        at: ["-$x0 - $c1 / 2", 0, 0]

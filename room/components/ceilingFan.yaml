@@ -1,0 +1,25 @@
+# yaml-language-server: $schema=../component.schema.json
+#
+# F30 ceiling fan: Atomberg Renesa (BLDC, 3 blades, 1200 mm sweep), Matte Brown
+# & Black. A deep globular black ceiling canopy on a slim black downrod; a
+# compact black motor with a flared top bell, a short cylindrical drum and a
+# shallow domed bottom lens carrying six blue LED speed dots; three flat
+# matte-brown aluminium blades, constant width, with a rounded root tab (two
+# pairs of screws) and an angled tip.
+# Local frame: origin on the ceiling at the fan's axis; it hangs down -y.
+
+component: ceilingFan
+note: Atomberg Renesa ceiling fan, 1200 mm, Matte Brown & Black (F30)
+params:
+  sweep: "1200mm"     # given (retailer spec: 120 cm)
+  drop: "28cm"        # ceiling to the top of the motor housing (assumed, standard downrod)
+materials:
+  fanBody:   { base: "#6a4a3e", rough: 0.62 }                                                 # matte brown aluminium blades
+  fanAccent: { base: "#242427", rough: 0.5, metal: 0.08 }                                     # satin black canopy, rod, motor & brackets
+  fanRing:   { base: "#3a3b40", metal: 0.6, rough: 0.3 }                                      # graphite lens seam ring
+  fanLens:   { base: "#3c3d41", rough: 0.42 }                                                 # dark grey LED diffuser/lens
+  fanLed:    { base: "#8fc2ff", emissive: "#3d7dff", emissiveIntensity: 1.6, rough: 0.25 }    # blue speed indicator LEDs
+children:
+  - id: fan
+    generator: ceilingFan
+    params: { sweep: $sweep, drop: $drop }

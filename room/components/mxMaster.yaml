@@ -1,0 +1,33 @@
+# yaml-language-server: $schema=../component.schema.json
+#
+# F22 Logitech MX Master 3S wireless mouse, graphite.
+# Logitech spec: 124.9 mm long, 84.3 mm wide, 51 mm high.
+# Local frame: origin on the surface, at the centre of the footprint; the
+# front (wheel) points -z, the user is at +z, x = the user's right.
+#
+# The sculpted right-handed shape is built by the `mxMaster` generator
+# (src/builder/generators/mxMaster.ts) and fitted exactly to l x w x h. Its plan
+# outline is traced from Logitech's top view: broad, nearly flat front (the right
+# button's tip slants back), body right of centre, broad rounded back.
+# A tall body whose crest leans left (the hand rests tilted to the right),
+# a flared thumb rest on the left, the steel MagSpeed wheel between
+# the left and right buttons (offset right, on the button split) in a slot,
+# the mode shift button behind it, the steel thumb wheel with back / forward
+# buttons on the left side, and a light grey band round the foot.
+
+component: mxMaster
+note: Logitech MX Master 3S, graphite (F22)
+params:
+  l: "124.9mm"      # Logitech spec
+  w: "84.3mm"       # Logitech spec
+  h: "51mm"         # Logitech spec
+materials:
+  mouseShell:  { base: "#2d2e31", rough: 0.55 }
+  mouseBase:   { base: "#141416", rough: 0.7 }
+  mouseWheel:  { base: "#9a9ca0", metal: 1, rough: 0.35 }
+  mouseGap:    { base: "#0b0b0c", rough: 0.8 }
+  mouseButton: { base: "#38393d", rough: 0.5 }
+  mouseBand:   { base: "#8b8d91", rough: 0.45, metal: 0.3 }
+children:
+  - id: shape
+    generator: mxMaster

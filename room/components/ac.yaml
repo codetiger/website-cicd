@@ -1,0 +1,167 @@
+# yaml-language-server: $schema=../component.schema.json
+#
+# F23 LG 1.5 ton split AC indoor unit, US-Q19PNZE (Dual Inverter, AI Convertible 6-in-1).
+# LG spec: indoor unit 998 W x 345 H x 210 D mm, white body, hidden display.
+# Local frame: origin on the wall at the bottom of the unit, centred on its
+# width; front facing +z, x = width, y up. The back sits flat on the wall (z = 0).
+#
+# Side profile: flat top, flat front panel, the lower front rounding back into
+# the underside, where the air outlet is closed by the vane. Corners rounded in
+# plan. Intake slots on the top, seams round the closed vane, small grey logo.
+# The display is hidden behind the front panel and lights up (set temperature)
+# when the unit runs. The vane closing the outlet swings open about its upper
+# edge when it runs, showing the dark outlet behind. The power cord leaves the
+# underside near the right end (powerIn, towards the stabiliser).
+
+component: ac
+note: LG US-Q19PNZE split AC indoor unit, 998 x 345 x 210 mm (F23)
+device: { kind: ac, label: AC }
+params:
+  w: "998mm"        # LG spec
+  h: "345mm"        # LG spec
+  d: "210mm"        # LG spec
+  r: "95mm"         # lower front rounding (assumed)
+  rt: "14mm"        # top front rounding (assumed)
+  corner: "14mm"    # plan corner radius (assumed)
+  outW: "$w - 120mm"  # outlet / vane length (assumed)
+materials:
+  acBody: { base: "#f6f6f4", rough: 0.3, clearcoat: 0.6, clearcoatRough: 0.15 }
+  acGap:  { base: "#3a3c40", rough: 0.8 }
+  acLogo: { base: "#8d9096", rough: 0.4 }
+  acDisplay: { base: "#f6f6f4", rough: 0.3, clearcoat: 0.6, clearcoatRough: 0.15, emissive: "#ffffff", emissiveIntensity: 0 }   # lit by the viewer when running
+children:
+  - id: body
+    note: side profile (shape x = -z), cut to a rounded rectangle in plan
+    geo:
+      intersect:
+        - extrude:
+            shape:
+              polygon:
+                - [0, 0]
+                - ["-($d - $r)", 0]
+                - ["-($d - $r + $r * sin(7.5))", "$r - $r * cos(7.5)"]
+                - ["-($d - $r + $r * sin(15))", "$r - $r * cos(15)"]
+                - ["-($d - $r + $r * sin(22.5))", "$r - $r * cos(22.5)"]
+                - ["-($d - $r + $r * sin(30))", "$r - $r * cos(30)"]
+                - ["-($d - $r + $r * sin(37.5))", "$r - $r * cos(37.5)"]
+                - ["-($d - $r + $r * sin(45))", "$r - $r * cos(45)"]
+                - ["-($d - $r + $r * sin(52.5))", "$r - $r * cos(52.5)"]
+                - ["-($d - $r + $r * sin(60))", "$r - $r * cos(60)"]
+                - ["-($d - $r + $r * sin(67.5))", "$r - $r * cos(67.5)"]
+                - ["-($d - $r + $r * sin(75))", "$r - $r * cos(75)"]
+                - ["-($d - $r + $r * sin(82.5))", "$r - $r * cos(82.5)"]
+                - ["-$d", $r]
+                - ["-$d", "$h - $rt"]
+                - ["-($d - $rt + $rt * cos(15))", "$h - $rt + $rt * sin(15)"]
+                - ["-($d - $rt + $rt * cos(30))", "$h - $rt + $rt * sin(30)"]
+                - ["-($d - $rt + $rt * cos(45))", "$h - $rt + $rt * sin(45)"]
+                - ["-($d - $rt + $rt * cos(60))", "$h - $rt + $rt * sin(60)"]
+                - ["-($d - $rt + $rt * cos(75))", "$h - $rt + $rt * sin(75)"]
+                - ["-($d - $rt)", $h]
+                - [0, $h]
+            depth: $w
+            bevel: "3mm"
+            axis: x
+        - extrude:
+            # Back sits flush on the wall (z = 0); only the front corners are rounded in plan.
+            shape: { roundedRect: [$w, "$d + $corner", $corner] }
+            depth: "$h + 2mm"
+            axis: y
+          at: [0, "$h / 2", "($d - $corner) / 2"]
+    mat: acBody
+  - id: wallMount
+    note: recessed dark rear mounting collar flush with the wall for a crisp seating shadow line
+    geo: { box: { size: ["$w - 16mm", "$h - 14mm", "6mm"] } }
+    at: [0, "$h / 2", "3mm"]
+    mat: acGap
+  - id: vaneSeam
+    note: gaps along the two long edges of the closed vane, on the lower front rounding
+    array: { count: 2, step: [0, 0, 0] }
+    geo: { cylinder: { r: "0.9mm", h: $outW } }
+    rot: [0, 0, 90]
+    at: [0, "$r - $r * cos(22 + $i * 46)", "$d - $r + $r * sin(22 + $i * 46)"]
+    mat: acGap
+  - id: vaneEnd
+    note: short gaps closing the vane at both ends, following the rounding (22 to 68 degrees round from the bottom)
+    mirror: [x]
+    geo: { torus: { r: $r, tube: "0.9mm", arc: 46 } }
+    rot: [0, 90, 202]
+    at: ["$outW / 2", $r, "$d - $r"]
+    mat: acGap
+  - id: frontSeam
+    note: top edge of the front panel
+    geo: { box: { size: ["$w - 2 * $corner", "1.2mm", "1.2mm"] } }
+    at: [0, "$h - 26mm", "$d + 0.2mm"]
+    mat: acGap
+  - id: intake
+    note: intake slots across the top
+    array: { count: 9, step: [0, 0, "16mm"] }
+    geo: { box: { size: ["$w - 90mm", "0.6mm", "4mm"] } }
+    at: [0, "$h + 0.1mm", "28mm"]
+    mat: acGap
+  - id: outlet
+    note: dark air outlet under the vane, just proud of the rounding (seen when the vane opens)
+    geo:
+      extrude:
+        shape:
+          polygon:
+                - ["-($d - $r + ($r + 0.4mm) * sin(23))", "$r - ($r + 0.4mm) * cos(23)"]
+                - ["-($d - $r + ($r + 0.4mm) * sin(30))", "$r - ($r + 0.4mm) * cos(30)"]
+                - ["-($d - $r + ($r + 0.4mm) * sin(37.5))", "$r - ($r + 0.4mm) * cos(37.5)"]
+                - ["-($d - $r + ($r + 0.4mm) * sin(45))", "$r - ($r + 0.4mm) * cos(45)"]
+                - ["-($d - $r + ($r + 0.4mm) * sin(52.5))", "$r - ($r + 0.4mm) * cos(52.5)"]
+                - ["-($d - $r + ($r + 0.4mm) * sin(60))", "$r - ($r + 0.4mm) * cos(60)"]
+                - ["-($d - $r + ($r + 0.4mm) * sin(67))", "$r - ($r + 0.4mm) * cos(67)"]
+                - ["-($d - $r + ($r + 0.2mm) * sin(67))", "$r - ($r + 0.2mm) * cos(67)"]
+                - ["-($d - $r + ($r + 0.2mm) * sin(60))", "$r - ($r + 0.2mm) * cos(60)"]
+                - ["-($d - $r + ($r + 0.2mm) * sin(52.5))", "$r - ($r + 0.2mm) * cos(52.5)"]
+                - ["-($d - $r + ($r + 0.2mm) * sin(45))", "$r - ($r + 0.2mm) * cos(45)"]
+                - ["-($d - $r + ($r + 0.2mm) * sin(37.5))", "$r - ($r + 0.2mm) * cos(37.5)"]
+                - ["-($d - $r + ($r + 0.2mm) * sin(30))", "$r - ($r + 0.2mm) * cos(30)"]
+                - ["-($d - $r + ($r + 0.2mm) * sin(23))", "$r - ($r + 0.2mm) * cos(23)"]
+        depth: "$outW - 4mm"
+        axis: x
+    mat: acGap
+  - id: vane
+    note: hinged on its upper edge (67 degrees round from the bottom); turns about x to open
+    movable: true
+    at: [0, "$r - ($r + 1.6mm) * cos(67)", "$d - $r + ($r + 1.6mm) * sin(67)"]
+    children:
+      - id: flap
+        geo:
+          extrude:
+            shape:
+              polygon:
+                    - ["-($d - $r + ($r + 1.6mm) * sin(23))", "$r - ($r + 1.6mm) * cos(23)"]
+                    - ["-($d - $r + ($r + 1.6mm) * sin(30))", "$r - ($r + 1.6mm) * cos(30)"]
+                    - ["-($d - $r + ($r + 1.6mm) * sin(37.5))", "$r - ($r + 1.6mm) * cos(37.5)"]
+                    - ["-($d - $r + ($r + 1.6mm) * sin(45))", "$r - ($r + 1.6mm) * cos(45)"]
+                    - ["-($d - $r + ($r + 1.6mm) * sin(52.5))", "$r - ($r + 1.6mm) * cos(52.5)"]
+                    - ["-($d - $r + ($r + 1.6mm) * sin(60))", "$r - ($r + 1.6mm) * cos(60)"]
+                    - ["-($d - $r + ($r + 1.6mm) * sin(67))", "$r - ($r + 1.6mm) * cos(67)"]
+                    - ["-($d - $r + ($r + 0.5mm) * sin(67))", "$r - ($r + 0.5mm) * cos(67)"]
+                    - ["-($d - $r + ($r + 0.5mm) * sin(60))", "$r - ($r + 0.5mm) * cos(60)"]
+                    - ["-($d - $r + ($r + 0.5mm) * sin(52.5))", "$r - ($r + 0.5mm) * cos(52.5)"]
+                    - ["-($d - $r + ($r + 0.5mm) * sin(45))", "$r - ($r + 0.5mm) * cos(45)"]
+                    - ["-($d - $r + ($r + 0.5mm) * sin(37.5))", "$r - ($r + 0.5mm) * cos(37.5)"]
+                    - ["-($d - $r + ($r + 0.5mm) * sin(30))", "$r - ($r + 0.5mm) * cos(30)"]
+                    - ["-($d - $r + ($r + 0.5mm) * sin(23))", "$r - ($r + 0.5mm) * cos(23)"]
+            depth: "$outW - 6mm"
+            axis: x
+        at: [0, "-($r - ($r + 1.6mm) * cos(67))", "-($d - $r + ($r + 1.6mm) * sin(67))"]
+        mat: acBody
+  - id: display
+    note: set temperature behind the front panel, right of centre (position assumed); dark until the unit runs
+    geo: { plane: { size: ["46mm", "20mm"] } }
+    at: ["$w / 2 - 160mm", "$h - 125mm", "$d + 0.35mm"]
+    mat: acDisplay
+    castShadow: false
+  - id: powerIn
+    note: power cord out of the underside near the right end (+z along the cord, down)
+    at: ["$w / 2 - 40mm", 0, "40mm"]
+    rot: [90, 0, 0]
+  - id: logo
+    note: small grey LG logo on the front panel (position assumed)
+    geo: { box: { size: ["34mm", "13mm", "0.5mm"] } }
+    at: [0, "$h - 58mm", "$d + 0.25mm"]
+    mat: acLogo

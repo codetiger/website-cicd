@@ -1,30 +1,9 @@
 #!/usr/bin/env node
-// Production minifier — runs over dist/ after build.sh has stitched everything in.
-//
-// EXTENSION-DRIVEN (future-proof): every *.html / *.css / *.js found under dist/ is
-// minified in place, so new first-party files (home, design-system, tamil) need no
-// edit here. The ONLY thing kept explicit is the small, rarely-changing set of mounts
-// whose output is ALREADY minified by its own Vite/Astro bundler — those are skipped:
-//
-//   dist/blog  dist/avarta  dist/resume  dist/earth
-//
-// Re-minifying them would be wasted work and would break things (e.g. resume ships a
-// source map — re-minifying strips its //# sourceMappingURL and orphans the .map).
-// Adding a new bundler-built sub-project means adding its mount to EXCLUDE_TOPLEVEL
-// (and you're editing build.sh for it anyway). Everything else — home's pages, the
-// hand-authored design system, tamil's static web/ + its wasm-bindgen glue .js — is
-// fair game. The .wasm binary and non-code files (.mjs tooling, .json, .map, fonts,
-// images) are skipped automatically because their extension isn't in EXT.
-//
-// Tooling (mangle-only; deliberately no heavy obfuscation — that would inflate size):
-//   CSS  -> esbuild transform (conservative: strips whitespace/comments, never
-//           rewrites OKLCH / light-dark() / relative-color / @layer / nesting, and
-//           leaves @import "./tokens.css" intact so it keeps resolving).
-//   JS   -> esbuild transform, NO bundle: preserves every import/export specifier
-//           verbatim (tamil's ./components/…, ../pkg/… dynamic import) and only
-//           mangles local identifiers.
-//   HTML -> html-minifier-terser (esbuild can't do HTML): collapses markup and
-//           minifies inline <script> via terser + inline <style> via clean-css.
+// Minifies every *.html / *.css / *.js under dist/ in place (identifier mangling only),
+// after build.sh has stitched the site together. Mounts that their own bundler already
+// minified are skipped (EXCLUDE_TOPLEVEL); add a new bundler-built mount there.
+// CSS/JS: esbuild transform, no bundle (import specifiers stay verbatim, modern CSS is
+// never lowered). HTML: html-minifier-terser, including inline <script>/<style>.
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -34,8 +13,8 @@ import { minify as minifyHtml } from 'html-minifier-terser';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = path.join(ROOT, 'dist');
 
-// Top-level dist/ dirs whose contents are already minified by their own bundler.
-const EXCLUDE_TOPLEVEL = new Set(['blog', 'avarta', 'resume', 'earth']);
+// Top-level dist/ dirs already minified by their own bundler (`assets` is the room's Vite output).
+const EXCLUDE_TOPLEVEL = new Set(['blog', 'avarta', 'resume', 'earth', 'assets']);
 // extension -> minifier kind
 const EXT = { '.html': 'html', '.css': 'css', '.js': 'js' };
 
@@ -55,8 +34,7 @@ const HTML_OPTS = {
   decodeEntities: false,
 };
 
-// Walk dist/ and collect minifiable files, pruning the already-minified mounts at the
-// top level only (a nested dir that happens to share a name is NOT excluded).
+// Walk dist/, pruning the excluded mounts at the top level only.
 async function collect(dir, rel = '') {
   const found = [];
   const entries = await readdir(dir, { withFileTypes: true });

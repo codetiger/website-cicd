@@ -1,0 +1,24 @@
+# yaml-language-server: $schema=../component.schema.json
+#
+# F33 printed résumé: one US Letter sheet lying face up, the first page of the
+# résumé printed on it (screens/resume.jpg, printed from /resume/resume).
+# Local frame: origin at the centre of the bottom face, printed side up (+y);
+# the top of the page towards -z, the lines reading along +x.
+
+component: resumePaper
+note: Printed résumé, one US Letter sheet (F33)
+params:
+  w: "8.5in"        # across the lines (x)
+  l: "11in"         # down the page (z)
+  t: "0.5mm"        # thicker than paper (0.1 mm) so it sits cleanly on what is under it
+materials:
+  resumeSheet: { base: "#f3f1ea", rough: 0.9 }
+  resumePrint: { base: "#ffffff", rough: 0.85,
+                 texture: { proc: image, src: screens/resume.jpg, mapping: native } }
+children:
+  - id: sheet
+    geo: { box: { size: [$w, $t, $l] } }
+    at: [0, "$t / 2", 0]
+    mat: resumeSheet
+    faces: { top: resumePrint }
+    castShadow: false

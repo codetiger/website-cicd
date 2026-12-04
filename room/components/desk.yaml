@@ -1,0 +1,57 @@
+# yaml-language-server: $schema=../component.schema.json
+#
+# F1 work desk: plywood top, plywood left panel, drawer unit on the right.
+# Local frame: origin on the floor at the centre of the footprint.
+# x = depth (-x = the user's side, +x = back edge), z = length
+# (-z = the user's left, +z = right), y up.
+
+component: desk
+note: Plywood desk, laminated outside, white inside, white mica drawer fronts (F1)
+params:
+  length: "47in"
+  depth: "24in"
+  height: "31in"    # to the top surface
+  ply: "18mm"       # plywood thickness (assumed)
+  drawerW: "18in"   # drawer unit width
+  frontT: "0.75in"  # drawer front thickness
+materials:
+  laminate:  { base: "#AB9B91", rough: 0.55, clearcoat: 0.1 }                      # F1.6 outer surfaces (same as F9, F10)
+  deskInner: { base: "#f5f4f0", rough: 0.45, clearcoat: 0.15 }                       # F1.7 inside / underside: the room's white laminate
+  mica:      { base: "#f5f4f0", rough: 0.06, clearcoat: 1, clearcoatRough: 0.04 } # F1.8 drawer fronts
+components:
+  drawerKnob: drawerKnob.yaml
+children:
+  - id: top
+    note: F1.4 plywood top; laminate outside, white underside
+    geo: { box: { size: [$depth, $ply, $length] } }
+    at: [0, "$height - $ply / 2", 0]
+    mat: laminate
+    faces: { bottom: deskInner }
+  - id: leftPanel
+    note: F1.4 plywood left side; its +z face is inside the desk
+    geo: { box: { size: [$depth, "$height - $ply", $ply] } }
+    at: [0, "($height - $ply) / 2", "-$length / 2 + $ply / 2"]
+    mat: laminate
+    faces: { front: deskInner }
+  - id: drawers
+    note: F1.5 three equal drawers on the right
+    at: [0, 0, "$length / 2 - $drawerW / 2"]
+    params: { fh: "($height - $ply - 0.5in) / 3" }
+    children:
+      - id: carcass
+        note: -z side faces the space under the desk (laminate, F1.7); -x side is behind the drawer fronts
+        geo: { box: { size: ["$depth - $frontT", "$height - $ply", $drawerW] } }
+        at: ["$frontT / 2", "($height - $ply) / 2", 0]
+        mat: laminate
+        faces: { left: deskInner }
+      - id: front
+        array: { count: 3, step: [0, 0, 0] }
+        at: ["-$depth / 2 + $frontT / 2", "0.125in + $fh / 2 + $i * ($fh + 0.125in)", 0]
+        geo: { box: { size: [$frontT, $fh, "$drawerW - 0.25in"] } }
+        mat: mica
+        children:
+          - id: handle
+            note: F1.10 one gold knob per drawer, centred, near the top edge
+            use: drawerKnob
+            at: ["-$frontT / 2", "$fh / 2 - 1.75in", 0]
+            rot: [0, -90, 0]

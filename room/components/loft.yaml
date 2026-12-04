@@ -1,0 +1,38 @@
+# yaml-language-server: $schema=../component.schema.json
+#
+# F10 loft cupboards: wall-to-wall storage above the wardrobe and the main door,
+# up to the ceiling, with six equal handleless (push-to-open) doors.
+# Local frame: origin at the loft's underside, centred on its length, at the
+# wall. x = length, +z points into the room, y up.
+#
+# Only the outside is modelled: the laminated underside, the six doors and a
+# dark backing that shows through the 3 mm gaps between them.
+
+component: loft
+note: Wall-to-wall loft cupboards, six handleless doors (F10)
+params:
+  length: "11ft"    # wall to wall
+  depth: "2ft"      # overall including the doors (assumed, matches the wardrobe)
+  height: "24in"    # underside to the ceiling
+  count: 6          # doors (given)
+  ply: "18mm"       # bottom panel (assumed)
+  doorT: "18mm"     # door board (assumed)
+  seam: "3mm"       # gap between doors (assumed)
+materials:
+  laminate:   { base: "#AB9B91", rough: 0.55, clearcoat: 0.1 }   # F10 / F1.6 same laminate as the desk
+  seamShadow: { base: "#2a2724", rough: 0.9 }                    # seen through the door gaps
+children:
+  - id: bottom
+    geo: { box: { size: [$length, $ply, "$depth - $doorT"] } }
+    at: [0, "$ply / 2", "($depth - $doorT) / 2"]
+    mat: laminate
+  - id: backing
+    geo: { box: { size: [$length, "$height - $ply", "2mm"] } }
+    at: [0, "$ply + ($height - $ply) / 2", "$depth - $doorT - 1mm"]
+    mat: seamShadow
+  - id: door
+    params: { dw: "($length - ($count + 1) * $seam) / $count" }
+    array: { count: $count, step: [0, 0, 0] }
+    geo: { box: { size: [$dw, "$height - $seam", $doorT] } }   # flat box so it bakes like the other laminate
+    at: ["-$length / 2 + $seam + $dw / 2 + $i * ($dw + $seam)", "($height - $seam) / 2", "$depth - $doorT / 2"]
+    mat: laminate

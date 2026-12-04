@@ -1,0 +1,22 @@
+# yaml-language-server: $schema=../component.schema.json
+#
+# F6 Cyber Acoustics CA-2890 compact USB speaker bar, clamped under a monitor.
+# Local frame: origin at the centre of the speaker body, grille facing +z.
+
+component: speakerBar
+note: Cyber Acoustics CA-2890, 210 x 66 x 95 mm with its clamp (F6; colour assumed)
+params:
+  w: "210mm"
+  h: "50mm"
+  d: "55mm"
+materials:
+  speaker:     { base: "#1a1b1e", rough: 0.6, texture: { proc: fabric, color2: "#121315", scale: 0.03 } }
+  speakerClip: { base: "#1d1e21", rough: 0.45 }
+children:
+  - id: body
+    geo: { roundedBox: { size: [$w, $h, $d], radius: "15mm" } }
+    mat: speaker
+  - id: clip
+    geo: { box: { size: ["50mm", "34mm", "4mm"] } }
+    at: [0, "$h / 2 + 5mm", "-8mm"]
+    mat: speakerClip

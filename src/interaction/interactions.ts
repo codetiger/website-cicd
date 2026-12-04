@@ -1,0 +1,1215 @@
+import * as THREE from 'three';
+import { acceleratedRaycast, computeBoundsTree, disposeBoundsTree } from 'three-mesh-bvh';
+import type { BuiltRoom } from '../builder/build';
+import { curtainLayouts } from '../builder/generators/curtain';
+import type { DeviceDef, LinkDef } from '../room/schema';
+import type { Viewer } from '../viewer/viewer';
+import { Physics, type Thing } from '../physics/physics';
+import { ClothSim, type ClothCollider } from './cloth';
+import { ElectricalState, FAN_STEPS } from './electrical';
+import { LinkPopover } from './linkPopover';
+import { BoardPanel, type PanelRow } from './panel';
+import { Sound } from './sound';
+
+THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
+THREE.BufferGeometry.prototype.disposeBoundsTree = disposeBoundsTree;
+THREE.Mesh.prototype.raycast = acceleratedRaycast;
+
+const REACH = 3.2; // metres: how far away things can be pointed at
+const PANEL_CLOSE = REACH + 0.5; // walking this far from an open board closes its panel
+const ACCENT = new THREE.Color('#f0b65a');
+const DEG = Math.PI / 180;
+/** Atomberg Renesa speeds 1..5 (rpm, approximate). */
+const FAN_RPM = [0, 120, 175, 230, 285, 340];
+
+type Target =
+  | { kind: 'board'; board: Board; dist: number }
+  | { kind: 'drawer'; drawer: Drawer; dist: number }
+  | { kind: 'curtain'; sim: ClothSim; dist: number; point: THREE.Vector3 }
+  | { kind: 'thing'; thing: Thing & { kind: 'loose' | 'monitor' }; dist: number; point: THREE.Vector3 }
+  | { kind: 'link'; spot: LinkSpot; dist: number };
+
+/** A press on something that can be held: it becomes a hold once the pointer moves or stays down. */
+interface Press {
+  id: number;
+  x: number;
+  y: number;
+  moved: number;
+  at: number;
+  locked: boolean;
+  target: Target & { kind: 'thing' | 'curtain' };
+}
+interface Hold {
+  target: Target & { kind: 'thing' | 'curtain' };
+  pointerId: number;
+  locked: boolean;
+  /** Distance from the eye to the held point (the mouse wheel changes it). */
+  dist: number;
+  /** Dragging a chair with a free pointer: it follows the pointer on the floor plane. */
+  plane: THREE.Plane | null;
+}
+const HOLD_DELAY = 0.2; // s: a press held this long (or moved) takes hold
+
+interface Module {
+  path: string;
+  kind: 'switch' | 'regulator' | 'info' | 'socket';
+  circuit: string;
+  x: number;
+}
+/** Something that links to another page (`link:` in the room file): a click opens a popover to go there. */
+interface LinkSpot {
+  path: string;
+  node: THREE.Object3D;
+  link: LinkDef;
+  /** Centre of its meshes and the direction it faces (its thinnest side), in the node's own frame. */
+  center: THREE.Vector3;
+  normal: THREE.Vector3;
+  /** Click target for things that don't move; the monitors are found through their physics colliders. */
+  proxy: THREE.Mesh | null;
+}
+interface Board {
+  path: string;
+  hint: string;
+  short: string;
+  node: THREE.Object3D;
+  frame: THREE.Mesh<THREE.ShapeGeometry, THREE.MeshBasicMaterial>;
+  proxy: THREE.Mesh;
+  center: THREE.Vector3;
+  normal: THREE.Vector3;
+  halfH: number;
+  modules: Module[];
+  glow: number;
+}
+
+/** A lit material whose glow follows a level (0 off .. 1 on). */
+class Glow {
+  private color0: THREE.Color;
+  private e0: number;
+  constructor(
+    readonly mat: THREE.MeshStandardMaterial,
+    /** colour multiplier when off (null keeps the colour: diffusers, strips) */
+    private dim: number | null,
+  ) {
+    this.color0 = mat.color.clone();
+    this.e0 = mat.emissiveIntensity;
+  }
+  set(level: number) {
+    this.mat.emissiveIntensity = this.e0 * level;
+    if (this.dim !== null) this.mat.color.copy(this.color0).multiplyScalar(this.dim + (1 - this.dim) * level);
+  }
+}
+
+interface LightCircuit {
+  name: string;
+  lights: { light: THREE.Light; base: number }[];
+  glows: Glow[];
+  level: number;
+}
+interface Fan {
+  circuit: string;
+  regulator?: string;
+  rotor: THREE.Object3D;
+  leds: Glow[];
+  omega: number;
+  pos: THREE.Vector3;
+}
+interface Rotating {
+  obj: THREE.Object3D;
+  axis: 'x' | 'z';
+  angle: number;
+  target: () => number;
+  at: THREE.Vector3;
+}
+interface Device {
+  path: string;
+  def: DeviceDef;
+  node: THREE.Object3D;
+  at: THREE.Vector3;
+  supplied: boolean;
+  out: boolean;
+  since: number;
+  level: number;
+  screen: Glow[];
+  leds: Glow[];
+  digits: Glow[];
+  vane?: THREE.Object3D;
+  vaneOpen: number;
+  display?: Glow;
+}
+interface Drawer {
+  root: THREE.Object3D;
+  hint: string;
+  travel: number;
+  parts: { obj: THREE.Object3D; base: THREE.Vector3; dir: THREE.Vector3; factor: number }[];
+  x: number;
+  v: number;
+  target: number;
+  at: THREE.Vector3;
+}
+
+/**
+ * Everything you can point at and use in the room: switchboards (a panel
+ * floating in 3D), the circuits and appliances they control, the keyboard
+ * drawer and the curtains.
+ *
+ * `attach(room)` must run before the viewer's static merge (it reads the
+ * individual meshes and materials), `ready()` after it (picking BVHs).
+ */
+export class Interactions {
+  readonly state: ElectricalState;
+  private room: BuiltRoom | null = null;
+  private sound = new Sound();
+  private panel: BoardPanel;
+  private linkPanel: LinkPopover;
+  private boards: Board[] = [];
+  private links: LinkSpot[] = [];
+  private lights: LightCircuit[] = [];
+  private indicators: { circuit: string; glow: Glow }[] = [];
+  private fans: Fan[] = [];
+  private rotating: Rotating[] = [];
+  private devices: Device[] = [];
+  private drawers: Drawer[] = [];
+  /** How each curtain starts (for resetAll). */
+  private clothsOpen = new Map<ClothSim, boolean>();
+  private cloths: ClothSim[] = [];
+  private raycaster = new THREE.Raycaster();
+  private hover: Target | null = null;
+  private pointer: THREE.Vector2 | null = null; // NDC when the mouse is free
+  private client: { x: number; y: number } | null = null; // the same in CSS px
+  private hintEl: HTMLDivElement;
+  private pickClock = 0;
+  private wasChanging = false;
+  private time = 0;
+  private screenImages = new Map<string, THREE.Texture>();
+  private acDisplayTex: THREE.Texture | null = null;
+  readonly physics: Physics;
+  private press: Press | null = null;
+  private hold: Hold | null = null;
+  private holdPointer = new THREE.Vector2();
+
+  constructor(private viewer: Viewer, container: HTMLElement) {
+    this.state = new ElectricalState('voxelroom:electrical:v1');
+    this.panel = new BoardPanel(container, {
+      toggle: (id) => this.toggleSwitch(id),
+      step: (id, s) => this.setStep(id, s),
+      close: () => this.closePanel(),
+    });
+    this.linkPanel = new LinkPopover(viewer.renderer.domElement, () => this.closePanel());
+    this.hintEl = document.createElement('div');
+    this.hintEl.className = 'pick-hint';
+    this.hintEl.hidden = true;
+    document.body.appendChild(this.hintEl);
+    this.raycaster.far = REACH;
+    this.raycaster.firstHitOnly = true;
+
+    const canvas = viewer.renderer.domElement;
+    canvas.addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'mouse' || viewer.controls.locked) return;
+      const r = canvas.getBoundingClientRect();
+      this.pointer = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+      this.client = { x: e.clientX, y: e.clientY };
+    });
+    canvas.addEventListener('pointerleave', () => {
+      this.pointer = null;
+      this.client = null;
+    });
+    viewer.controls.onActivate = (e, locked) => this.activate(e, locked);
+    viewer.controls.onPress = (e, locked) => this.onPress(e, locked);
+    window.addEventListener('pointermove', (e) => this.onPointerMove(e));
+    window.addEventListener('pointerup', (e) => this.onPointerUp(e));
+    window.addEventListener('pointercancel', (e) => this.onPointerUp(e));
+    canvas.addEventListener('wheel', (e) => this.onWheel(e), { passive: false });
+    this.physics = new Physics(viewer);
+    this.physics.onImpact = (at, strength, kind) => (kind === 'ball' ? this.sound.bounce(at, strength) : this.sound.thud(at, strength * 0.6));
+    window.addEventListener('keydown', (e) => {
+      this.sound.unlock();
+      if (e.code === 'Escape' && (this.panel.isOpen || this.linkPanel.isOpen)) this.closePanel();
+    });
+    viewer.onFrame = (dt) => this.update(dt);
+  }
+
+  // ------------------------------------------------------------ setup
+
+  /** Read a freshly built room (before the viewer merges its static meshes). */
+  attach(room: BuiltRoom) {
+    this.closePanel();
+    this.endHold();
+    this.press = null;
+    this.room = room;
+    // colliders come from the individual meshes, so before the merge too
+    this.physics.prepare(room);
+    for (const b of this.boards) {
+      b.frame.removeFromParent();
+      b.frame.geometry.dispose();
+      b.frame.material.dispose();
+      b.proxy.geometry.dispose();
+    }
+    this.boards = [];
+    for (const l of this.links) l.proxy?.geometry.dispose();
+    this.links = [];
+    this.lights = [];
+    this.indicators = [];
+    this.fans = [];
+    this.rotating = [];
+    this.devices = [];
+    this.drawers = [];
+    this.cloths = [];
+    this.clothsOpen.clear();
+    this.hover = null;
+    const { registry } = room;
+    this.state.configure(room.def.electrical);
+    room.root.updateMatrixWorld(true);
+    const worldPos = (o: THREE.Object3D) => o.getWorldPosition(new THREE.Vector3());
+
+    // circuits: lights, indicators, fan
+    for (const name of this.state.circuitNames()) {
+      const c = this.state.circuit(name)!;
+      for (const sw of c.switches ?? []) {
+        registry.get(sw)?.traverse((o) => {
+          const mat = litMaterial(o);
+          if (mat) this.indicators.push({ circuit: name, glow: new Glow(mat, 0.3) });
+        });
+      }
+      if (c.kind === 'light') {
+        const lc: LightCircuit = { name, lights: [], glows: [], level: 1 };
+        const mats = new Set<THREE.MeshStandardMaterial>();
+        for (const l of c.loads ?? []) {
+          registry.get(l)?.traverse((o) => {
+            const light = o as THREE.Light;
+            if (light.isLight) lc.lights.push({ light, base: (light.userData.baseIntensity as number) ?? light.intensity });
+            const mat = litMaterial(o);
+            if (mat) mats.add(mat);
+          });
+        }
+        lc.glows = [...mats].map((m) => new Glow(m, null));
+        this.lights.push(lc);
+      }
+      if (c.kind === 'fan') {
+        const node = registry.get(c.loads?.[0] ?? '');
+        const rotor = node?.getObjectByName('fanRotor');
+        if (node && rotor) {
+          const leds: Glow[] = [];
+          for (let k = 0; k < 6; k++) {
+            const mat = litMaterial(node.getObjectByName(`fanLed${k}`));
+            if (mat) leds.push(new Glow(mat, 0.35));
+          }
+          this.fans.push({ circuit: name, regulator: c.regulator, rotor, leds, omega: 0, pos: worldPos(rotor) });
+        }
+      }
+    }
+
+    // rockers and regulator knobs
+    for (const name of this.state.circuitNames()) {
+      const c = this.state.circuit(name)!;
+      for (const sw of c.switches ?? []) {
+        const rocker = registry.get(`${sw}/rocker`);
+        if (!rocker) continue;
+        const tilt = Math.abs(rocker.rotation.x) || 3 * DEG;
+        this.rotating.push({ obj: rocker, axis: 'x', angle: rocker.rotation.x, at: worldPos(rocker), target: () => (this.state.isDown(sw) ? tilt : -tilt) });
+      }
+      if (c.regulator) {
+        const reg = c.regulator;
+        const knob = registry.get(`${reg}/knob`);
+        if (knob) this.rotating.push({ obj: knob, axis: 'z', angle: knob.rotation.z, at: worldPos(knob), target: () => -(this.state.step(reg) - 1) * 40 * DEG });
+      }
+    }
+
+    // boards
+    for (const [path, node] of registry) {
+      const it = node.userData.interact as { action?: string; hint?: string } | undefined;
+      if (it?.action === 'board') this.boards.push(this.makeBoard(path, node, it.hint ?? path));
+    }
+
+    // links
+    for (const [path, node] of registry) {
+      const link = node.userData.link as LinkDef | undefined;
+      if (link) this.links.push(this.makeLink(path, node, link));
+    }
+
+    // devices
+    for (const [path, node] of registry) {
+      const def = node.userData.device as DeviceDef | undefined;
+      if (def) this.devices.push(this.makeDevice(path, node, def));
+    }
+    // supplies first, so what they feed sees their output in the same frame
+    const rank = (d: Device) => (d.def.kind === 'stabiliser' || d.def.kind === 'ups' ? 0 : 1);
+    this.devices.sort((a, b) => rank(a) - rank(b));
+
+    // drawers and curtains
+    for (const [, node] of registry) {
+      const it = node.userData.interact as { action?: string; hint?: string; travel?: number } | undefined;
+      if (it?.action === 'drawer') this.drawers.push(this.makeDrawer(node, it.hint ?? 'Drawer', it.travel ?? 0.3));
+      if (it?.action === 'curtain') {
+        const fabric = node.getObjectByName('fabric') as THREE.Mesh | undefined;
+        const layout = fabric && curtainLayouts.get(fabric);
+        if (fabric && layout) {
+          const sim = new ClothSim(node, fabric, layout, this.collidersFor(node));
+          this.cloths.push(sim);
+          this.clothsOpen.set(sim, sim.open);
+        }
+      }
+    }
+
+    // start in the remembered state, without transitions or sounds
+    this.evaluate(0, true);
+  }
+
+  /** After the viewer has merged and placed the room: picking structures. */
+  ready() {
+    const room = this.room;
+    if (!room) return;
+    const t0 = performance.now();
+    room.root.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh || (mesh as THREE.SkinnedMesh).isSkinnedMesh || mesh.layers.mask === 0 || mesh.userData.cloth || mesh.parent?.userData.cloth || mesh.geometry.boundsTree) return;
+      const tris = (mesh.geometry.index?.count ?? mesh.geometry.getAttribute('position')?.count ?? 0) / 3;
+      if (tris > 64) mesh.geometry.computeBoundsTree({ indirect: true });
+    });
+    console.info(`[room] interaction BVHs in ${(performance.now() - t0).toFixed(0)} ms`);
+    this.viewer.setSkyOpenness(this.skyOpenness());
+    void this.physics.start();
+  }
+
+  /**
+   * Everything back as the room file starts it: the chair, the ball and the monitors,
+   * the switches, drawers and curtains, and no panel open.
+   */
+  resetAll() {
+    this.closePanel();
+    this.endHold();
+    this.physics.reset();
+    this.state.reset();
+    for (const d of this.drawers) d.target = 1; // as modelled (makeDrawer): out
+    for (const c of this.cloths) if (c.open !== this.clothsOpen.get(c)) c.setOpen(!!this.clothsOpen.get(c));
+  }
+
+  private makeBoard(path: string, node: THREE.Object3D, hint: string): Board {
+    const inv = node.matrixWorld.clone().invert();
+    const box = new THREE.Box3();
+    const tmp = new THREE.Box3();
+    node.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.geometry.computeBoundingBox();
+      box.union(tmp.copy(mesh.geometry.boundingBox!).applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, mesh.matrixWorld)));
+    });
+    const size = box.getSize(new THREE.Vector3());
+    const c = box.getCenter(new THREE.Vector3());
+
+    // glowing rounded frame just round the plates, in front of them
+    const m = 0.006, band = 0.0025, rad = 0.007;
+    const outer = roundedRect(size.x + 2 * m, size.y + 2 * m, rad);
+    outer.holes.push(roundedRect(size.x + 2 * m - 2 * band, size.y + 2 * m - 2 * band, rad - band));
+    const frame = new THREE.Mesh(
+      new THREE.ShapeGeometry(outer, 6),
+      new THREE.MeshBasicMaterial({ color: ACCENT.clone().multiplyScalar(2.4), transparent: true, opacity: 0, depthWrite: false, toneMapped: false }),
+    );
+    frame.matrixAutoUpdate = false;
+    frame.matrix.copy(node.matrixWorld).multiply(new THREE.Matrix4().makeTranslation(c.x, c.y, box.max.z + 0.0015));
+    frame.visible = false;
+    frame.renderOrder = 10;
+    this.viewer.overlay.add(frame);
+
+    // click target: the plates plus a margin, reaching out past plugs in the sockets (about 30 mm)
+    const back = box.min.z - 0.01, front = box.max.z + 0.045;
+    const proxy = new THREE.Mesh(new THREE.BoxGeometry(size.x + 0.014, size.y + 0.014, front - back));
+    proxy.matrixAutoUpdate = false;
+    proxy.matrixWorld.copy(node.matrixWorld).multiply(new THREE.Matrix4().makeTranslation(c.x, c.y, (front + back) / 2));
+
+    const modules: Module[] = [];
+    const local = new THREE.Vector3();
+    node.traverse((o) => {
+      const p = o.userData.path as string | undefined;
+      if (!p || p === path) return;
+      const x = node.worldToLocal(o.getWorldPosition(local)).x;
+      const sw = this.state.circuitOfSwitch(p);
+      const reg = this.state.circuitOfRegulator(p);
+      const load = this.state.circuitOfLoad(p);
+      if (sw) modules.push({ path: p, kind: 'switch', circuit: sw, x });
+      else if (reg) modules.push({ path: p, kind: 'regulator', circuit: reg, x });
+      else if (load && this.state.circuit(load)?.kind === 'signal') modules.push({ path: p, kind: 'info', circuit: load, x });
+      else if (load && this.state.circuit(load)?.kind === 'power') modules.push({ path: p, kind: 'socket', circuit: load, x });
+    });
+    // a socket only gets its own row when no switch on this board controls it (E6, switched from E1)
+    const switched = new Set(modules.filter((m) => m.kind === 'switch').map((m) => m.circuit));
+    for (let i = modules.length - 1; i >= 0; i--) if (modules[i].kind === 'socket' && switched.has(modules[i].circuit)) modules.splice(i, 1);
+    modules.sort((a, b) => a.x - b.x);
+
+    return {
+      path,
+      hint,
+      short: hint.split('·')[0].trim(),
+      node,
+      frame,
+      proxy,
+      center: c.clone().applyMatrix4(node.matrixWorld),
+      normal: new THREE.Vector3(0, 0, 1).transformDirection(node.matrixWorld),
+      halfH: size.y / 2,
+      modules,
+      glow: 0,
+    };
+  }
+
+  private makeLink(path: string, node: THREE.Object3D, link: LinkDef): LinkSpot {
+    const inv = node.matrixWorld.clone().invert();
+    const box = new THREE.Box3();
+    const tmp = new THREE.Box3();
+    node.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.geometry.computeBoundingBox();
+      box.union(tmp.copy(mesh.geometry.boundingBox!).applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, mesh.matrixWorld)));
+    });
+    const size = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+    // it faces along its thinnest side: +y for a sheet lying on the desk, +z for a monitor
+    const normal = size.y <= size.x && size.y <= size.z ? new THREE.Vector3(0, 1, 0) : size.x < size.z ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, 1);
+    let moves = false;
+    for (let a: THREE.Object3D | null = node; a; a = a.parent) if (a.userData.movable) moves = true;
+    let proxy: THREE.Mesh | null = null;
+    if (!moves) {
+      // a little bigger than the thing, and thick enough to point at easily even when it is a sheet of paper
+      const pad = new THREE.Vector3(0.01, 0.01, 0.01).addScaledVector(normal, 0.004);
+      proxy = new THREE.Mesh(new THREE.BoxGeometry(size.x + pad.x, size.y + pad.y, size.z + pad.z));
+      proxy.matrixAutoUpdate = false;
+      proxy.matrixWorld.copy(node.matrixWorld).multiply(new THREE.Matrix4().makeTranslation(center.x, center.y, center.z));
+    }
+    return { path, node, link, center, normal, proxy };
+  }
+
+  private makeDevice(path: string, node: THREE.Object3D, def: DeviceDef): Device {
+    const d: Device = {
+      path, def, node,
+      at: new THREE.Box3().setFromObject(node).getCenter(new THREE.Vector3()),
+      supplied: false, out: false, since: 0, level: 0,
+      screen: [], leds: [], digits: [], vaneOpen: 0,
+    };
+    const screenNode = def.screen ? this.room!.registry.get(`${path}/${def.screen}`) : undefined;
+    const screenMats = new Set<THREE.MeshStandardMaterial>();
+    screenNode?.traverse((o) => {
+      const mat = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+      if ((o as THREE.Mesh).isMesh && mat?.isMeshStandardMaterial) screenMats.add(mat);
+    });
+    for (const mat of screenMats) {
+      if (def.image) {
+        // still picture, shown through the emissive channel so the glass stays dark and glossy
+        mat.emissive.set('#ffffff');
+        mat.emissiveMap = this.screenImage(def.image);
+        mat.emissiveIntensity = 0.95;
+        mat.needsUpdate = true;
+        d.screen.push(new Glow(mat, null));
+      } else {
+        d.screen.push(new Glow(mat, 0));
+      }
+    }
+    node.traverse((o) => {
+      if (screenNode && isUnder(o, screenNode)) return;
+      const mat = litMaterial(o);
+      if (!mat) return;
+      if (def.kind === 'stabiliser' && o.name === 'digits') d.digits.push(new Glow(mat, 0.25));
+      else d.leds.push(new Glow(mat, 0.3));
+    });
+    if (def.kind === 'ac') {
+      d.vane = node.getObjectByName('vane');
+      const display = node.getObjectByName('display') as THREE.Mesh | undefined;
+      const mat = display?.material as THREE.MeshStandardMaterial | undefined;
+      if (mat?.isMeshStandardMaterial) {
+        mat.emissive.set('#ffffff');
+        mat.emissiveMap = this.acDisplayTexture();
+        mat.emissiveIntensity = 1.6;
+        mat.needsUpdate = true;
+        d.display = new Glow(mat, null);
+      }
+    }
+    return d;
+  }
+
+  private makeDrawer(root: THREE.Object3D, hint: string, travel: number): Drawer {
+    const parts: Drawer['parts'] = [];
+    const zWorld = new THREE.Vector3(0, 0, 1).transformDirection(root.matrixWorld);
+    const visit = (o: THREE.Object3D) => {
+      for (const c of o.children) {
+        const mv = c.userData.movable as boolean | number | undefined;
+        if (mv) {
+          const parentRot = new THREE.Matrix4().extractRotation(c.parent!.matrixWorld).invert();
+          parts.push({ obj: c, base: c.position.clone(), dir: zWorld.clone().applyMatrix4(parentRot).normalize(), factor: typeof mv === 'number' ? mv : 1 });
+        } else visit(c);
+      }
+    };
+    visit(root);
+    return { root, hint, travel, parts, x: 1, v: 0, target: 1, at: new THREE.Box3().setFromObject(root).getCenter(new THREE.Vector3()) };
+  }
+
+  /** Collider boxes for a cloth: `clothColliders` on it and its ancestors. */
+  private collidersFor(half: THREE.Object3D): ClothCollider[] {
+    const out: ClothCollider[] = [];
+    for (let a: THREE.Object3D | null = half; a; a = a.parent) {
+      for (const p of (a.userData.clothColliders as string[] | undefined) ?? []) {
+        const object = this.room!.registry.get(p);
+        if (!object) continue;
+        const inv = object.matrixWorld.clone().invert();
+        const box = new THREE.Box3();
+        const tmp = new THREE.Box3();
+        object.traverse((o) => {
+          const mesh = o as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          mesh.geometry.computeBoundingBox();
+          box.union(tmp.copy(mesh.geometry.boundingBox!).applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, mesh.matrixWorld)));
+        });
+        if (!box.isEmpty()) out.push({ object, box });
+      }
+    }
+    return out;
+  }
+
+  /** A device's still picture (one texture per image, shared by devices showing the same one). */
+  private screenImage(url: string) {
+    let tex = this.screenImages.get(url);
+    if (!tex) {
+      // loads asynchronously: ask for a frame once it arrives (render on demand)
+      tex = new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}${url}`, () => this.viewer.requestRender());
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 4;
+      this.screenImages.set(url, tex);
+    }
+    return tex;
+  }
+
+  /** LG-style set temperature, white on black (used as the emissive map). */
+  private acDisplayTexture() {
+    if (!this.acDisplayTex) {
+      const c = document.createElement('canvas');
+      c.width = 184;
+      c.height = 80;
+      const g = c.getContext('2d')!;
+      g.fillStyle = '#000';
+      g.fillRect(0, 0, c.width, c.height);
+      g.fillStyle = '#fff';
+      g.font = '600 58px ui-sans-serif, system-ui, sans-serif';
+      g.textBaseline = 'middle';
+      g.fillText('24', 30, 44);
+      g.font = '500 26px ui-sans-serif, system-ui, sans-serif';
+      g.fillText('°C', 102, 28);
+      g.beginPath();
+      g.arc(152, 58, 6, 0, Math.PI * 2);
+      g.fill();
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      this.acDisplayTex = tex;
+    }
+    return this.acDisplayTex;
+  }
+
+  // ------------------------------------------------------------ input
+
+  /** Where a click is on screen (CSS px): the pointer, or the crosshair when the mouse is captured. */
+  private screenPoint(e: { clientX: number; clientY: number }, locked: boolean) {
+    if (!locked) return { x: e.clientX, y: e.clientY };
+    const r = this.viewer.renderer.domElement.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  }
+
+  private activate(e: MouseEvent, locked: boolean): boolean {
+    this.sound.unlock();
+    // a click on an open panel that reached the canvas (always for the switchboard
+    // panel, and with the mouse captured): the panel takes it
+    const sp = this.screenPoint(e, locked);
+    if (this.panel.clickAt(sp.x, sp.y) || this.linkPanel.clickAt(sp.x, sp.y)) return true;
+    if (this.viewer.planView || !this.room) return false;
+    if (!locked) {
+      const r = this.viewer.renderer.domElement.getBoundingClientRect();
+      this.pointer = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    }
+    const target = this.pick(locked ? new THREE.Vector2(0, 0) : this.pointer);
+    if (!target) {
+      if (this.panel.isOpen || this.linkPanel.isOpen) {
+        this.closePanel();
+        return true; // a click that only closes the panel doesn't capture the mouse
+      }
+      return false; // let the click capture the mouse as usual
+    }
+    const link = this.linkOf(target);
+    if (link) this.openLink(link);
+    else if (target.kind === 'board') this.openPanel(target.board);
+    else if (target.kind === 'drawer') this.toggleDrawer(target.drawer);
+    else if (target.kind === 'curtain') this.toggleCurtain(target.sim);
+    else if (target.kind === 'thing') this.physics.poke(target.thing, target.point, this.raycaster.ray.direction);
+    return true;
+  }
+
+  // ------------------------------------------------------------ holding things
+
+  private ndcOf(e: { clientX: number; clientY: number }) {
+    const r = this.viewer.renderer.domElement.getBoundingClientRect();
+    return new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  }
+
+  private onPress(e: PointerEvent, locked: boolean): boolean {
+    this.sound.unlock();
+    // pressing on the open panel neither looks around nor grabs what is behind it
+    const sp = this.screenPoint(e, locked);
+    if (this.panel.contains(sp.x, sp.y) || this.linkPanel.contains(sp.x, sp.y)) return true;
+    if (this.viewer.planView || !this.room || this.hold) return false;
+    const ndc = locked ? new THREE.Vector2(0, 0) : this.ndcOf(e);
+    const target = this.pick(ndc);
+    if (!target || (target.kind !== 'thing' && target.kind !== 'curtain')) return false;
+    this.press = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0, at: performance.now(), locked, target };
+    if (!locked) this.holdPointer.copy(ndc);
+    return true;
+  }
+
+  private onPointerMove(e: PointerEvent) {
+    const pr = this.press;
+    if (pr && e.pointerId === pr.id && !this.hold) {
+      pr.moved += pr.locked ? Math.hypot(e.movementX, e.movementY) : Math.hypot(e.clientX - pr.x, e.clientY - pr.y);
+      pr.x = e.clientX;
+      pr.y = e.clientY;
+      if (pr.moved > 6) this.beginHold();
+    }
+    if (this.hold && e.pointerId === this.hold.pointerId && !this.hold.locked) this.holdPointer.copy(this.ndcOf(e));
+  }
+
+  private onPointerUp(e: PointerEvent) {
+    if (this.hold && e.pointerId === this.hold.pointerId) {
+      this.endHold();
+      this.viewer.controls.cancelClick(); // a hold is not a click
+    }
+    if (this.press?.id === e.pointerId) this.press = null; // a short press: the click that follows uses it
+  }
+
+  private onWheel(e: WheelEvent) {
+    const h = this.hold;
+    if (!h) return;
+    e.preventDefault();
+    h.dist = THREE.MathUtils.clamp(h.dist - e.deltaY * 0.0015, 0.35, REACH);
+    h.plane = null;
+  }
+
+  private beginHold() {
+    const pr = this.press;
+    if (!pr) return;
+    this.press = null;
+    const t = pr.target;
+    const ok = t.kind === 'curtain' ? t.sim.grab(t.point) : this.physics.startGrab(t.thing, t.point);
+    if (!ok) return;
+    const chair = t.kind === 'thing' && t.thing.kind === 'loose' && !t.thing.loose.ball;
+    this.hold = {
+      target: t,
+      pointerId: pr.id,
+      locked: pr.locked,
+      dist: t.dist,
+      plane: chair && !pr.locked ? new THREE.Plane(new THREE.Vector3(0, 1, 0), -t.point.y) : null,
+    };
+    document.body.classList.add('holding');
+    if (t.kind === 'curtain') this.sound.swish(t.point, 0.6);
+  }
+
+  private endHold() {
+    const h = this.hold;
+    this.hold = null;
+    document.body.classList.remove('holding');
+    if (!h) return;
+    if (h.target.kind === 'curtain') h.target.sim.release();
+    else this.physics.endGrab();
+  }
+
+  /** Moves what is held to where the pointer (or the crosshair) is. */
+  private updateHold() {
+    const pr = this.press;
+    if (pr && !this.hold && (performance.now() - pr.at) / 1000 > HOLD_DELAY) this.beginHold();
+    const h = this.hold;
+    if (!h) return;
+    if (h.target.kind === 'thing' && !this.physics.holding) {
+      this.endHold(); // lost hold of it (stuck too far behind)
+      return;
+    }
+    this.raycaster.setFromCamera(h.locked || this.viewer.controls.locked ? new THREE.Vector2(0, 0) : this.holdPointer, this.viewer.camera);
+    const ray = this.raycaster.ray;
+    let at: THREE.Vector3 | null = null;
+    if (h.plane) {
+      at = ray.intersectPlane(h.plane, new THREE.Vector3());
+      if (at && at.distanceTo(ray.origin) > REACH + 0.5) at = null;
+    }
+    at ??= ray.origin.clone().addScaledVector(ray.direction, h.dist);
+    if (h.target.kind === 'curtain') h.target.sim.drag(at);
+    else this.physics.setGrabTarget(at);
+  }
+
+  private toggleSwitch(path: string) {
+    this.state.toggle(path);
+    const r = this.room?.registry.get(path);
+    if (r) this.sound.click(r.getWorldPosition(new THREE.Vector3()));
+  }
+
+  private setStep(path: string, step: number) {
+    if (step === this.state.step(path)) return;
+    this.state.setStep(path, step);
+    const r = this.room?.registry.get(path);
+    if (r) this.sound.tick(r.getWorldPosition(new THREE.Vector3()));
+  }
+
+  private openPanel(board: Board) {
+    if (this.panel.openPath === board.path) return;
+    if (document.pointerLockElement) document.exitPointerLock();
+    this.linkPanel.close();
+    this.panel.open(board.path, board.hint, this.rowsFor(board), board.center, board.normal, board.halfH, this.viewer.camera);
+  }
+
+  /** The link a target leads to: a link spot, or a monitor that has one. */
+  private linkOf(t: Target): LinkSpot | null {
+    if (t.kind === 'link') return t.spot;
+    if (t.kind === 'thing' && t.thing.kind === 'monitor') {
+      const object = t.thing.object;
+      return this.links.find((l) => l.node === object) ?? null;
+    }
+    return null;
+  }
+
+  /** Opens the "go there?" popover over a link (where it is now: monitors move). */
+  private openLink(spot: LinkSpot) {
+    if (this.linkPanel.openPath === spot.path) return;
+    if (document.pointerLockElement) document.exitPointerLock();
+    this.panel.close();
+    const anchor = this.linkAnchor(spot);
+    this.linkPanel.open(spot.path, spot.link, anchor, this.viewer.camera);
+    this.sound.click(anchor);
+  }
+
+  /** A link's centre, a little out from its face (world). */
+  private linkAnchor(spot: LinkSpot) {
+    const normal = spot.normal.clone().transformDirection(spot.node.matrixWorld);
+    return spot.center.clone().applyMatrix4(spot.node.matrixWorld).addScaledVector(normal, 0.05);
+  }
+
+  /** Closes whichever panel is open. */
+  private closePanel() {
+    this.panel.close();
+    this.linkPanel.close();
+  }
+
+  private toggleDrawer(d: Drawer) {
+    d.target = d.target > 0.5 ? 0 : 1;
+    this.sound.slide(d.at);
+  }
+
+  private toggleCurtain(sim: ClothSim) {
+    sim.setOpen(!sim.open);
+    this.sound.swish(sim.half.getWorldPosition(new THREE.Vector3()), 2.2);
+  }
+
+  // ------------------------------------------------------------ picking
+
+  private pick(ndc: THREE.Vector2 | null): Target | null {
+    const room = this.room;
+    if (!room || !ndc) return null;
+    this.raycaster.setFromCamera(ndc, this.viewer.camera);
+    const hits = this.raycaster.intersectObject(room.root, true).filter((h) => isShown(h.object));
+    const first = hits[0];
+    let best: Target | null = null;
+    if (first) {
+      for (let a: THREE.Object3D | null = first.object; a; a = a.parent) {
+        const it = a.userData.interact as { action?: string } | undefined;
+        if (!it) continue;
+        if (it.action === 'drawer') {
+          const drawer = this.drawers.find((d) => d.root === a);
+          if (drawer) best = { kind: 'drawer', drawer, dist: first.distance };
+        } else if (it.action === 'curtain') {
+          const sim = this.cloths.find((c) => c.half === a);
+          if (sim) best = { kind: 'curtain', sim, dist: first.distance, point: first.point.clone() };
+        }
+        break;
+      }
+    }
+    // things that move (chair, ball, monitors, drawer) are found through their colliders
+    let firstDist = first?.distance ?? Infinity;
+    const ray = this.raycaster.ray;
+    const ph = this.physics.raycast(ray.origin, ray.direction, REACH, true);
+    if (ph && ph.dist < firstDist) {
+      firstDist = ph.dist;
+      best = null;
+      const th = ph.thing;
+      if (th?.kind === 'loose' || th?.kind === 'monitor') best = { kind: 'thing', thing: th, dist: ph.dist, point: ph.point };
+      else if (th?.kind === 'follower') {
+        const drawer = this.drawers.find((d) => d.parts.some((p) => isUnder(th.object, p.obj)) || isUnder(th.object, d.root));
+        if (drawer) best = { kind: 'drawer', drawer, dist: ph.dist };
+      }
+    }
+    // boards: the inflated proxies stand out in front of the plates and their plugs
+    for (const b of this.boards) {
+      const h = this.raycaster.intersectObject(b.proxy, false)[0];
+      if (h && h.distance <= firstDist + 0.004 && (!best || h.distance < best.dist)) best = { kind: 'board', board: b, dist: h.distance };
+    }
+    // links on things that don't move, the same way
+    for (const l of this.links) {
+      if (!l.proxy) continue;
+      const h = this.raycaster.intersectObject(l.proxy, false)[0];
+      if (h && h.distance <= firstDist + 0.004 && (!best || h.distance < best.dist)) best = { kind: 'link', spot: l, dist: h.distance };
+    }
+    return best;
+  }
+
+  private hintFor(t: Target) {
+    const link = this.linkOf(t);
+    if (link) {
+      const open = this.linkPanel.openPath === link.path;
+      if (t.kind === 'thing') return { title: link.link.title, action: `${open ? 'Link open' : 'Click to visit'}, drag to move it on its arm` };
+      return { title: link.link.title, action: open ? 'Link open' : 'Click to visit' };
+    }
+    if (t.kind === 'board') return { title: t.board.hint, action: this.panel.openPath === t.board.path ? 'Switches open' : 'Click for switches' };
+    if (t.kind === 'drawer') return { title: t.drawer.hint, action: t.drawer.target > 0.5 ? 'Click to close' : 'Click to open' };
+    if (t.kind === 'thing') return { title: t.thing.hint, action: t.thing.action };
+    if (t.kind === 'link') return { title: t.spot.link.title, action: 'Click to visit' }; // linkOf already handled it
+    return { title: 'Curtain', action: `${t.sim.open ? 'Click to draw it closed' : 'Click to draw it open'}, drag to pull it` };
+  }
+
+  // ------------------------------------------------------------ panel rows
+
+  private rowsFor(board: Board): PanelRow[] {
+    const s = this.state;
+    return board.modules.map((m): PanelRow => {
+      const c = s.circuit(m.circuit)!;
+      if (m.kind === 'regulator') {
+        return { kind: 'regulator', id: m.path, label: 'Fan speed', step: s.step(m.path), steps: FAN_STEPS, on: s.isOn(m.circuit) };
+      }
+      if (m.kind === 'info') return { kind: 'info', label: c.label ?? m.circuit, sub: this.served(c.loads ?? []) };
+      if (m.kind === 'socket') {
+        const from = (c.switches ?? []).map((p) => this.boardOf(p)?.short ?? p).join(', ');
+        const served = this.served([m.path]) || 'Nothing plugged in';
+        return { kind: 'info', label: 'Socket', sub: from ? `${served} · switched on ${from}` : served, live: s.isOn(m.circuit) };
+      }
+      const sub: string[] = [];
+      const others = (c.switches ?? []).filter((p) => p !== m.path);
+      if (others.length) sub.push(`Two-way with ${others.map((p) => this.boardOf(p)?.short ?? p).join(', ')}`);
+      if (c.kind === 'power') {
+        const served = this.served(c.loads ?? []);
+        sub.push(served || 'Nothing plugged in');
+      }
+      if (c.kind === 'fan' && c.regulator && !c.regulator.startsWith(`${board.path}/`)) sub.push(`Speed on ${this.boardOf(c.regulator)?.short ?? 'the regulator'}`);
+      return { kind: 'switch', id: m.path, label: c.label ?? m.circuit, sub: sub.join(' · ') || undefined, on: s.isOn(m.circuit), down: s.isDown(m.path) };
+    });
+  }
+
+  private boardOf(path: string) {
+    return this.boards.find((b) => path.startsWith(`${b.path}/`));
+  }
+
+  /** What the given outlets feed, e.g. "UPS → Monitor ×2, Mac mini". */
+  private served(paths: string[]): string {
+    const describe = (p: string): string => {
+      const dev = this.room?.registry.get(p)?.userData.device as DeviceDef | undefined;
+      const name = dev?.label ?? dev?.kind ?? p.split('/').pop()!;
+      const down = this.state.feedsOf(p);
+      return down.length ? `${name} → ${group(down.map(describe))}` : name;
+    };
+    return group(paths.flatMap((p) => this.state.feedsOf(p)).map(describe));
+  }
+
+  // ------------------------------------------------------------ per frame
+
+  /** Per animation frame; returns whether anything is animating (the viewer then draws). */
+  private update(dt: number): boolean {
+    if (!this.room) return false;
+    this.time += dt;
+    const cam = this.viewer.camera;
+    this.sound.setListener(cam);
+
+    // hover (about 30 times a second)
+    this.pickClock += dt;
+    if (this.viewer.planView) this.hover = null;
+    else if (this.pickClock > 1 / 30) {
+      this.pickClock = 0;
+      const locked = this.viewer.controls.locked;
+      // over the open panel: it takes the hover (its buttons light up), not what is behind it
+      const sp = locked ? this.screenPoint({ clientX: 0, clientY: 0 }, true) : this.client;
+      // (a free pointer over the link popover is on the popover, not the canvas: the browser hovers it)
+      const onPanel = this.linkPanel.pointerOver
+        ? 'panel'
+        : sp
+          ? (this.panel.isOpen ? this.panel.hoverAt(sp.x, sp.y) : null) ?? (this.linkPanel.isOpen ? this.linkPanel.hoverAt(sp.x, sp.y) : null)
+          : null;
+      document.body.classList.toggle('panel-hover', onPanel === 'control');
+      if (onPanel) this.hover = null;
+      else this.hover = locked || this.pointer ? this.pick(locked ? new THREE.Vector2(0, 0) : this.pointer) : null;
+    }
+    this.updateHint();
+
+    // physics: what is held, then the world; the curtains feel what moves through them
+    this.updateHold();
+    this.physics.step(dt);
+    const physicsMoving = this.physics.moving;
+    if (this.physics.moving) {
+      this.viewer.invalidateShadows();
+      this.viewer.markMirrorsDirty();
+      this.physics.clearMoving();
+    }
+    if (this.physics.ready) {
+      this.viewer.setOccluders(this.physics.occluders());
+      const touch = this.physics.touchers();
+      for (const c of this.cloths) c.setTouchers(touch);
+    }
+
+    // board frames: lit while pointed at or open
+    let glowing = false;
+    for (const b of this.boards) {
+      const want = this.hover?.kind === 'board' && this.hover.board === b ? 1 : this.panel.openPath === b.path ? 0.7 : 0;
+      b.glow += (want - b.glow) * (1 - Math.exp(-dt * 14));
+      b.frame.visible = b.glow > 0.01;
+      if (b.frame.visible) glowing = true; // pulses
+      b.frame.material.opacity = b.glow * (0.8 + 0.2 * Math.sin(this.time * 5));
+    }
+
+    const changing = this.evaluate(dt, false);
+    if (changing) this.viewer.markMirrorsDirty();
+    if (this.wasChanging && !changing) this.viewer.refreshLighting();
+    this.wasChanging = changing;
+
+    // panels: close when walked away from
+    if (this.panel.isOpen) {
+      const board = this.boards.find((b) => b.path === this.panel.openPath);
+      if (!board || board.center.distanceTo(cam.position) > PANEL_CLOSE) this.closePanel();
+      else this.panel.update(this.rowsFor(board));
+    }
+    this.panel.render(cam);
+    if (this.linkPanel.isOpen) {
+      const spot = this.links.find((l) => l.path === this.linkPanel.openPath);
+      const at = spot && this.linkAnchor(spot);
+      if (!at || at.distanceTo(cam.position) > PANEL_CLOSE) this.closePanel();
+      else this.linkPanel.moveTo(at, cam);
+    }
+    return changing || physicsMoving || glowing || !!this.hold || this.cloths.some((c) => c.awake);
+  }
+
+  private updateHint() {
+    const el = this.hintEl;
+    const openBoard = this.hover?.kind === 'board' && this.hover.board.path === this.panel.openPath;
+    if (!this.hover || this.viewer.planView || openBoard || this.hold) {
+      el.hidden = true;
+      document.body.classList.remove('pointing');
+      return;
+    }
+    const { title, action } = this.hintFor(this.hover);
+    const key = `${title}|${action}`;
+    if (el.dataset.key !== key) {
+      el.dataset.key = key;
+      const t = document.createElement('span');
+      t.className = 'ph-title';
+      t.textContent = title;
+      const a = document.createElement('span');
+      a.className = 'ph-action';
+      a.textContent = action;
+      el.replaceChildren(t, a);
+    }
+    el.hidden = false;
+    document.body.classList.add('pointing');
+    if (this.viewer.controls.locked || !this.pointer) {
+      el.style.left = '50%';
+      el.style.top = 'calc(var(--view-h, 100vh) / 2 + 18px)';
+    } else {
+      const r = this.viewer.renderer.domElement.getBoundingClientRect();
+      el.style.left = `${r.left + ((this.pointer.x + 1) / 2) * r.width}px`;
+      el.style.top = `${r.top + ((1 - this.pointer.y) / 2) * r.height + 22}px`;
+    }
+  }
+
+  /**
+   * Applies the electrical state to the scene and advances every animation.
+   * `instant` jumps straight to the end state (first load). Returns whether
+   * anything that lights or reflects is still changing.
+   */
+  private evaluate(dt: number, instant: boolean): boolean {
+    const s = this.state;
+    let changing = false;
+    const approach = (cur: number, want: number, rate: number) => {
+      if (instant) return want;
+      const next = cur + (want - cur) * (1 - Math.exp(-dt * rate));
+      return Math.abs(next - want) < 0.002 ? want : next;
+    };
+
+    // lights: LEDs reach full brightness in ~0.15 s
+    for (const lc of this.lights) {
+      const want = s.isOn(lc.name) ? 1 : 0;
+      if (lc.level === want && !instant) continue;
+      lc.level = approach(lc.level, want, want ? 30 : 22);
+      for (const { light, base } of lc.lights) light.intensity = base * lc.level;
+      for (const g of lc.glows) g.set(lc.level);
+      changing = true;
+    }
+    for (const ind of this.indicators) ind.glow.set(s.isOn(ind.circuit) ? 1 : 0);
+
+    // rockers and knobs
+    for (const r of this.rotating) {
+      const want = r.target();
+      if (Math.abs(r.angle - want) < 1e-4 && !instant) continue;
+      r.angle = instant ? want : r.angle + (want - r.angle) * (1 - Math.exp(-dt * 40));
+      if (Math.abs(r.angle - want) < 1e-4) r.angle = want;
+      r.obj.rotation[r.axis] = r.angle;
+      changing = true;
+    }
+
+    // fan: spins up over a few seconds, coasts down slowly
+    for (const f of this.fans) {
+      const on = s.isOn(f.circuit);
+      const step = f.regulator ? s.step(f.regulator) : 3;
+      const want = on ? (FAN_RPM[step] * 2 * Math.PI) / 60 : 0;
+      f.omega = instant ? want : f.omega + (want - f.omega) * (1 - Math.exp(-dt / (want > f.omega ? 2.2 : 6)));
+      if (f.omega < 0.02 && want === 0) f.omega = 0;
+      f.rotor.rotation.y -= f.omega * dt; // counter-clockwise seen from below
+      f.leds.forEach((g, k) => g.set(on && k < step ? 1 : 0));
+      const maxOmega = (FAN_RPM[FAN_RPM.length - 1] * 2 * Math.PI) / 60;
+      this.sound.setFan(f.pos, f.omega / maxOmega, (3 * f.omega) / (2 * Math.PI));
+      if (f.omega > 0) changing = true;
+    }
+
+    // appliances
+    const outputOf = (path: string) => this.devices.find((d) => d.path === path)?.out ?? false;
+    for (const d of this.devices) {
+      const supplied = s.supplied(d.path, outputOf);
+      if (supplied !== d.supplied) {
+        d.supplied = supplied;
+        d.since = instant ? 99 : 0; // on load, already warmed up
+        if (!instant) this.onPowerChange(d);
+      }
+      d.since += dt;
+      if (this.updateDevice(d, dt, instant)) changing = true;
+    }
+
+    // drawers: a spring onto the target, bumping off the end stops
+    for (const d of this.drawers) {
+      if (d.x === d.target && d.v === 0 && !instant) continue;
+      if (instant) {
+        d.x = d.target;
+        d.v = 0;
+      } else {
+        const h = Math.min(dt, 1 / 30);
+        const k = 70, c = 2 * 0.8 * Math.sqrt(k);
+        d.v += (k * (d.target - d.x) - c * d.v) * h;
+        d.x += d.v * h;
+        for (const [edge, out] of [[0, -1], [1, 1]] as const) {
+          if ((out < 0 && d.x < edge) || (out > 0 && d.x > edge)) {
+            if (Math.abs(d.v) > 0.4) this.sound.thud(d.at, Math.min(1, Math.abs(d.v) / 3));
+            d.x = edge;
+            d.v = -d.v * 0.22;
+          }
+        }
+        if (Math.abs(d.x - d.target) < 5e-4 && Math.abs(d.v) < 0.01) {
+          d.x = d.target;
+          d.v = 0;
+        }
+      }
+      for (const p of d.parts) p.obj.position.copy(p.base).addScaledVector(p.dir, -(1 - d.x) * d.travel * p.factor);
+      changing = true;
+      this.viewer.invalidateShadows();
+    }
+
+    // curtains
+    let clothMoving = false;
+    for (const c of this.cloths) if (c.update(dt)) clothMoving = true;
+    if (clothMoving) {
+      changing = true;
+      this.viewer.invalidateShadows();
+      this.viewer.setSkyOpenness(this.skyOpenness());
+    }
+    return changing;
+  }
+
+  private onPowerChange(d: Device) {
+    const on = d.supplied;
+    if (d.def.kind === 'ac') this.sound.beep(d.at, on ? 2600 : 1900, on ? 2 : 1, 0.08);
+    if (d.def.kind === 'ups' && on) this.sound.beep(d.at, 1700, 1, 0.25);
+    if (d.def.kind === 'stabiliser' && !on) d.out = false;
+  }
+
+  /** Returns true while the device's look is changing. */
+  private updateDevice(d: Device, dt: number, instant: boolean): boolean {
+    const kind = d.def.kind;
+    let want = d.supplied ? 1 : 0;
+    // screens take a moment to come on
+    if (d.supplied && (kind === 'tv' || kind === 'monitor') && d.since < (kind === 'tv' ? 1.1 : 0.4) && !instant) want = 0;
+    if (kind === 'stabiliser') {
+      // time delay before the output relay closes; the status LED blinks meanwhile
+      const ready = d.supplied && (instant || d.since > 3);
+      if (ready && !d.out) {
+        d.out = true;
+        if (!instant) this.sound.click(d.at);
+      }
+      const blink = d.supplied && !d.out ? (Math.sin(this.time * Math.PI * 4) > 0 ? 1 : 0.15) : d.supplied ? 1 : 0;
+      d.leds.forEach((g) => g.set(blink));
+      d.digits.forEach((g) => g.set(d.supplied ? 1 : 0));
+      return d.supplied && !d.out;
+    }
+    if (kind === 'ups') {
+      d.out = d.supplied;
+      d.leds.forEach((g) => g.set(d.supplied ? 1 : 0));
+      return false;
+    }
+    const prev = d.level;
+    const rate = want > d.level ? (kind === 'tv' ? 5 : 8) : 25;
+    d.level = instant ? want : d.level + (want - d.level) * (1 - Math.exp(-dt * rate));
+    if (Math.abs(d.level - want) < 0.003) d.level = want;
+    d.screen.forEach((g) => g.set(d.level));
+    d.leds.forEach((g) => g.set(d.supplied ? 1 : 0));
+    let moving = d.level !== prev;
+    if (kind === 'ac') {
+      d.display?.set(d.level);
+      // the vane swings open after the unit starts and closes when it stops
+      const vaneWant = d.supplied && (instant || d.since > 0.6) ? 1 : 0;
+      const before = d.vaneOpen;
+      d.vaneOpen = instant ? vaneWant : moveTowards(d.vaneOpen, vaneWant, dt / 2.6);
+      if (d.vane) d.vane.rotation.x = -58 * DEG * smooth(d.vaneOpen);
+      if (d.vaneOpen !== before) {
+        moving = true;
+        this.viewer.invalidateShadows();
+      }
+    }
+    return moving;
+  }
+
+  private skyOpenness() {
+    if (this.cloths.length === 0) return 1;
+    return this.cloths.reduce((a, c) => a + c.draw, 0) / this.cloths.length;
+  }
+}
+
+// ------------------------------------------------------------ helpers
+
+function litMaterial(o: THREE.Object3D | undefined): THREE.MeshStandardMaterial | null {
+  const mesh = o as THREE.Mesh | undefined;
+  if (!mesh?.isMesh || Array.isArray(mesh.material)) return null;
+  const m = mesh.material as THREE.MeshStandardMaterial;
+  return m.isMeshStandardMaterial && m.emissiveIntensity > 0 && m.emissive.getHex() !== 0 ? m : null;
+}
+
+function isUnder(o: THREE.Object3D, root: THREE.Object3D) {
+  for (let a: THREE.Object3D | null = o; a; a = a.parent) if (a === root) return true;
+  return false;
+}
+
+function isShown(o: THREE.Object3D) {
+  for (let a: THREE.Object3D | null = o; a; a = a.parent) if (!a.visible) return false;
+  return true;
+}
+
+function roundedRect(w: number, h: number, r: number) {
+  const s = new THREE.Shape();
+  const x = -w / 2, y = -h / 2;
+  s.moveTo(x + r, y);
+  s.lineTo(x + w - r, y);
+  s.quadraticCurveTo(x + w, y, x + w, y + r);
+  s.lineTo(x + w, y + h - r);
+  s.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  s.lineTo(x + r, y + h);
+  s.quadraticCurveTo(x, y + h, x, y + h - r);
+  s.lineTo(x, y + r);
+  s.quadraticCurveTo(x, y, x + r, y);
+  return s;
+}
+
+/** "Monitor, Monitor, Mac mini" -> "Monitor ×2, Mac mini". */
+function group(names: string[]) {
+  const counts = new Map<string, number>();
+  for (const n of names) counts.set(n, (counts.get(n) ?? 0) + 1);
+  return [...counts].map(([n, c]) => (c > 1 ? `${n} ×${c}` : n)).join(', ');
+}
+
+const moveTowards = (v: number, to: number, step: number) => (v < to ? Math.min(to, v + step) : Math.max(to, v - step));
+const smooth = (t: number) => t * t * (3 - 2 * t);

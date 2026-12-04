@@ -1,0 +1,35 @@
+# yaml-language-server: $schema=../component.schema.json
+#
+# F12 fluted wall panel on the wall behind the desk, from the floor up to the F11 cupboard.
+# Local frame: origin at the panel's bottom edge, centred on its width, on the
+# wall. x = width, +z points into the room, y up.
+#
+# A flat backer with vertical flutes: each flute $flute wide, with $groove
+# grooves between them, centred on the panel (the leftover at each end is a
+# groove-depth margin). Brown laminate, satin.
+
+component: flutedPanel
+note: Dark brown fluted laminate wall panel (F12)
+params:
+  width: "47in"     # same as the desk
+  height: "55.5in"  # floor to the cupboard
+  flute: "1.5in"    # flute width (given)
+  groove: "0.8in"   # groove width (given)
+  backT: "5mm"      # backer thickness (assumed)
+  relief: "5mm"     # flute depth (assumed)
+materials:
+  fluteBrown: { base: "#af8454", metal: 0.2, rough: 0.35, clearcoat: 0.25, clearcoatRough: 0.35 }   # golden brown laminate with a slight sheen
+children:
+  - id: backer
+    geo: { box: { size: [$width, $height, $backT] } }
+    at: [0, "$height / 2", "$backT / 2"]
+    mat: fluteBrown
+  - id: flute
+    params:
+      n: "floor(($width + $groove) / ($flute + $groove))"
+      run: "floor(($width + $groove) / ($flute + $groove)) * ($flute + $groove) - $groove"
+    array: { count: $n, step: [0, 0, 0] }
+    geo: { roundedBox: { size: [$flute, $height, "$relief + 1mm"], radius: "2mm", segments: 1 } }
+    castShadow: false
+    at: ["-$run / 2 + $flute / 2 + $i * ($flute + $groove)", "$height / 2", "$backT + $relief / 2 - 0.5mm"]
+    mat: fluteBrown

@@ -1,0 +1,63 @@
+# yaml-language-server: $schema=../component.schema.json
+#
+# F15 LG 43" 4K LCD TV (UR75 series size), wall-mounted on a slim fixed bracket.
+# LG spec without stand: 967 x 564 x 57.1 mm, VESA 200 x 200.
+# Local frame: origin at the centre of the screen's front face, screen facing +z;
+# the wall is at z = -($d + $mount).
+#
+# Thin panel around a deeper rear housing (lower part of the back, as on the
+# UR75), glossy black screen, small silver LG logo on the bottom bezel, VESA
+# bracket behind. When powered (E3 socket 2) the screen shows a still
+# screensaver image; black when off. The power cord leaves the bottom of the
+# rear housing (powerIn).
+
+component: tv
+note: LG 43" UR75-size LCD TV on a slim wall bracket (F15)
+device: { kind: tv, label: TV, screen: screen, image: screens/screensaver.svg }
+params:
+  w: "967mm"        # LG spec
+  h: "564mm"        # LG spec
+  d: "57.1mm"       # LG spec, deepest point
+  panel: "26mm"     # thin edge depth (assumed)
+  bezel: "9mm"      # sides and top (assumed)
+  chin: "14mm"      # bottom bezel (assumed)
+  vesa: "200mm"     # LG spec
+  mount: "25mm"     # wall to the back of the TV (slim fixed bracket, assumed)
+materials:
+  tvBody:   { base: "#18191b", rough: 0.4 }
+  tvScreen: { base: "#07080a", rough: 0.09, clearcoat: 1, clearcoatRough: 0.08 }   # off (semi-gloss anti-glare)
+  tvLogo:   { base: "#c9ccd0", metal: 1, rough: 0.3 }
+  tvMount:  { base: "#111111", metal: 0.4, rough: 0.6 }
+children:
+  - id: panel
+    geo: { roundedBox: { size: [$w, $h, $panel], radius: "3mm" } }
+    at: [0, 0, "-$panel / 2"]
+    mat: tvBody
+  - id: back
+    geo: { roundedBox: { size: ["$w * 0.72", "$h * 0.62", "$d - $panel"], radius: "12mm" } }
+    at: [0, "-$h * 0.12", "-$panel - ($d - $panel) / 2"]
+    mat: tvBody
+  - id: screen
+    geo: { plane: { size: ["$w - 2 * $bezel", "$h - $bezel - $chin"] } }
+    at: [0, "($chin - $bezel) / 2", "0.3mm"]
+    mat: tvScreen
+  - id: powerIn
+    note: power cord exit under the rear housing, right of centre seen from the front (+z along the cord, down)
+    at: ["$w * 0.12", "-$h * 0.43", "-$panel - ($d - $panel) / 2"]
+    rot: [90, 0, 0]
+  - id: logo
+    geo: { box: { size: ["14mm", "5mm", "0.6mm"] } }
+    at: [0, "-$h / 2 + $chin / 2", "0.3mm"]
+    mat: tvLogo
+  - id: bracket
+    note: two vertical arms on the VESA holes and a wall plate
+    children:
+      - id: arm
+        geo: { box: { size: ["25mm", "$vesa + 60mm", "6mm"] } }
+        at: ["$vesa / 2", "-$h * 0.12", "-$d - 3mm"]
+        mirror: [x]
+        mat: tvMount
+      - id: wallPlate
+        geo: { box: { size: ["$vesa + 120mm", "70mm", "$mount - 6mm"] } }
+        at: [0, "-$h * 0.12", "-$d - 6mm - ($mount - 6mm) / 2"]
+        mat: tvMount

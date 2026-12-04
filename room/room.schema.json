@@ -1,0 +1,3366 @@
+{
+  "title": "Room definition",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "name": {
+      "type": "string"
+    },
+    "units": {
+      "type": "string",
+      "const": "m"
+    },
+    "seed": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
+    "quality": {
+      "type": "object",
+      "properties": {
+        "curveSegments": {
+          "description": "Segments for round shapes, default 32",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 512
+        },
+        "bevelSegments": {
+          "description": "Segments for bevels/rounded corners, default 3",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 512
+        }
+      },
+      "additionalProperties": false
+    },
+    "vars": {
+      "description": "Global variables, referenced as $name",
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+        "type": [
+          "number",
+          "string"
+        ]
+      }
+    },
+    "materials": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "base": {
+            "description": "Base colour, default #cccccc",
+            "type": "string",
+            "pattern": "^#([0-9a-f]{3}|[0-9a-f]{6})$"
+          },
+          "rough": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "metal": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "opacity": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "transmission": {
+            "description": "Glass-like transmission",
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "ior": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 2.5
+          },
+          "thickness": {
+            "type": "number",
+            "minimum": 0
+          },
+          "clearcoat": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "clearcoatRough": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "sheen": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "sheenColor": {
+            "type": "string",
+            "pattern": "^#([0-9a-f]{3}|[0-9a-f]{6})$"
+          },
+          "emissive": {
+            "type": "string",
+            "pattern": "^#([0-9a-f]{3}|[0-9a-f]{6})$"
+          },
+          "emissiveIntensity": {
+            "type": "number",
+            "minimum": 0
+          },
+          "doubleSided": {
+            "type": "boolean"
+          },
+          "texture": {
+            "type": "object",
+            "properties": {
+              "proc": {
+                "type": "string",
+                "enum": [
+                  "wood",
+                  "marble",
+                  "noise",
+                  "fabric",
+                  "checker",
+                  "grid",
+                  "cuttingMat",
+                  "leather",
+                  "screen",
+                  "stripes",
+                  "branches",
+                  "image"
+                ],
+                "description": "Procedural texture generator (stripes: two equal bands per tile along u, lines along v; branches: color2 embroidered bare tree branches on a woven base, growing towards +v; image: the picture at src, not procedural)"
+              },
+              "src": {
+                "description": "image: path of the picture under public/ (e.g. screens/resume.jpg). Usually with mapping: native",
+                "type": "string"
+              },
+              "color2": {
+                "description": "Secondary colour (grain, weave, checks)",
+                "type": "string",
+                "pattern": "^#([0-9a-f]{3}|[0-9a-f]{6})$"
+              },
+              "scale": {
+                "description": "Tile size in metres (box mapping), or [u, v]. Default 0.5. grid: 10 cells per tile",
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      }
+                    ],
+                    "items": false,
+                    "minItems": 2,
+                    "maxItems": 2
+                  }
+                ]
+              },
+              "offset": {
+                "description": "Texture offset in tiles, e.g. [0.5, 0.5] centres one tile on the object",
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "rotate": {
+                "description": "Rotation in degrees (box mapping), e.g. 90 for vertical wood grain on an upright face",
+                "type": "number"
+              },
+              "grout": {
+                "description": "Tile joints along the texture tile edges (set scale to the tile size)",
+                "type": "object",
+                "properties": {
+                  "color": {
+                    "type": "string",
+                    "pattern": "^#([0-9a-f]{3}|[0-9a-f]{6})$"
+                  },
+                  "width": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "Joint width in metres"
+                  }
+                },
+                "required": [
+                  "color",
+                  "width"
+                ],
+                "additionalProperties": false
+              },
+              "mapping": {
+                "description": "box = world-scale box projection (default), native = geometry UVs 0..1",
+                "type": "string",
+                "enum": [
+                  "box",
+                  "native"
+                ]
+              }
+            },
+            "required": [
+              "proc"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "components": {
+      "description": "Reusable parametric objects: name -> component file path (or an inline node)",
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "string",
+            "pattern": "\\.ya?ml$",
+            "description": "Component file, relative to this file"
+          },
+          {
+            "$ref": "#/$defs/__schema0"
+          }
+        ]
+      }
+    },
+    "environment": {
+      "type": "object",
+      "properties": {
+        "exposure": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "background": {
+          "description": "Daytime sky colour",
+          "type": "string",
+          "pattern": "^#([0-9a-f]{3}|[0-9a-f]{6})$"
+        },
+        "nightBackground": {
+          "type": "string",
+          "pattern": "^#([0-9a-f]{3}|[0-9a-f]{6})$"
+        },
+        "ambient": {
+          "type": "object",
+          "properties": {
+            "sky": {
+              "type": "string",
+              "pattern": "^#([0-9a-f]{3}|[0-9a-f]{6})$"
+            },
+            "ground": {
+              "type": "string",
+              "pattern": "^#([0-9a-f]{3}|[0-9a-f]{6})$"
+            },
+            "intensity": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false
+        },
+        "reflections": {
+          "description": "Environment reflection intensity",
+          "type": "number",
+          "minimum": 0
+        },
+        "sun": {
+          "type": "object",
+          "properties": {
+            "lat": {
+              "type": "number",
+              "minimum": -90,
+              "maximum": 90
+            },
+            "lon": {
+              "type": "number",
+              "minimum": -180,
+              "maximum": 180
+            },
+            "utcOffset": {
+              "type": "number",
+              "minimum": -12,
+              "maximum": 14,
+              "description": "Hours, for the time slider"
+            },
+            "northOffsetDeg": {
+              "description": "Compass bearing the room's -z axis faces",
+              "type": "number"
+            },
+            "time": {
+              "description": "\"now\" or \"HH:MM\" local time",
+              "type": "string",
+              "pattern": "^(now|\\d{1,2}:\\d{2})$"
+            },
+            "date": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            },
+            "intensity": {
+              "type": "number",
+              "minimum": 0
+            },
+            "shadowMapSize": {
+              "type": "integer",
+              "minimum": 256,
+              "maximum": 8192
+            }
+          },
+          "required": [
+            "lat",
+            "lon",
+            "utcOffset"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "camera": {
+      "type": "object",
+      "properties": {
+        "fov": {
+          "description": "Field of view in degrees across the longer screen axis (horizontal on landscape), default 75",
+          "type": "number",
+          "minimum": 20,
+          "maximum": 120
+        },
+        "mode": {
+          "description": "walk = fixed eye height, fly = free vertical movement (Q/E)",
+          "type": "string",
+          "enum": [
+            "walk",
+            "fly"
+          ]
+        },
+        "speed": {
+          "description": "Metres per second, default 1.4",
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "eyeHeight": {
+          "description": "Walk mode eye height, default start.position y",
+          "type": [
+            "number",
+            "string"
+          ]
+        },
+        "radius": {
+          "description": "Radius of the walker's body (a capsule from the floor to just above eye height) that collides with the room, default 0.2",
+          "type": "number",
+          "minimum": 0.05
+        },
+        "pitch": {
+          "description": "[min, max] look pitch, degrees",
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "items": false,
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "start": {
+          "type": "object",
+          "properties": {
+            "position": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+                  "type": [
+                    "number",
+                    "string"
+                  ]
+                },
+                {
+                  "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+                  "type": [
+                    "number",
+                    "string"
+                  ]
+                },
+                {
+                  "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+                  "type": [
+                    "number",
+                    "string"
+                  ]
+                }
+              ],
+              "items": false,
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "lookAt": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+                  "type": [
+                    "number",
+                    "string"
+                  ]
+                },
+                {
+                  "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+                  "type": [
+                    "number",
+                    "string"
+                  ]
+                },
+                {
+                  "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+                  "type": [
+                    "number",
+                    "string"
+                  ]
+                }
+              ],
+              "items": false,
+              "minItems": 3,
+              "maxItems": 3
+            }
+          },
+          "required": [
+            "position",
+            "lookAt"
+          ],
+          "additionalProperties": false
+        },
+        "bounds": {
+          "type": "object",
+          "properties": {
+            "min": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+                  "type": [
+                    "number",
+                    "string"
+                  ]
+                },
+                {
+                  "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+                  "type": [
+                    "number",
+                    "string"
+                  ]
+                },
+                {
+                  "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+                  "type": [
+                    "number",
+                    "string"
+                  ]
+                }
+              ],
+              "items": false,
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "max": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+                  "type": [
+                    "number",
+                    "string"
+                  ]
+                },
+                {
+                  "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+                  "type": [
+                    "number",
+                    "string"
+                  ]
+                },
+                {
+                  "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+                  "type": [
+                    "number",
+                    "string"
+                  ]
+                }
+              ],
+              "items": false,
+              "minItems": 3,
+              "maxItems": 3
+            }
+          },
+          "required": [
+            "min",
+            "max"
+          ],
+          "additionalProperties": false,
+          "description": "Axis-aligned box the camera position must stay inside (a safety limit; walls and furniture are physics colliders)"
+        }
+      },
+      "required": [
+        "start",
+        "bounds"
+      ],
+      "additionalProperties": false
+    },
+    "scene": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/__schema0"
+      }
+    },
+    "electrical": {
+      "description": "Wiring: which switch controls what, and what is plugged in where",
+      "type": "object",
+      "properties": {
+        "circuits": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[A-Za-z_]\\w*$"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "note": {
+                "type": "string"
+              },
+              "label": {
+                "description": "Short name shown on the switchboard panel, e.g. \"Ceiling lights\"",
+                "type": "string"
+              },
+              "on": {
+                "description": "Initial state, default false (the viewer remembers changes)",
+                "type": "boolean"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "light",
+                  "fan",
+                  "power",
+                  "signal",
+                  "spare"
+                ],
+                "description": "light/fan = switched fixtures, power = switched sockets, signal = TV/phone outlets, spare = switch wired to nothing"
+              },
+              "switches": {
+                "description": "Switch modules that control the circuit; two or more are wired two-way, so any one of them toggles it",
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "description": "Build path of a node, ids joined by \"/\", e.g. \"dressingBoard/main/fan\" or \"ceilingLights/white\""
+                }
+              },
+              "regulator": {
+                "description": "Fan speed regulator module",
+                "type": "string"
+              },
+              "loads": {
+                "description": "What it powers or serves: light nodes (every light under them), the fan, socket or jack modules",
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "description": "Build path of a node, ids joined by \"/\", e.g. \"dressingBoard/main/fan\" or \"ceilingLights/white\""
+                }
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false
+          },
+          "description": "Circuits by name"
+        },
+        "feeds": {
+          "description": "What is plugged in: socket, jack or appliance path -> the appliance(s) it supplies",
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "Build path of a node, ids joined by \"/\", e.g. \"dressingBoard/main/fan\" or \"ceilingLights/white\""
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "description": "Build path of a node, ids joined by \"/\", e.g. \"dressingBoard/main/fan\" or \"ceilingLights/white\""
+                }
+              }
+            ]
+          }
+        },
+        "cables": {
+          "description": "Visible power cords, each following a feed",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "note": {
+                "type": "string"
+              },
+              "from": {
+                "type": "string",
+                "description": "Supply end: a socket module (a plug is drawn in it, cord leaving downwards) or an outlet marker"
+              },
+              "to": {
+                "type": "string",
+                "description": "Appliance end, usually a powerIn marker node in the appliance component"
+              },
+              "via": {
+                "description": "Room-space points the cord passes through, in order (it runs smoothly through them)",
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+                      "type": [
+                        "number",
+                        "string"
+                      ]
+                    },
+                    {
+                      "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+                      "type": [
+                        "number",
+                        "string"
+                      ]
+                    },
+                    {
+                      "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+                      "type": [
+                        "number",
+                        "string"
+                      ]
+                    }
+                  ],
+                  "items": false,
+                  "minItems": 3,
+                  "maxItems": 3
+                }
+              },
+              "color": {
+                "description": "Default black",
+                "type": "string",
+                "enum": [
+                  "black",
+                  "white"
+                ]
+              },
+              "r": {
+                "description": "Cord radius, default 3.5 mm",
+                "type": [
+                  "number",
+                  "string"
+                ]
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "circuits"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "version",
+    "camera",
+    "scene"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "__schema0": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][\\w-]*$"
+        },
+        "note": {
+          "description": "Free-form comment",
+          "type": "string"
+        },
+        "use": {
+          "description": "Instantiate a component by name",
+          "type": "string"
+        },
+        "params": {
+          "description": "Variables for this node and its children",
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+            "type": [
+              "number",
+              "string"
+            ]
+          }
+        },
+        "at": {
+          "description": "Local position",
+          "type": "array",
+          "prefixItems": [
+            {
+              "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+              "type": [
+                "number",
+                "string"
+              ]
+            },
+            {
+              "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+              "type": [
+                "number",
+                "string"
+              ]
+            },
+            {
+              "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+              "type": [
+                "number",
+                "string"
+              ]
+            }
+          ],
+          "items": false,
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "rot": {
+          "description": "Local rotation, degrees (XYZ order)",
+          "type": "array",
+          "prefixItems": [
+            {
+              "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+              "type": [
+                "number",
+                "string"
+              ]
+            },
+            {
+              "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+              "type": [
+                "number",
+                "string"
+              ]
+            },
+            {
+              "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+              "type": [
+                "number",
+                "string"
+              ]
+            }
+          ],
+          "items": false,
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "scale": {
+          "anyOf": [
+            {
+              "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+              "type": [
+                "number",
+                "string"
+              ]
+            },
+            {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+                  "type": [
+                    "number",
+                    "string"
+                  ]
+                },
+                {
+                  "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+                  "type": [
+                    "number",
+                    "string"
+                  ]
+                },
+                {
+                  "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+                  "type": [
+                    "number",
+                    "string"
+                  ]
+                }
+              ],
+              "items": false,
+              "minItems": 3,
+              "maxItems": 3
+            }
+          ]
+        },
+        "geo": {
+          "$ref": "#/$defs/__schema1"
+        },
+        "mat": {
+          "description": "Material name or inline material",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "base": {
+                  "description": "Base colour, default #cccccc",
+                  "type": "string",
+                  "pattern": "^#([0-9a-f]{3}|[0-9a-f]{6})$"
+                },
+                "rough": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "metal": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "opacity": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "transmission": {
+                  "description": "Glass-like transmission",
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "ior": {
+                  "type": "number",
+                  "minimum": 1,
+                  "maximum": 2.5
+                },
+                "thickness": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "clearcoat": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "clearcoatRough": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "sheen": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "sheenColor": {
+                  "type": "string",
+                  "pattern": "^#([0-9a-f]{3}|[0-9a-f]{6})$"
+                },
+                "emissive": {
+                  "type": "string",
+                  "pattern": "^#([0-9a-f]{3}|[0-9a-f]{6})$"
+                },
+                "emissiveIntensity": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "doubleSided": {
+                  "type": "boolean"
+                },
+                "texture": {
+                  "type": "object",
+                  "properties": {
+                    "proc": {
+                      "type": "string",
+                      "enum": [
+                        "wood",
+                        "marble",
+                        "noise",
+                        "fabric",
+                        "checker",
+                        "grid",
+                        "cuttingMat",
+                        "leather",
+                        "screen",
+                        "stripes",
+                        "branches",
+                        "image"
+                      ],
+                      "description": "Procedural texture generator (stripes: two equal bands per tile along u, lines along v; branches: color2 embroidered bare tree branches on a woven base, growing towards +v; image: the picture at src, not procedural)"
+                    },
+                    "src": {
+                      "description": "image: path of the picture under public/ (e.g. screens/resume.jpg). Usually with mapping: native",
+                      "type": "string"
+                    },
+                    "color2": {
+                      "description": "Secondary colour (grain, weave, checks)",
+                      "type": "string",
+                      "pattern": "^#([0-9a-f]{3}|[0-9a-f]{6})$"
+                    },
+                    "scale": {
+                      "description": "Tile size in metres (box mapping), or [u, v]. Default 0.5. grid: 10 cells per tile",
+                      "anyOf": [
+                        {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        {
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "number",
+                              "exclusiveMinimum": 0
+                            },
+                            {
+                              "type": "number",
+                              "exclusiveMinimum": 0
+                            }
+                          ],
+                          "items": false,
+                          "minItems": 2,
+                          "maxItems": 2
+                        }
+                      ]
+                    },
+                    "offset": {
+                      "description": "Texture offset in tiles, e.g. [0.5, 0.5] centres one tile on the object",
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "items": false,
+                      "minItems": 2,
+                      "maxItems": 2
+                    },
+                    "rotate": {
+                      "description": "Rotation in degrees (box mapping), e.g. 90 for vertical wood grain on an upright face",
+                      "type": "number"
+                    },
+                    "grout": {
+                      "description": "Tile joints along the texture tile edges (set scale to the tile size)",
+                      "type": "object",
+                      "properties": {
+                        "color": {
+                          "type": "string",
+                          "pattern": "^#([0-9a-f]{3}|[0-9a-f]{6})$"
+                        },
+                        "width": {
+                          "type": "number",
+                          "exclusiveMinimum": 0,
+                          "description": "Joint width in metres"
+                        }
+                      },
+                      "required": [
+                        "color",
+                        "width"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "mapping": {
+                      "description": "box = world-scale box projection (default), native = geometry UVs 0..1",
+                      "type": "string",
+                      "enum": [
+                        "box",
+                        "native"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "proc"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/__schema0"
+          }
+        },
+        "place": {
+          "type": "object",
+          "properties": {
+            "ref": {
+              "type": "string",
+              "description": "id or path (e.g. \"desk/top\") of an object built earlier"
+            },
+            "side": {
+              "description": "Which side of ref to sit against. Default top.",
+              "type": "string",
+              "enum": [
+                "top",
+                "bottom",
+                "left",
+                "right",
+                "front",
+                "back",
+                "center"
+              ]
+            },
+            "align": {
+              "description": "Alignment on the other axes (world axes). min/max = left/right, bottom/top, back/front",
+              "type": "object",
+              "properties": {
+                "x": {
+                  "type": "string",
+                  "enum": [
+                    "min",
+                    "center",
+                    "max",
+                    "keep",
+                    "left",
+                    "right",
+                    "bottom",
+                    "top",
+                    "back",
+                    "front"
+                  ]
+                },
+                "y": {
+                  "type": "string",
+                  "enum": [
+                    "min",
+                    "center",
+                    "max",
+                    "keep",
+                    "left",
+                    "right",
+                    "bottom",
+                    "top",
+                    "back",
+                    "front"
+                  ]
+                },
+                "z": {
+                  "type": "string",
+                  "enum": [
+                    "min",
+                    "center",
+                    "max",
+                    "keep",
+                    "left",
+                    "right",
+                    "bottom",
+                    "top",
+                    "back",
+                    "front"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            },
+            "gap": {
+              "description": "Distance from the side, default 0",
+              "type": [
+                "number",
+                "string"
+              ]
+            },
+            "offset": {
+              "description": "Extra world-space offset applied last",
+              "type": "array",
+              "prefixItems": [
+                {
+                  "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+                  "type": [
+                    "number",
+                    "string"
+                  ]
+                },
+                {
+                  "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+                  "type": [
+                    "number",
+                    "string"
+                  ]
+                },
+                {
+                  "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+                  "type": [
+                    "number",
+                    "string"
+                  ]
+                }
+              ],
+              "items": false,
+              "minItems": 3,
+              "maxItems": 3
+            }
+          },
+          "required": [
+            "ref"
+          ],
+          "additionalProperties": false,
+          "description": "Place this object relative to another object's bounding box (world axes)"
+        },
+        "array": {
+          "description": "Build count copies, each offset by step (local) with $i = copy index in scope",
+          "type": "object",
+          "properties": {
+            "count": {
+              "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+              "type": [
+                "number",
+                "string"
+              ]
+            },
+            "step": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+                  "type": [
+                    "number",
+                    "string"
+                  ]
+                },
+                {
+                  "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+                  "type": [
+                    "number",
+                    "string"
+                  ]
+                },
+                {
+                  "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+                  "type": [
+                    "number",
+                    "string"
+                  ]
+                }
+              ],
+              "items": false,
+              "minItems": 3,
+              "maxItems": 3
+            }
+          },
+          "required": [
+            "count",
+            "step"
+          ],
+          "additionalProperties": false
+        },
+        "mirror": {
+          "description": "Add mirrored copies across the parent's axis planes",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "x",
+              "y",
+              "z"
+            ]
+          }
+        },
+        "generator": {
+          "description": "Name of a registered TypeScript generator",
+          "type": "string"
+        },
+        "light": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "point",
+                "spot",
+                "rectArea"
+              ]
+            },
+            "color": {
+              "type": "string",
+              "pattern": "^#([0-9a-f]{3}|[0-9a-f]{6})$"
+            },
+            "intensity": {
+              "type": "number",
+              "minimum": 0
+            },
+            "distance": {
+              "type": "number",
+              "minimum": 0
+            },
+            "decay": {
+              "type": "number",
+              "minimum": 0
+            },
+            "angle": {
+              "description": "Spot cone angle (full), degrees",
+              "type": "number",
+              "minimum": 1,
+              "maximum": 179
+            },
+            "penumbra": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "dir": {
+              "description": "Local direction for spot/rectArea, default [0,-1,0]",
+              "type": "array",
+              "prefixItems": [
+                {
+                  "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+                  "type": [
+                    "number",
+                    "string"
+                  ]
+                },
+                {
+                  "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+                  "type": [
+                    "number",
+                    "string"
+                  ]
+                },
+                {
+                  "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+                  "type": [
+                    "number",
+                    "string"
+                  ]
+                }
+              ],
+              "items": false,
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "size": {
+              "description": "rectArea width/height; width lies along the node's local x (z if x is the direction)",
+              "type": "array",
+              "prefixItems": [
+                {
+                  "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+                  "type": [
+                    "number",
+                    "string"
+                  ]
+                },
+                {
+                  "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+                  "type": [
+                    "number",
+                    "string"
+                  ]
+                }
+              ],
+              "items": false,
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "castShadow": {
+              "type": "boolean"
+            },
+            "on": {
+              "description": "Initial state, default true",
+              "type": "boolean"
+            },
+            "giGroup": {
+              "description": "Switch group for baked GI (e.g. \"ceiling\"); lights in the same group share one bounce volume",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        "castShadow": {
+          "type": "boolean"
+        },
+        "receiveShadow": {
+          "type": "boolean"
+        },
+        "visible": {
+          "type": "boolean"
+        },
+        "interact": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "description": "What a click does, handled by the viewer: board (opens the switchboard panel), drawer (slides the movable children by travel), curtain (draws a cloth half open/closed), arm (an ldtDualArm whose monitors can be dragged; see holds)"
+            },
+            "hint": {
+              "description": "Label shown when pointing at it, e.g. \"E1 · Dressing table\"",
+              "type": "string"
+            },
+            "target": {
+              "type": "string"
+            },
+            "url": {
+              "type": "string"
+            },
+            "travel": {
+              "description": "drawer: how far the modelled position is pulled out; closing slides the movable children back by this much along local -z",
+              "type": [
+                "number",
+                "string"
+              ]
+            },
+            "holds": {
+              "description": "arm: ids or paths of the monitors on its left and right arms (in that order). They follow the arm's VESA plates when dragged, so mark them movable",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "additionalProperties": false
+        },
+        "collider": {
+          "type": "string",
+          "enum": [
+            "box",
+            "hull",
+            "mesh",
+            "none"
+          ],
+          "description": "Physics collider for this subtree when it does not move: box = one box round all of it (in its own frame), hull = its convex hull, mesh = its triangles, none = nothing collides with it. Without it, every mesh is a box in its own frame"
+        },
+        "faces": {
+          "description": "Per-face materials for a box (local axes: right +x, left -x, top +y, bottom -y, front +z, back -z); other faces use mat",
+          "type": "object",
+          "properties": {
+            "right": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "base": {
+                      "description": "Base colour, default #cccccc",
+                      "type": "string",
+                      "pattern": "^#([0-9a-f]{3}|[0-9a-f]{6})$"
+                    },
+                    "rough": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "metal": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "opacity": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "transmission": {
+                      "description": "Glass-like transmission",
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "ior": {
+                      "type": "number",
+                      "minimum": 1,
+                      "maximum": 2.5
+                    },
+                    "thickness": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "clearcoat": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "clearcoatRough": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "sheen": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "sheenColor": {
+                      "type": "string",
+                      "pattern": "^#([0-9a-f]{3}|[0-9a-f]{6})$"
+                    },
+                    "emissive": {
+                      "type": "string",
+                      "pattern": "^#([0-9a-f]{3}|[0-9a-f]{6})$"
+                    },
+                    "emissiveIntensity": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "doubleSided": {
+                      "type": "boolean"
+                    },
+                    "texture": {
+                      "type": "object",
+                      "properties": {
+                        "proc": {
+                          "type": "string",
+                          "enum": [
+                            "wood",
+                            "marble",
+                            "noise",
+                            "fabric",
+                            "checker",
+                            "grid",
+                            "cuttingMat",
+                            "leather",
+                            "screen",
+                            "stripes",
+                            "branches",
+                            "image"
+                          ],
+                          "description": "Procedural texture generator (stripes: two equal bands per tile along u, lines along v; branches: color2 embroidered bare tree branches on a woven base, growing towards +v; image: the picture at src, not procedural)"
+                        },
+                        "src": {
+                          "description": "image: path of the picture under public/ (e.g. screens/resume.jpg). Usually with mapping: native",
+                          "type": "string"
+                        },
+                        "color2": {
+                          "description": "Secondary colour (grain, weave, checks)",
+                          "type": "string",
+                          "pattern": "^#([0-9a-f]{3}|[0-9a-f]{6})$"
+                        },
+                        "scale": {
+                          "description": "Tile size in metres (box mapping), or [u, v]. Default 0.5. grid: 10 cells per tile",
+                          "anyOf": [
+                            {
+                              "type": "number",
+                              "exclusiveMinimum": 0
+                            },
+                            {
+                              "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "number",
+                                  "exclusiveMinimum": 0
+                                },
+                                {
+                                  "type": "number",
+                                  "exclusiveMinimum": 0
+                                }
+                              ],
+                              "items": false,
+                              "minItems": 2,
+                              "maxItems": 2
+                            }
+                          ]
+                        },
+                        "offset": {
+                          "description": "Texture offset in tiles, e.g. [0.5, 0.5] centres one tile on the object",
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            }
+                          ],
+                          "items": false,
+                          "minItems": 2,
+                          "maxItems": 2
+                        },
+                        "rotate": {
+                          "description": "Rotation in degrees (box mapping), e.g. 90 for vertical wood grain on an upright face",
+                          "type": "number"
+                        },
+                        "grout": {
+                          "description": "Tile joints along the texture tile edges (set scale to the tile size)",
+                          "type": "object",
+                          "properties": {
+                            "color": {
+                              "type": "string",
+                              "pattern": "^#([0-9a-f]{3}|[0-9a-f]{6})$"
+                            },
+                            "width": {
+                              "type": "number",
+                              "exclusiveMinimum": 0,
+                              "description": "Joint width in metres"
+                            }
+                          },
+                          "required": [
+                            "color",
+                            "width"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "mapping": {
+                          "description": "box = world-scale box projection (default), native = geometry UVs 0..1",
+                          "type": "string",
+                          "enum": [
+                            "box",
+                            "native"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "proc"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "left": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "base": {
+                      "description": "Base colour, default #cccccc",
+                      "type": "string",
+                      "pattern": "^#([0-9a-f]{3}|[0-9a-f]{6})$"
+                    },
+                    "rough": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "metal": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "opacity": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "transmission": {
+                      "description": "Glass-like transmission",
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "ior": {
+                      "type": "number",
+                      "minimum": 1,
+                      "maximum": 2.5
+                    },
+                    "thickness": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "clearcoat": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "clearcoatRough": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "sheen": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "sheenColor": {
+                      "type": "string",
+                      "pattern": "^#([0-9a-f]{3}|[0-9a-f]{6})$"
+                    },
+                    "emissive": {
+                      "type": "string",
+                      "pattern": "^#([0-9a-f]{3}|[0-9a-f]{6})$"
+                    },
+                    "emissiveIntensity": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "doubleSided": {
+                      "type": "boolean"
+                    },
+                    "texture": {
+                      "type": "object",
+                      "properties": {
+                        "proc": {
+                          "type": "string",
+                          "enum": [
+                            "wood",
+                            "marble",
+                            "noise",
+                            "fabric",
+                            "checker",
+                            "grid",
+                            "cuttingMat",
+                            "leather",
+                            "screen",
+                            "stripes",
+                            "branches",
+                            "image"
+                          ],
+                          "description": "Procedural texture generator (stripes: two equal bands per tile along u, lines along v; branches: color2 embroidered bare tree branches on a woven base, growing towards +v; image: the picture at src, not procedural)"
+                        },
+                        "src": {
+                          "description": "image: path of the picture under public/ (e.g. screens/resume.jpg). Usually with mapping: native",
+                          "type": "string"
+                        },
+                        "color2": {
+                          "description": "Secondary colour (grain, weave, checks)",
+                          "type": "string",
+                          "pattern": "^#([0-9a-f]{3}|[0-9a-f]{6})$"
+                        },
+                        "scale": {
+                          "description": "Tile size in metres (box mapping), or [u, v]. Default 0.5. grid: 10 cells per tile",
+                          "anyOf": [
+                            {
+                              "type": "number",
+                              "exclusiveMinimum": 0
+                            },
+                            {
+                              "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "number",
+                                  "exclusiveMinimum": 0
+                                },
+                                {
+                                  "type": "number",
+                                  "exclusiveMinimum": 0
+                                }
+                              ],
+                              "items": false,
+                              "minItems": 2,
+                              "maxItems": 2
+                            }
+                          ]
+                        },
+                        "offset": {
+                          "description": "Texture offset in tiles, e.g. [0.5, 0.5] centres one tile on the object",
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            }
+                          ],
+                          "items": false,
+                          "minItems": 2,
+                          "maxItems": 2
+                        },
+                        "rotate": {
+                          "description": "Rotation in degrees (box mapping), e.g. 90 for vertical wood grain on an upright face",
+                          "type": "number"
+                        },
+                        "grout": {
+                          "description": "Tile joints along the texture tile edges (set scale to the tile size)",
+                          "type": "object",
+                          "properties": {
+                            "color": {
+                              "type": "string",
+                              "pattern": "^#([0-9a-f]{3}|[0-9a-f]{6})$"
+                            },
+                            "width": {
+                              "type": "number",
+                              "exclusiveMinimum": 0,
+                              "description": "Joint width in metres"
+                            }
+                          },
+                          "required": [
+                            "color",
+                            "width"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "mapping": {
+                          "description": "box = world-scale box projection (default), native = geometry UVs 0..1",
+                          "type": "string",
+                          "enum": [
+                            "box",
+                            "native"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "proc"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "top": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "base": {
+                      "description": "Base colour, default #cccccc",
+                      "type": "string",
+                      "pattern": "^#([0-9a-f]{3}|[0-9a-f]{6})$"
+                    },
+                    "rough": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "metal": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "opacity": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "transmission": {
+                      "description": "Glass-like transmission",
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "ior": {
+                      "type": "number",
+                      "minimum": 1,
+                      "maximum": 2.5
+                    },
+                    "thickness": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "clearcoat": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "clearcoatRough": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "sheen": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "sheenColor": {
+                      "type": "string",
+                      "pattern": "^#([0-9a-f]{3}|[0-9a-f]{6})$"
+                    },
+                    "emissive": {
+                      "type": "string",
+                      "pattern": "^#([0-9a-f]{3}|[0-9a-f]{6})$"
+                    },
+                    "emissiveIntensity": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "doubleSided": {
+                      "type": "boolean"
+                    },
+                    "texture": {
+                      "type": "object",
+                      "properties": {
+                        "proc": {
+                          "type": "string",
+                          "enum": [
+                            "wood",
+                            "marble",
+                            "noise",
+                            "fabric",
+                            "checker",
+                            "grid",
+                            "cuttingMat",
+                            "leather",
+                            "screen",
+                            "stripes",
+                            "branches",
+                            "image"
+                          ],
+                          "description": "Procedural texture generator (stripes: two equal bands per tile along u, lines along v; branches: color2 embroidered bare tree branches on a woven base, growing towards +v; image: the picture at src, not procedural)"
+                        },
+                        "src": {
+                          "description": "image: path of the picture under public/ (e.g. screens/resume.jpg). Usually with mapping: native",
+                          "type": "string"
+                        },
+                        "color2": {
+                          "description": "Secondary colour (grain, weave, checks)",
+                          "type": "string",
+                          "pattern": "^#([0-9a-f]{3}|[0-9a-f]{6})$"
+                        },
+                        "scale": {
+                          "description": "Tile size in metres (box mapping), or [u, v]. Default 0.5. grid: 10 cells per tile",
+                          "anyOf": [
+                            {
+                              "type": "number",
+                              "exclusiveMinimum": 0
+                            },
+                            {
+                              "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "number",
+                                  "exclusiveMinimum": 0
+                                },
+                                {
+                                  "type": "number",
+                                  "exclusiveMinimum": 0
+                                }
+                              ],
+                              "items": false,
+                              "minItems": 2,
+                              "maxItems": 2
+                            }
+                          ]
+                        },
+                        "offset": {
+                          "description": "Texture offset in tiles, e.g. [0.5, 0.5] centres one tile on the object",
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            }
+                          ],
+                          "items": false,
+                          "minItems": 2,
+                          "maxItems": 2
+                        },
+                        "rotate": {
+                          "description": "Rotation in degrees (box mapping), e.g. 90 for vertical wood grain on an upright face",
+                          "type": "number"
+                        },
+                        "grout": {
+                          "description": "Tile joints along the texture tile edges (set scale to the tile size)",
+                          "type": "object",
+                          "properties": {
+                            "color": {
+                              "type": "string",
+                              "pattern": "^#([0-9a-f]{3}|[0-9a-f]{6})$"
+                            },
+                            "width": {
+                              "type": "number",
+                              "exclusiveMinimum": 0,
+                              "description": "Joint width in metres"
+                            }
+                          },
+                          "required": [
+                            "color",
+                            "width"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "mapping": {
+                          "description": "box = world-scale box projection (default), native = geometry UVs 0..1",
+                          "type": "string",
+                          "enum": [
+                            "box",
+                            "native"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "proc"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "bottom": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "base": {
+                      "description": "Base colour, default #cccccc",
+                      "type": "string",
+                      "pattern": "^#([0-9a-f]{3}|[0-9a-f]{6})$"
+                    },
+                    "rough": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "metal": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "opacity": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "transmission": {
+                      "description": "Glass-like transmission",
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "ior": {
+                      "type": "number",
+                      "minimum": 1,
+                      "maximum": 2.5
+                    },
+                    "thickness": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "clearcoat": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "clearcoatRough": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "sheen": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "sheenColor": {
+                      "type": "string",
+                      "pattern": "^#([0-9a-f]{3}|[0-9a-f]{6})$"
+                    },
+                    "emissive": {
+                      "type": "string",
+                      "pattern": "^#([0-9a-f]{3}|[0-9a-f]{6})$"
+                    },
+                    "emissiveIntensity": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "doubleSided": {
+                      "type": "boolean"
+                    },
+                    "texture": {
+                      "type": "object",
+                      "properties": {
+                        "proc": {
+                          "type": "string",
+                          "enum": [
+                            "wood",
+                            "marble",
+                            "noise",
+                            "fabric",
+                            "checker",
+                            "grid",
+                            "cuttingMat",
+                            "leather",
+                            "screen",
+                            "stripes",
+                            "branches",
+                            "image"
+                          ],
+                          "description": "Procedural texture generator (stripes: two equal bands per tile along u, lines along v; branches: color2 embroidered bare tree branches on a woven base, growing towards +v; image: the picture at src, not procedural)"
+                        },
+                        "src": {
+                          "description": "image: path of the picture under public/ (e.g. screens/resume.jpg). Usually with mapping: native",
+                          "type": "string"
+                        },
+                        "color2": {
+                          "description": "Secondary colour (grain, weave, checks)",
+                          "type": "string",
+                          "pattern": "^#([0-9a-f]{3}|[0-9a-f]{6})$"
+                        },
+                        "scale": {
+                          "description": "Tile size in metres (box mapping), or [u, v]. Default 0.5. grid: 10 cells per tile",
+                          "anyOf": [
+                            {
+                              "type": "number",
+                              "exclusiveMinimum": 0
+                            },
+                            {
+                              "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "number",
+                                  "exclusiveMinimum": 0
+                                },
+                                {
+                                  "type": "number",
+                                  "exclusiveMinimum": 0
+                                }
+                              ],
+                              "items": false,
+                              "minItems": 2,
+                              "maxItems": 2
+                            }
+                          ]
+                        },
+                        "offset": {
+                          "description": "Texture offset in tiles, e.g. [0.5, 0.5] centres one tile on the object",
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            }
+                          ],
+                          "items": false,
+                          "minItems": 2,
+                          "maxItems": 2
+                        },
+                        "rotate": {
+                          "description": "Rotation in degrees (box mapping), e.g. 90 for vertical wood grain on an upright face",
+                          "type": "number"
+                        },
+                        "grout": {
+                          "description": "Tile joints along the texture tile edges (set scale to the tile size)",
+                          "type": "object",
+                          "properties": {
+                            "color": {
+                              "type": "string",
+                              "pattern": "^#([0-9a-f]{3}|[0-9a-f]{6})$"
+                            },
+                            "width": {
+                              "type": "number",
+                              "exclusiveMinimum": 0,
+                              "description": "Joint width in metres"
+                            }
+                          },
+                          "required": [
+                            "color",
+                            "width"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "mapping": {
+                          "description": "box = world-scale box projection (default), native = geometry UVs 0..1",
+                          "type": "string",
+                          "enum": [
+                            "box",
+                            "native"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "proc"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "front": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "base": {
+                      "description": "Base colour, default #cccccc",
+                      "type": "string",
+                      "pattern": "^#([0-9a-f]{3}|[0-9a-f]{6})$"
+                    },
+                    "rough": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "metal": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "opacity": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "transmission": {
+                      "description": "Glass-like transmission",
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "ior": {
+                      "type": "number",
+                      "minimum": 1,
+                      "maximum": 2.5
+                    },
+                    "thickness": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "clearcoat": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "clearcoatRough": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "sheen": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "sheenColor": {
+                      "type": "string",
+                      "pattern": "^#([0-9a-f]{3}|[0-9a-f]{6})$"
+                    },
+                    "emissive": {
+                      "type": "string",
+                      "pattern": "^#([0-9a-f]{3}|[0-9a-f]{6})$"
+                    },
+                    "emissiveIntensity": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "doubleSided": {
+                      "type": "boolean"
+                    },
+                    "texture": {
+                      "type": "object",
+                      "properties": {
+                        "proc": {
+                          "type": "string",
+                          "enum": [
+                            "wood",
+                            "marble",
+                            "noise",
+                            "fabric",
+                            "checker",
+                            "grid",
+                            "cuttingMat",
+                            "leather",
+                            "screen",
+                            "stripes",
+                            "branches",
+                            "image"
+                          ],
+                          "description": "Procedural texture generator (stripes: two equal bands per tile along u, lines along v; branches: color2 embroidered bare tree branches on a woven base, growing towards +v; image: the picture at src, not procedural)"
+                        },
+                        "src": {
+                          "description": "image: path of the picture under public/ (e.g. screens/resume.jpg). Usually with mapping: native",
+                          "type": "string"
+                        },
+                        "color2": {
+                          "description": "Secondary colour (grain, weave, checks)",
+                          "type": "string",
+                          "pattern": "^#([0-9a-f]{3}|[0-9a-f]{6})$"
+                        },
+                        "scale": {
+                          "description": "Tile size in metres (box mapping), or [u, v]. Default 0.5. grid: 10 cells per tile",
+                          "anyOf": [
+                            {
+                              "type": "number",
+                              "exclusiveMinimum": 0
+                            },
+                            {
+                              "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "number",
+                                  "exclusiveMinimum": 0
+                                },
+                                {
+                                  "type": "number",
+                                  "exclusiveMinimum": 0
+                                }
+                              ],
+                              "items": false,
+                              "minItems": 2,
+                              "maxItems": 2
+                            }
+                          ]
+                        },
+                        "offset": {
+                          "description": "Texture offset in tiles, e.g. [0.5, 0.5] centres one tile on the object",
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            }
+                          ],
+                          "items": false,
+                          "minItems": 2,
+                          "maxItems": 2
+                        },
+                        "rotate": {
+                          "description": "Rotation in degrees (box mapping), e.g. 90 for vertical wood grain on an upright face",
+                          "type": "number"
+                        },
+                        "grout": {
+                          "description": "Tile joints along the texture tile edges (set scale to the tile size)",
+                          "type": "object",
+                          "properties": {
+                            "color": {
+                              "type": "string",
+                              "pattern": "^#([0-9a-f]{3}|[0-9a-f]{6})$"
+                            },
+                            "width": {
+                              "type": "number",
+                              "exclusiveMinimum": 0,
+                              "description": "Joint width in metres"
+                            }
+                          },
+                          "required": [
+                            "color",
+                            "width"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "mapping": {
+                          "description": "box = world-scale box projection (default), native = geometry UVs 0..1",
+                          "type": "string",
+                          "enum": [
+                            "box",
+                            "native"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "proc"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "back": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "base": {
+                      "description": "Base colour, default #cccccc",
+                      "type": "string",
+                      "pattern": "^#([0-9a-f]{3}|[0-9a-f]{6})$"
+                    },
+                    "rough": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "metal": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "opacity": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "transmission": {
+                      "description": "Glass-like transmission",
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "ior": {
+                      "type": "number",
+                      "minimum": 1,
+                      "maximum": 2.5
+                    },
+                    "thickness": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "clearcoat": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "clearcoatRough": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "sheen": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "sheenColor": {
+                      "type": "string",
+                      "pattern": "^#([0-9a-f]{3}|[0-9a-f]{6})$"
+                    },
+                    "emissive": {
+                      "type": "string",
+                      "pattern": "^#([0-9a-f]{3}|[0-9a-f]{6})$"
+                    },
+                    "emissiveIntensity": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "doubleSided": {
+                      "type": "boolean"
+                    },
+                    "texture": {
+                      "type": "object",
+                      "properties": {
+                        "proc": {
+                          "type": "string",
+                          "enum": [
+                            "wood",
+                            "marble",
+                            "noise",
+                            "fabric",
+                            "checker",
+                            "grid",
+                            "cuttingMat",
+                            "leather",
+                            "screen",
+                            "stripes",
+                            "branches",
+                            "image"
+                          ],
+                          "description": "Procedural texture generator (stripes: two equal bands per tile along u, lines along v; branches: color2 embroidered bare tree branches on a woven base, growing towards +v; image: the picture at src, not procedural)"
+                        },
+                        "src": {
+                          "description": "image: path of the picture under public/ (e.g. screens/resume.jpg). Usually with mapping: native",
+                          "type": "string"
+                        },
+                        "color2": {
+                          "description": "Secondary colour (grain, weave, checks)",
+                          "type": "string",
+                          "pattern": "^#([0-9a-f]{3}|[0-9a-f]{6})$"
+                        },
+                        "scale": {
+                          "description": "Tile size in metres (box mapping), or [u, v]. Default 0.5. grid: 10 cells per tile",
+                          "anyOf": [
+                            {
+                              "type": "number",
+                              "exclusiveMinimum": 0
+                            },
+                            {
+                              "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "number",
+                                  "exclusiveMinimum": 0
+                                },
+                                {
+                                  "type": "number",
+                                  "exclusiveMinimum": 0
+                                }
+                              ],
+                              "items": false,
+                              "minItems": 2,
+                              "maxItems": 2
+                            }
+                          ]
+                        },
+                        "offset": {
+                          "description": "Texture offset in tiles, e.g. [0.5, 0.5] centres one tile on the object",
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            }
+                          ],
+                          "items": false,
+                          "minItems": 2,
+                          "maxItems": 2
+                        },
+                        "rotate": {
+                          "description": "Rotation in degrees (box mapping), e.g. 90 for vertical wood grain on an upright face",
+                          "type": "number"
+                        },
+                        "grout": {
+                          "description": "Tile joints along the texture tile edges (set scale to the tile size)",
+                          "type": "object",
+                          "properties": {
+                            "color": {
+                              "type": "string",
+                              "pattern": "^#([0-9a-f]{3}|[0-9a-f]{6})$"
+                            },
+                            "width": {
+                              "type": "number",
+                              "exclusiveMinimum": 0,
+                              "description": "Joint width in metres"
+                            }
+                          },
+                          "required": [
+                            "color",
+                            "width"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "mapping": {
+                          "description": "box = world-scale box projection (default), native = geometry UVs 0..1",
+                          "type": "string",
+                          "enum": [
+                            "box",
+                            "native"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "proc"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "cloth": {
+          "type": "object",
+          "properties": {
+            "pinned": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "top",
+                  "bottom",
+                  "left",
+                  "right"
+                ]
+              }
+            },
+            "stiffness": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "colliders": {
+              "description": "ids or paths of objects the cloth collides with (as boxes in their own frame), e.g. \"headrest\". Set on an ancestor (e.g. a curtain instance), they apply to every cloth below it. The wall behind is always a collider",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "movable": {
+          "description": "Moves at runtime (rocker, drawer, vane): kept out of the static mesh merge and the surface bake (uses volume AO). In a drawer, a number is the fraction of the drawer travel it follows (0.5 for a middle slide member)",
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          ]
+        },
+        "device": {
+          "description": "An appliance powered through electrical feeds; the viewer switches it on and off",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "tv",
+                "monitor",
+                "ac",
+                "stabiliser",
+                "ups",
+                "computer"
+              ],
+              "description": "How the viewer animates it when its power changes (see electrical feeds)"
+            },
+            "label": {
+              "description": "Short name shown on the switchboard panel, e.g. \"TV\"",
+              "type": "string"
+            },
+            "screen": {
+              "description": "id of the child whose material lights up when on (black when off)",
+              "type": "string"
+            },
+            "image": {
+              "description": "Still image shown on the screen when on, path under public/ (e.g. screens/screensaver.svg)",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        "physics": {
+          "description": "A loose object moved by the physics simulation (it is kept out of the static merge and the bake)",
+          "type": "object",
+          "properties": {
+            "body": {
+              "type": "string",
+              "enum": [
+                "dynamic"
+              ],
+              "description": "dynamic = a rigid body that falls, rolls, can be pushed, grabbed and thrown"
+            },
+            "mass": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "kg"
+            },
+            "shape": {
+              "description": "sphere = a ball round its meshes; parts (default) = a box per mesh, in the mesh's own frame",
+              "type": "string",
+              "enum": [
+                "sphere",
+                "parts"
+              ]
+            },
+            "friction": {
+              "description": "default 0.6",
+              "type": "number",
+              "minimum": 0
+            },
+            "restitution": {
+              "description": "bounciness, default 0.1",
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "damping": {
+              "description": "linear damping (rolling resistance), default 0.05",
+              "type": "number",
+              "minimum": 0
+            },
+            "angularDamping": {
+              "description": "default 0.1",
+              "type": "number",
+              "minimum": 0
+            },
+            "planar": {
+              "description": "Rolls on the floor and turns about the vertical only (a chair on casters): it never tips or lifts",
+              "type": "boolean"
+            },
+            "swivel": {
+              "description": "With planar: the children named \"base\" and \"swivel\" (from the generator) move as one body, but the base keeps its heading while the seat turns",
+              "type": "boolean"
+            },
+            "hint": {
+              "description": "Label shown when pointing at it",
+              "type": "string"
+            }
+          },
+          "required": [
+            "body",
+            "mass"
+          ],
+          "additionalProperties": false
+        },
+        "link": {
+          "description": "A link to another page: a click opens a popover with a button that goes there. Works on fixed things and on the monitors on the arm (they can still be dragged)",
+          "type": "object",
+          "properties": {
+            "href": {
+              "type": "string",
+              "description": "Where it leads, e.g. /blog/"
+            },
+            "title": {
+              "type": "string",
+              "description": "Name shown when pointing at it and as the title of its popover, e.g. \"Blog\""
+            },
+            "text": {
+              "description": "One or two lines in the popover about where it leads",
+              "type": "string"
+            },
+            "cta": {
+              "description": "Text of the popover's button, default \"Open <title>\"",
+              "type": "string"
+            }
+          },
+          "required": [
+            "href",
+            "title"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "__schema1": {
+      "type": "object",
+      "properties": {
+        "box": {
+          "type": "object",
+          "properties": {
+            "size": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+                  "type": [
+                    "number",
+                    "string"
+                  ]
+                },
+                {
+                  "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+                  "type": [
+                    "number",
+                    "string"
+                  ]
+                },
+                {
+                  "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+                  "type": [
+                    "number",
+                    "string"
+                  ]
+                }
+              ],
+              "items": false,
+              "minItems": 3,
+              "maxItems": 3,
+              "description": "[x, y, z] size, centred"
+            }
+          },
+          "required": [
+            "size"
+          ],
+          "additionalProperties": false
+        },
+        "roundedBox": {
+          "type": "object",
+          "properties": {
+            "size": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+                  "type": [
+                    "number",
+                    "string"
+                  ]
+                },
+                {
+                  "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+                  "type": [
+                    "number",
+                    "string"
+                  ]
+                },
+                {
+                  "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+                  "type": [
+                    "number",
+                    "string"
+                  ]
+                }
+              ],
+              "items": false,
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "radius": {
+              "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+              "type": [
+                "number",
+                "string"
+              ]
+            },
+            "segments": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 512
+            }
+          },
+          "required": [
+            "size",
+            "radius"
+          ],
+          "additionalProperties": false
+        },
+        "cylinder": {
+          "description": "Y-up cylinder, centred",
+          "type": "object",
+          "properties": {
+            "r": {
+              "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+              "type": [
+                "number",
+                "string"
+              ]
+            },
+            "rTop": {
+              "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+              "type": [
+                "number",
+                "string"
+              ]
+            },
+            "rBottom": {
+              "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+              "type": [
+                "number",
+                "string"
+              ]
+            },
+            "h": {
+              "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+              "type": [
+                "number",
+                "string"
+              ]
+            },
+            "segments": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 512
+            },
+            "open": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "h"
+          ],
+          "additionalProperties": false
+        },
+        "cone": {
+          "type": "object",
+          "properties": {
+            "r": {
+              "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+              "type": [
+                "number",
+                "string"
+              ]
+            },
+            "h": {
+              "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+              "type": [
+                "number",
+                "string"
+              ]
+            },
+            "segments": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 512
+            }
+          },
+          "required": [
+            "r",
+            "h"
+          ],
+          "additionalProperties": false
+        },
+        "sphere": {
+          "type": "object",
+          "properties": {
+            "r": {
+              "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+              "type": [
+                "number",
+                "string"
+              ]
+            },
+            "segments": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 512
+            }
+          },
+          "required": [
+            "r"
+          ],
+          "additionalProperties": false
+        },
+        "capsule": {
+          "type": "object",
+          "properties": {
+            "r": {
+              "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+              "type": [
+                "number",
+                "string"
+              ]
+            },
+            "h": {
+              "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+              "type": [
+                "number",
+                "string"
+              ]
+            },
+            "segments": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 512
+            }
+          },
+          "required": [
+            "r",
+            "h"
+          ],
+          "additionalProperties": false
+        },
+        "torus": {
+          "description": "Ring in the XY plane; arc in degrees",
+          "type": "object",
+          "properties": {
+            "r": {
+              "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+              "type": [
+                "number",
+                "string"
+              ]
+            },
+            "tube": {
+              "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+              "type": [
+                "number",
+                "string"
+              ]
+            },
+            "arc": {
+              "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+              "type": [
+                "number",
+                "string"
+              ]
+            },
+            "segments": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 512
+            }
+          },
+          "required": [
+            "r",
+            "tube"
+          ],
+          "additionalProperties": false
+        },
+        "plane": {
+          "description": "XY plane facing +z",
+          "type": "object",
+          "properties": {
+            "size": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+                  "type": [
+                    "number",
+                    "string"
+                  ]
+                },
+                {
+                  "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+                  "type": [
+                    "number",
+                    "string"
+                  ]
+                }
+              ],
+              "items": false,
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "segments": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 512
+                },
+                {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 512
+                }
+              ],
+              "items": false,
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "size"
+          ],
+          "additionalProperties": false
+        },
+        "extrude": {
+          "type": "object",
+          "properties": {
+            "shape": {
+              "$ref": "#/$defs/__schema2"
+            },
+            "depth": {
+              "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+              "type": [
+                "number",
+                "string"
+              ]
+            },
+            "bevel": {
+              "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+              "type": [
+                "number",
+                "string"
+              ]
+            },
+            "axis": {
+              "description": "Extrusion axis, default z. Result is centred on that axis.",
+              "type": "string",
+              "enum": [
+                "x",
+                "y",
+                "z"
+              ]
+            }
+          },
+          "required": [
+            "shape",
+            "depth"
+          ],
+          "additionalProperties": false
+        },
+        "lathe": {
+          "type": "object",
+          "properties": {
+            "profile": {
+              "minItems": 2,
+              "type": "array",
+              "items": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+                    "type": [
+                      "number",
+                      "string"
+                    ]
+                  },
+                  {
+                    "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+                    "type": [
+                      "number",
+                      "string"
+                    ]
+                  }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "description": "[radius, y] points revolved around Y"
+            },
+            "segments": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 512
+            },
+            "arc": {
+              "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+              "type": [
+                "number",
+                "string"
+              ]
+            }
+          },
+          "required": [
+            "profile"
+          ],
+          "additionalProperties": false
+        },
+        "tube": {
+          "description": "Tube along a smooth curve through the points",
+          "type": "object",
+          "properties": {
+            "points": {
+              "minItems": 2,
+              "type": "array",
+              "items": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+                    "type": [
+                      "number",
+                      "string"
+                    ]
+                  },
+                  {
+                    "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+                    "type": [
+                      "number",
+                      "string"
+                    ]
+                  },
+                  {
+                    "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+                    "type": [
+                      "number",
+                      "string"
+                    ]
+                  }
+                ],
+                "items": false,
+                "minItems": 3,
+                "maxItems": 3
+              }
+            },
+            "r": {
+              "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+              "type": [
+                "number",
+                "string"
+              ]
+            },
+            "closed": {
+              "type": "boolean"
+            },
+            "segments": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 512
+            }
+          },
+          "required": [
+            "points",
+            "r"
+          ],
+          "additionalProperties": false
+        },
+        "union": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/__schema1"
+          }
+        },
+        "subtract": {
+          "description": "First operand minus all others",
+          "minItems": 2,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/__schema1"
+          }
+        },
+        "intersect": {
+          "minItems": 2,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/__schema1"
+          }
+        },
+        "at": {
+          "description": "Geometry offset",
+          "type": "array",
+          "prefixItems": [
+            {
+              "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+              "type": [
+                "number",
+                "string"
+              ]
+            },
+            {
+              "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+              "type": [
+                "number",
+                "string"
+              ]
+            },
+            {
+              "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+              "type": [
+                "number",
+                "string"
+              ]
+            }
+          ],
+          "items": false,
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "rot": {
+          "description": "Geometry rotation, degrees",
+          "type": "array",
+          "prefixItems": [
+            {
+              "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+              "type": [
+                "number",
+                "string"
+              ]
+            },
+            {
+              "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+              "type": [
+                "number",
+                "string"
+              ]
+            },
+            {
+              "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+              "type": [
+                "number",
+                "string"
+              ]
+            }
+          ],
+          "items": false,
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "scale": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+              "type": [
+                "number",
+                "string"
+              ]
+            },
+            {
+              "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+              "type": [
+                "number",
+                "string"
+              ]
+            },
+            {
+              "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+              "type": [
+                "number",
+                "string"
+              ]
+            }
+          ],
+          "items": false,
+          "minItems": 3,
+          "maxItems": 3
+        }
+      },
+      "additionalProperties": false
+    },
+    "__schema2": {
+      "type": "object",
+      "properties": {
+        "rect": {
+          "description": "[width, height], centred",
+          "type": "array",
+          "prefixItems": [
+            {
+              "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+              "type": [
+                "number",
+                "string"
+              ]
+            },
+            {
+              "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+              "type": [
+                "number",
+                "string"
+              ]
+            }
+          ],
+          "items": false,
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "roundedRect": {
+          "description": "[width, height, cornerRadius]",
+          "type": "array",
+          "prefixItems": [
+            {
+              "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+              "type": [
+                "number",
+                "string"
+              ]
+            },
+            {
+              "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+              "type": [
+                "number",
+                "string"
+              ]
+            },
+            {
+              "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+              "type": [
+                "number",
+                "string"
+              ]
+            }
+          ],
+          "items": false,
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "circle": {
+          "description": "radius",
+          "type": [
+            "number",
+            "string"
+          ]
+        },
+        "polygon": {
+          "minItems": 3,
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+                "type": [
+                  "number",
+                  "string"
+                ]
+              },
+              {
+                "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+                "type": [
+                  "number",
+                  "string"
+                ]
+              }
+            ],
+            "items": false,
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
+        "at": {
+          "description": "2D offset (useful for holes)",
+          "type": "array",
+          "prefixItems": [
+            {
+              "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+              "type": [
+                "number",
+                "string"
+              ]
+            },
+            {
+              "description": "Number in metres/degrees, or an expression such as \"$h / 2\", \"15ft 9in\", \"$W - 24in\"",
+              "type": [
+                "number",
+                "string"
+              ]
+            }
+          ],
+          "items": false,
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "holes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/__schema2"
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

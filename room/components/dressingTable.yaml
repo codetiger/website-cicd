@@ -1,0 +1,78 @@
+# yaml-language-server: $schema=../component.schema.json
+#
+# F25 dressing table: a full-height laminate back panel on the wall with a mirror
+# over it, a wall-hung two-drawer unit across it and a ledge on top.
+# Local frame: origin on the wall at floor level, centred on the length;
+# front facing +z, x = length, y up.
+#
+# - Back panel: 18 mm laminate board, floor to the underside of the ledge,
+#   standing off the wall by $stand (clear of the skirting).
+# - Mirror: one glass sheet on the panel, $border in from the top and both sides;
+#   it runs down behind the drawer unit, so it shows above the drawers and again
+#   below them (one sheet, one reflection pass), stopping $base above the floor.
+# - Drawers: the TV unit (tvUnit.yaml) at this size, two drawers side by side,
+#   white fronts under a full-depth laminate top board; its top surface at $drawerTop.
+# - Ledge: $ledgeT laminate board, $ledgeD deep from the wall, its top at $height,
+#   with a yellow-tinted LED strip under it, $ledInset from its front edge,
+#   facing down onto the mirror and the drawer top.
+
+component: dressingTable
+note: Dressing table, full-height mirror, two wall-hung drawers, top ledge (F25)
+params:
+  length: "32in"      # given
+  depth: "13in"       # given, wall to the drawer top's front edge
+  height: "82in"      # given, floor to the top of the ledge
+  drawerTop: "28in"   # given, floor to the drawers' top surface
+  border: "1.5in"     # given, panel showing round the mirror (top, left, right)
+  ledgeD: "8in"       # given, wall to the ledge's front edge
+  ledgeT: "1.5in"     # assumed (as the F14 ledge)
+  base: "4in"         # panel showing under the lower mirror, skirting height (assumed)
+  frontH: "8.5in"     # drawer front height (as the TV unit)
+  ply: "18mm"         # back panel (assumed)
+  glass: "5mm"        # mirror thickness (assumed)
+  stand: "12mm"       # gap to the wall, clear of the skirting (the room sets it)
+  ledInset: "1in"     # LED strip back from the ledge's front edge (assumed)
+  panelH: "$height - $ledgeT"
+  face: "$stand + $ply"   # front face of the back panel
+materials:
+  laminate:   { base: "#AB9B91", rough: 0.55, clearcoat: 0.1 }   # same laminate as the desk
+  mirrorEdge: { base: "#9fb5ad", rough: 0.15, clearcoat: 1, clearcoatRough: 0.05 }
+  ledWarm:    { base: "#fff1d6", emissive: "#ffc46b", emissiveIntensity: 3 }   # lit LED strip, yellow tinted (as the headrest)
+components:
+  tvUnit: tvUnit.yaml
+children:
+  - id: panel
+    note: back panel, floor to the ledge
+    geo: { box: { size: [$length, $panelH, $ply] } }
+    at: [0, "$panelH / 2", "$stand + $ply / 2"]
+    mat: laminate
+  - id: mirror
+    note: glass sheet, seen above and below the drawers
+    generator: mirror
+    params:
+      w: "$length - 2 * $border"
+      h: "$panelH - $border - $base"
+      t: $glass
+    at: [0, $base, $face]
+  - id: drawers
+    note: two-drawer unit as the TV unit, hung over the mirror, top surface at $drawerTop
+    use: tvUnit
+    params: { length: $length, depth: "$depth - $face - $glass", count: 2, frontH: $frontH }
+    at: [0, $drawerTop, "$face + $glass"]
+  - id: ledge
+    note: top ledge, on the panel, 8" deep from the wall
+    geo: { box: { size: [$length, $ledgeT, "$ledgeD - $stand"] } }
+    at: [0, "$height - $ledgeT / 2", "($ledgeD + $stand) / 2"]
+    mat: laminate
+  - id: led
+    note: yellow-tinted LED strip under the ledge, facing down
+    at: [0, "$height - $ledgeT", "$ledgeD - $ledInset"]
+    children:
+      - id: strip
+        geo: { box: { size: ["$length - 1in", "2mm", "10mm"] } }
+        at: [0, "-1mm", 0]
+        mat: ledWarm
+        castShadow: false
+      - id: glow
+        at: [0, "-3mm", 0]
+        light: { type: rectArea, color: "#ffc46b", intensity: 30, dir: [0, -1, 0], size: ["$length - 1in", "12mm"], giGroup: dressing }

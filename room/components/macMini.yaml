@@ -1,0 +1,87 @@
+# yaml-language-server: $schema=../component.schema.json
+#
+# F18 Apple Mac mini (M2 Pro, 2023) in a wall mount, above the F16 ledge.
+# Apple spec: 197 x 197 mm, 35.8 mm high.
+# Local frame: origin on the wall surface at the centre of the mount; the
+# Mac mini's base faces the wall and its top faces +z (into the room). Its
+# back (ports) faces -y (down), so the cables drop to the ledge.
+#
+# Silver aluminium body with rounded corners on a black base disc, ports on
+# the back edge, held by a black wall cradle: a back plate and two side lips.
+
+component: macMini
+note: Mac mini M2 Pro in a black wall cradle (F18)
+device: { kind: computer, label: Mac mini }
+params:
+  w: "197mm"        # Apple spec
+  h: "35.8mm"       # Apple spec
+  corner: "24mm"    # plan corner radius (assumed)
+  foot: "3mm"       # black base disc under the aluminium body (assumed)
+  plate: "4mm"      # cradle back plate (assumed)
+  lip: "3mm"        # cradle side lip thickness (assumed)
+materials:
+  macAlu:   { base: "#d9dadc", metal: 1, rough: 0.32 }
+  macBase:  { base: "#141414", rough: 0.6 }
+  macPort:  { base: "#050505", rough: 0.7 }
+  macMount: { base: "#232427", metal: 0.4, rough: 0.55 }
+children:
+  - id: plate
+    geo: { roundedBox: { size: ["$w - 20mm", "$w - 40mm", $plate], radius: "2mm" } }
+    at: [0, 0, "$plate / 2"]
+    mat: macMount
+  - id: lip
+    geo: { box: { size: [$lip, "$w - 70mm", "$plate + $h * 0.7"] } }
+    at: ["$w / 2 + $lip / 2 + 0.5mm", 0, "($plate + $h * 0.7) / 2"]
+    mirror: [x]
+    mat: macMount
+  - id: lipPlate
+    note: joins each lip to the back plate
+    geo: { box: { size: ["12mm", "$w - 70mm", $plate] } }
+    at: ["$w / 2 - 4mm", 0, "$plate / 2"]
+    mirror: [x]
+    mat: macMount
+  - id: powerIn
+    note: power port on the back edge (facing down), +z along the cord
+    at: ["70mm", "-$w / 2 - 1mm", "$plate + $foot + ($h - $foot) / 2"]
+    rot: [90, 0, 0]
+  - id: mini
+    at: [0, 0, $plate]
+    children:
+      - id: base
+        geo: { cylinder: { r: "$w / 2 - 12mm", h: $foot } }
+        rot: [90, 0, 0]
+        at: [0, 0, "$foot / 2"]
+        mat: macBase
+      - id: body
+        geo: { extrude: { shape: { roundedRect: [$w, $w, $corner] }, depth: "$h - $foot", bevel: "1.5mm" } }
+        at: [0, 0, "$foot + ($h - $foot) / 2"]
+        mat: macAlu
+      - id: ports
+        note: back edge, left to right seen from behind; power, Ethernet, 4 x Thunderbolt, HDMI, 2 x USB-A, headphone
+        children:
+          - id: power
+            geo: { cylinder: { r: "5mm", h: "1mm" } }
+            at: ["70mm", "-$w / 2 - 0.3mm", "$foot + ($h - $foot) / 2"]
+            mat: macPort
+          - id: ethernet
+            geo: { box: { size: ["16mm", "1mm", "13mm"] } }
+            at: ["45mm", "-$w / 2 - 0.3mm", "$foot + ($h - $foot) / 2"]
+            mat: macPort
+          - id: thunderbolt
+            array: { count: 4, step: [0, 0, 0] }
+            geo: { roundedBox: { size: ["9mm", "1mm", "3.5mm"], radius: "0.4mm" } }
+            at: ["25mm - $i * 13mm", "-$w / 2 - 0.3mm", "$foot + ($h - $foot) / 2"]
+            mat: macPort
+          - id: hdmi
+            geo: { box: { size: ["15mm", "1mm", "5.5mm"] } }
+            at: ["-35mm", "-$w / 2 - 0.3mm", "$foot + ($h - $foot) / 2"]
+            mat: macPort
+          - id: usbA
+            array: { count: 2, step: [0, 0, 0] }
+            geo: { box: { size: ["13mm", "1mm", "5mm"] } }
+            at: ["-55mm - $i * 17mm", "-$w / 2 - 0.3mm", "$foot + ($h - $foot) / 2"]
+            mat: macPort
+          - id: headphone
+            geo: { cylinder: { r: "2mm", h: "1mm" } }
+            at: ["-88mm", "-$w / 2 - 0.3mm", "$foot + ($h - $foot) / 2"]
+            mat: macPort

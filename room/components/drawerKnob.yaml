@@ -1,0 +1,40 @@
+# yaml-language-server: $schema=../component.schema.json
+#
+# F1.10 drawer knob: 1" round knob with a flat face, on a 1/2" neck.
+# Local frame: origin on the mounting surface at the knob centre; the knob
+# projects along +z.
+#
+# Profile, from the drawer outwards: small foot on the drawer, slim neck
+# ($ext long), then the head ($head thick): curved back, rounded rim, flat face.
+
+component: drawerKnob
+note: Metallic gold round drawer knob (F1.10)
+params:
+  d: "1in"          # head diameter (given)
+  ext: "0.5in"      # neck from the drawer to the back of the head (given)
+  head: "0.3in"     # head thickness (assumed)
+  neckR: "0.15in"   # thinnest part of the neck (assumed)
+  footR: "0.28in"   # foot on the drawer front (assumed)
+materials:
+  drawerKnob: { base: "#d6ad5c", metal: 1, rough: 0.28 }   # metallic gold
+children:
+  - id: knob
+    geo:
+      lathe:
+        segments: 40
+        profile:
+          - [0, 0]
+          - [$footR, 0]
+          - [$footR, "0.03in"]
+          - ["$neckR + 0.05in", "0.09in"]
+          - [$neckR, "0.2in"]
+          - [$neckR, "$ext - 0.14in"]
+          - ["$neckR + 0.06in", $ext]
+          - ["$d / 2 - 0.08in", "$ext + 0.06in"]
+          - ["$d / 2", "$ext + 0.14in"]
+          - ["$d / 2", "$ext + $head - 0.08in"]
+          - ["$d / 2 - 0.03in", "$ext + $head - 0.02in"]
+          - ["$d / 2 - 0.08in", "$ext + $head"]
+          - [0, "$ext + $head"]
+    rot: [90, 0, 0]
+    mat: drawerKnob

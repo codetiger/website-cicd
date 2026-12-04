@@ -1,0 +1,183 @@
+# yaml-language-server: $schema=../component.schema.json
+#
+# F20 Logitech MX Keys S wireless keyboard (full size), graphite.
+# Logitech spec: 430.2 x 131.63 x 20.5 mm.
+# Local frame: origin on the surface, at the centre of the footprint; x = the
+# user's right, +z towards the user (front edge), y up.
+#
+# Wedge body with rounded corners in plan (8 mm at the front, 19.75 mm at the back) with a sloped deck; the
+# keys stand 2 mm proud, so the whole keyboard, keys included, measures
+# Logitech's 430.2 x 131.63 x 20.5 mm. Keys are laid out on a $p grid in key units (u): main block 15u, nav cluster 3u,
+# numpad 4u, 0.5u apart. Row 0 is the short function row at the back.
+
+component: mxKeys
+note: Logitech MX Keys S, graphite (F20)
+params:
+  w: "430.2mm"      # Logitech spec
+  d: "131.63mm"     # Logitech spec
+  h: "20.5mm"       # Logitech spec, at the back
+  front: "8mm"      # front edge height (assumed)
+  corner: "10mm"    # plan corner radius (assumed)
+  proud: "2mm"      # keys stand this far above the deck
+  hb: "$h - 0.75mm"  # body height at the back (the back row of keys then tops out at $h)
+  p: "18.1mm"       # key pitch (assumed: 23u across with 7 mm side margins)
+  g: "2.7mm"        # gap between keys
+  x0: "-23 * $p / 2"       # left edge of the key area (23u, centred)
+  zb: "-$d / 2 + 14mm"     # back edge of the key area (front margin about the same)
+materials:
+  kbBody: { base: "#3a3b3f", rough: 0.45, metal: 0.3 }
+  kbKey:  { base: "#26272a", rough: 0.6 }
+  kbLed:  { base: "#e8e8e8", rough: 0.4 }
+children:
+  - id: body
+    note: side profile, cut to a rounded rectangle in plan
+    geo:
+      intersect:
+        - extrude:
+            shape:
+              polygon:            # shape x = -z (axis x), so the front (+z) is at -$d / 2
+                - ["-$d / 2", 0]
+                - ["$d / 2", 0]
+                - ["$d / 2", "$hb - 2mm"]
+                - ["$d / 2 - 3mm", $hb]
+                - ["-$d / 2 + 3mm", $front]
+                - ["-$d / 2", "$front - 2mm"]
+            depth: $w
+            bevel: "1.5mm"
+            axis: x
+        - extrude:
+            shape: { roundedRect: [$w, $d, $corner] }
+            depth: "$hb + 2mm"
+            axis: y
+          at: [0, "$hb / 2", 0]
+    mat: kbBody
+  - id: deck
+    note: key plane, follows the top slope
+    params: { slope: "($hb - $front) / $d * 180 / pi" }   # small angle
+    at: [0, "($hb + $front) / 2", 0]
+    rot: [$slope, 0, 0]
+    children:
+      - id: fRow
+        note: Esc, F1-F12, and the keys above the nav cluster and numpad
+        array: { count: 15, step: [0, 0, 0] }
+        geo: { roundedBox: { size: ["$p - $g", "3mm", "11mm"], radius: "1.2mm", segments: 1 } }
+        at: ["$x0 + ($i + 0.5) * $p", "$proud - 1.5mm", "$zb + 5.5mm"]
+        mat: kbKey
+      - id: fRowRight
+        array: { count: 7, step: [0, 0, 0] }
+        geo: { roundedBox: { size: ["$p - $g", "3mm", "11mm"], radius: "1.2mm", segments: 1 } }
+        at: ["$x0 + (15.5 + $i + 0.5 + min(floor($i / 3), 1) * 0.5) * $p", "$proud - 1.5mm", "$zb + 5.5mm"]
+        mat: kbKey
+      - id: main
+        note: rows 1-5 of the main block, each 15u
+        params: { r0: "$zb + 13.5mm" }
+        children:
+          - id: r1
+            array: { count: 13, step: [0, 0, 0] }
+            geo: { roundedBox: { size: ["$p - $g", "3mm", "$p - $g"], radius: "1.5mm", segments: 1 } }
+            at: ["$x0 + ($i + 0.5) * $p", "$proud - 1.5mm", "$r0 + 0.5 * $p"]
+            mat: kbKey
+          - id: backspace
+            geo: { roundedBox: { size: ["2 * $p - $g", "3mm", "$p - $g"], radius: "1.5mm", segments: 1 } }
+            at: ["$x0 + 14 * $p", "$proud - 1.5mm", "$r0 + 0.5 * $p"]
+            mat: kbKey
+          - id: tab
+            geo: { roundedBox: { size: ["1.5 * $p - $g", "3mm", "$p - $g"], radius: "1.5mm", segments: 1 } }
+            at: ["$x0 + 0.75 * $p", "$proud - 1.5mm", "$r0 + 1.5 * $p"]
+            mat: kbKey
+          - id: r2
+            array: { count: 12, step: [0, 0, 0] }
+            geo: { roundedBox: { size: ["$p - $g", "3mm", "$p - $g"], radius: "1.5mm", segments: 1 } }
+            at: ["$x0 + (2 + $i) * $p", "$proud - 1.5mm", "$r0 + 1.5 * $p"]
+            mat: kbKey
+          - id: backslash
+            geo: { roundedBox: { size: ["1.5 * $p - $g", "3mm", "$p - $g"], radius: "1.5mm", segments: 1 } }
+            at: ["$x0 + 14.25 * $p", "$proud - 1.5mm", "$r0 + 1.5 * $p"]
+            mat: kbKey
+          - id: caps
+            geo: { roundedBox: { size: ["1.75 * $p - $g", "3mm", "$p - $g"], radius: "1.5mm", segments: 1 } }
+            at: ["$x0 + 0.875 * $p", "$proud - 1.5mm", "$r0 + 2.5 * $p"]
+            mat: kbKey
+          - id: r3
+            array: { count: 11, step: [0, 0, 0] }
+            geo: { roundedBox: { size: ["$p - $g", "3mm", "$p - $g"], radius: "1.5mm", segments: 1 } }
+            at: ["$x0 + (2.25 + $i) * $p", "$proud - 1.5mm", "$r0 + 2.5 * $p"]
+            mat: kbKey
+          - id: enter
+            geo: { roundedBox: { size: ["2.25 * $p - $g", "3mm", "$p - $g"], radius: "1.5mm", segments: 1 } }
+            at: ["$x0 + 13.875 * $p", "$proud - 1.5mm", "$r0 + 2.5 * $p"]
+            mat: kbKey
+          - id: shift
+            geo: { roundedBox: { size: ["2.25 * $p - $g", "3mm", "$p - $g"], radius: "1.5mm", segments: 1 } }
+            at: ["$x0 + 1.125 * $p", "$proud - 1.5mm", "$r0 + 3.5 * $p"]
+            mat: kbKey
+          - id: r4
+            array: { count: 10, step: [0, 0, 0] }
+            geo: { roundedBox: { size: ["$p - $g", "3mm", "$p - $g"], radius: "1.5mm", segments: 1 } }
+            at: ["$x0 + (2.75 + $i) * $p", "$proud - 1.5mm", "$r0 + 3.5 * $p"]
+            mat: kbKey
+          - id: shiftR
+            geo: { roundedBox: { size: ["2.75 * $p - $g", "3mm", "$p - $g"], radius: "1.5mm", segments: 1 } }
+            at: ["$x0 + 13.625 * $p", "$proud - 1.5mm", "$r0 + 3.5 * $p"]
+            mat: kbKey
+          - id: modsL
+            array: { count: 3, step: [0, 0, 0] }
+            geo: { roundedBox: { size: ["1.25 * $p - $g", "3mm", "$p - $g"], radius: "1.5mm", segments: 1 } }
+            at: ["$x0 + (0.625 + 1.25 * $i) * $p", "$proud - 1.5mm", "$r0 + 4.5 * $p"]
+            mat: kbKey
+          - id: space
+            geo: { roundedBox: { size: ["6.25 * $p - $g", "3mm", "$p - $g"], radius: "1.5mm", segments: 1 } }
+            at: ["$x0 + 6.875 * $p", "$proud - 1.5mm", "$r0 + 4.5 * $p"]
+            mat: kbKey
+          - id: modsR
+            array: { count: 4, step: [0, 0, 0] }
+            geo: { roundedBox: { size: ["1.25 * $p - $g", "3mm", "$p - $g"], radius: "1.5mm", segments: 1 } }
+            at: ["$x0 + (10.625 + 1.25 * $i) * $p", "$proud - 1.5mm", "$r0 + 4.5 * $p"]
+            mat: kbKey
+          # ---- nav cluster (3u) and arrows
+          - id: nav
+            array: { count: 6, step: [0, 0, 0] }
+            geo: { roundedBox: { size: ["$p - $g", "3mm", "$p - $g"], radius: "1.5mm", segments: 1 } }
+            at: ["$x0 + (16 + $i - 3 * floor($i / 3)) * $p", "$proud - 1.5mm", "$r0 + (0.5 + floor($i / 3)) * $p"]
+            mat: kbKey
+          - id: arrowUp
+            geo: { roundedBox: { size: ["$p - $g", "3mm", "$p - $g"], radius: "1.5mm", segments: 1 } }
+            at: ["$x0 + 17 * $p", "$proud - 1.5mm", "$r0 + 3.5 * $p"]
+            mat: kbKey
+          - id: arrows
+            array: { count: 3, step: [0, 0, 0] }
+            geo: { roundedBox: { size: ["$p - $g", "3mm", "$p - $g"], radius: "1.5mm", segments: 1 } }
+            at: ["$x0 + (16 + $i) * $p", "$proud - 1.5mm", "$r0 + 4.5 * $p"]
+            mat: kbKey
+          # ---- numpad (4u)
+          - id: numTop
+            array: { count: 4, step: [0, 0, 0] }
+            geo: { roundedBox: { size: ["$p - $g", "3mm", "$p - $g"], radius: "1.5mm", segments: 1 } }
+            at: ["$x0 + (19.5 + $i) * $p", "$proud - 1.5mm", "$r0 + 0.5 * $p"]
+            mat: kbKey
+          - id: numGrid
+            note: 7-9, 4-6, 1-3
+            array: { count: 9, step: [0, 0, 0] }
+            geo: { roundedBox: { size: ["$p - $g", "3mm", "$p - $g"], radius: "1.5mm", segments: 1 } }
+            at: ["$x0 + (19.5 + $i - 3 * floor($i / 3)) * $p", "$proud - 1.5mm", "$r0 + (1.5 + floor($i / 3)) * $p"]
+            mat: kbKey
+          - id: numTall
+            note: plus and enter
+            array: { count: 2, step: [0, 0, 0] }
+            geo: { roundedBox: { size: ["$p - $g", "3mm", "2 * $p - $g"], radius: "1.5mm", segments: 1 } }
+            at: ["$x0 + 22.5 * $p", "$proud - 1.5mm", "$r0 + (2 + 2 * $i) * $p"]
+            mat: kbKey
+          - id: numZero
+            geo: { roundedBox: { size: ["2 * $p - $g", "3mm", "$p - $g"], radius: "1.5mm", segments: 1 } }
+            at: ["$x0 + 20 * $p", "$proud - 1.5mm", "$r0 + 4.5 * $p"]
+            mat: kbKey
+          - id: numDot
+            geo: { roundedBox: { size: ["$p - $g", "3mm", "$p - $g"], radius: "1.5mm", segments: 1 } }
+            at: ["$x0 + 21.5 * $p", "$proud - 1.5mm", "$r0 + 4.5 * $p"]
+            mat: kbKey
+      - id: leds
+        note: status lights at the back right
+        array: { count: 3, step: [0, 0, 0] }
+        geo: { box: { size: ["2mm", "0.4mm", "1mm"] } }
+        at: ["$x0 + (21 + 0.5 * $i) * $p", "0.2mm", "$zb - 6mm"]
+        mat: kbLed

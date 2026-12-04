@@ -1,0 +1,48 @@
+# yaml-language-server: $schema=../component.schema.json
+#
+# F11 wall cupboard above the work desk: laminated box with three white doors.
+# Local frame: origin at the cupboard's underside, centred on its width, at the
+# wall. x = width, +z points into the room, y up.
+#
+# Only the outside is modelled: carcass in the desk laminate, three full-overlay
+# white laminate doors with no handles, and a dark backing seen through the
+# gaps between them.
+
+component: wallCupboard
+note: Wall cupboard above the desk, white doors, desk laminate carcass (F11)
+params:
+  width: "47in"     # same as the desk (given)
+  height: "26.5in"  # given
+  depth: "12.5in"   # given, overall including the doors
+  count: 3          # doors (given)
+  ply: "18mm"       # carcass board (assumed)
+  doorT: "18mm"     # door board (assumed)
+  seam: "3mm"       # gap between and around the doors (assumed)
+materials:
+  laminate:      { base: "#AB9B91", rough: 0.55, clearcoat: 0.1 }   # F11 / F1.6 same laminate as the desk
+  cupboardWhite: { base: "#f5f4f0", rough: 0.45, clearcoat: 0.15 }  # white door laminate
+  seamShadow:    { base: "#2a2724", rough: 0.9 }                    # seen through the door gaps
+children:
+  - id: side
+    geo: { box: { size: [$ply, $height, "$depth - $doorT"] } }
+    at: ["$width / 2 - $ply / 2", "$height / 2", "($depth - $doorT) / 2"]
+    mirror: [x]
+    mat: laminate
+  - id: top
+    geo: { box: { size: ["$width - 2 * $ply", $ply, "$depth - $doorT"] } }
+    at: [0, "$height - $ply / 2", "($depth - $doorT) / 2"]
+    mat: laminate
+  - id: bottom
+    geo: { box: { size: ["$width - 2 * $ply", $ply, "$depth - $doorT"] } }
+    at: [0, "$ply / 2", "($depth - $doorT) / 2"]
+    mat: laminate
+  - id: backing
+    geo: { box: { size: ["$width - 2 * $ply", "$height - 2 * $ply", "2mm"] } }
+    at: [0, "$height / 2", "$depth - $doorT - 1mm"]
+    mat: seamShadow
+  - id: door
+    params: { dw: "($width - ($count + 1) * $seam) / $count" }
+    array: { count: $count, step: [0, 0, 0] }
+    geo: { box: { size: [$dw, "$height - 2 * $seam", $doorT] } }   # flat box so it bakes like the other laminate
+    at: ["-$width / 2 + $seam + $dw / 2 + $i * ($dw + $seam)", "$height / 2", "$depth - $doorT / 2"]
+    mat: cupboardWhite

@@ -1,7 +1,5 @@
-# Build output
+# Build output and dependencies
 dist/
-
-# Dependencies
 node_modules/
 
 # Cloudflare Wrangler (local cache/state + local secrets)
@@ -9,9 +7,6 @@ node_modules/
 .dev.vars
 .dev.vars.*
 
-# Python
-__pycache__/
-*.pyc
-
-# OS
+# Local renders, OS
+.renders/
 .DS_Store

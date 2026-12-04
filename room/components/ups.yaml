@@ -1,0 +1,71 @@
+# yaml-language-server: $schema=../component.schema.json
+#
+# F17 APC Back-UPS 600VA (BX600C-IN), standing on the F16 ledge under the desk.
+# Published size: 107 W x 218 H x 237 D mm.
+# Local frame: origin on the floor of the unit, centred on its footprint,
+# front (power button) facing +z. x = width, y up, z = depth.
+#
+# Matte black tower with a glossy black front cap, round power button with a
+# green status ring near the top, small light logo low on the front, side vent
+# slots and three outlets on the back.
+
+component: ups
+note: APC Back-UPS 600VA BX600C-IN, 107 x 218 x 237 mm (F17)
+device: { kind: ups, label: UPS }
+params:
+  w: "107mm"        # published
+  h: "218mm"        # published
+  d: "237mm"        # published
+  cap: "10mm"       # glossy front cap depth (assumed)
+materials:
+  upsBody:   { base: "#17181a", rough: 0.6 }
+  upsFascia: { base: "#0b0c0d", rough: 0.12, clearcoat: 1, clearcoatRough: 0.05 }
+  upsButton: { base: "#3b3d41", rough: 0.35 }
+  upsLed:    { base: "#2bd14a", emissive: "#2bd14a", emissiveIntensity: 1.5 }
+  upsLogo:   { base: "#d8d8d8", rough: 0.4 }
+  upsSocket: { base: "#060606", rough: 0.75 }
+children:
+  - id: body
+    geo: { roundedBox: { size: [$w, $h, "$d - $cap"], radius: "6mm" } }
+    at: [0, "$h / 2", "-$cap / 2"]
+    mat: upsBody
+  - id: fascia
+    geo: { roundedBox: { size: [$w, $h, $cap], radius: "4mm" } }
+    at: [0, "$h / 2", "$d / 2 - $cap / 2"]
+    mat: upsFascia
+  - id: button
+    geo: { cylinder: { r: "8mm", h: "3mm" } }
+    rot: [90, 0, 0]
+    at: [0, "$h - 34mm", "$d / 2 + 1mm"]
+    mat: upsButton
+  - id: led
+    geo: { torus: { r: "11mm", tube: "1.2mm" } }
+    at: [0, "$h - 34mm", "$d / 2 + 0.3mm"]
+    mat: upsLed
+  - id: logo
+    geo: { box: { size: ["36mm", "7mm", "0.5mm"] } }
+    at: [0, "38mm", "$d / 2 + 0.25mm"]
+    mat: upsLogo
+  - id: vent
+    note: slots on both sides
+    array: { count: 9, step: [0, 0, 0] }
+    geo: { box: { size: ["0.8mm", "3mm", "90mm"] } }
+    at: ["$w / 2 + 0.2mm", "70mm + $i * 9mm", "-20mm"]
+    mirror: [x]
+    mat: upsSocket
+  - id: out
+    note: the outlets' faces, where the cords plug in (+z out of the back, y up)
+    array: { count: 3, step: [0, 0, 0] }
+    at: [0, "45mm + $i * 55mm", "-$d / 2 - 1mm"]
+    rot: [0, 180, 0]
+  - id: powerIn
+    note: input cord, out of the back near the top (+z along the cord)
+    at: [0, "$h - 25mm", "-$d / 2"]
+    rot: [0, 180, 0]
+  - id: outlet
+    note: three Indian 5 A outlets on the back
+    array: { count: 3, step: [0, 0, 0] }
+    geo: { cylinder: { r: "17mm", h: "1.5mm" } }
+    rot: [90, 0, 0]
+    at: [0, "45mm + $i * 55mm", "-$d / 2 - 0.5mm"]
+    mat: upsSocket

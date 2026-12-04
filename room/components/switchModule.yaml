@@ -1,0 +1,25 @@
+# yaml-language-server: $schema=../component.schema.json
+#
+# E1-E6 Legrand Myrius 1-module rocker switch. One-way and two-way switches look
+# the same; which one it is, and what it switches, is recorded in room.yaml
+# `electrical:`. Use inside a switchPlate and set `slot`.
+# Local frame: origin at the centre of its slot on the plate front, +z out.
+# A switch with an indicator (the AC switch) adds the LED as an instance child.
+
+component: switchModule
+note: Legrand Myrius 1-module rocker switch (E1-E6)
+at: ["($slot + 0.5 - $M / 2) * $mw", 0, $pt]
+params:
+  tilt: 3           # rocker tilt in degrees, top edge out (assumed)
+children:
+  - id: face
+    geo: { box: { size: ["$mw - 0.8mm", "$mh - 0.8mm", "1.5mm"] } }
+    at: [0, 0, "0.75mm"]
+    mat: plateWhite
+  - id: rocker
+    note: the paddle; tilts about x when switched (top edge out = bottom pressed = on for a one-way switch)
+    movable: true
+    geo: { roundedBox: { size: ["$mw - 6mm", "32mm", "3mm"], radius: "1.2mm" } }
+    at: [0, 0, "3mm"]
+    rot: [$tilt, 0, 0]
+    mat: plateWhite

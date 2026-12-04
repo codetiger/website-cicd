@@ -1,0 +1,417 @@
+import * as THREE from 'three';
+import type { CurtainLayout } from '../builder/generators/curtain';
+
+/** A box the cloth cannot enter, in the collider's own frame. */
+export interface ClothCollider {
+  object: THREE.Object3D;
+  box: THREE.Box3;
+}
+
+/** A moving capsule (sphere when a = b) that pushes the cloth: the walker, the ball (world). */
+export interface ClothToucher {
+  a: THREE.Vector3;
+  b: THREE.Vector3;
+  r: number;
+}
+
+const SUBSTEPS = 2;
+const ITERATIONS = 5;
+const THICKNESS = 0.008; // keeps the cloth this far off surfaces
+const DRAW_TIME = 2.4; // seconds to draw a half fully open or closed
+const DAMP = 0.99; // air drag per substep
+
+/**
+ * Position-based cloth for one curtain half (the curtain generator's grid).
+ *
+ * - The top row hangs from the hooks: it is pinned to the generator's
+ *   tailored shape at the current `draw`, which slides along the rail.
+ * - Particles are held by inextensible links (across at the fabric spacing,
+ *   down at the row spacing): cloth cannot stretch but buckles freely. Gravity
+ *   pulls it down and a soft pull draws it towards the tailored folds, firm
+ *   under the hooks and loose at the hem, so the hem lags and swings and the
+ *   cloth settles into neat pleats.
+ * - It collides with the wall behind (always) and with collider boxes.
+ * - It sleeps when still, so a curtain at rest costs nothing.
+ * - Things moving through it (the walker, a thrown ball: `touch`) push it
+ *   aside, and any point of it can be grabbed and pulled (`grab`); either one
+ *   wakes it, and it swings back when let go.
+ *
+ * Every other column is simulated; the columns in between are rebuilt from
+ * their neighbours plus the tailored fold offset, which keeps the pleats
+ * smooth at half the cost. Works in the half's local frame (generator frame:
+ * rail along x, +z into the room, y up).
+ */
+export class ClothSim {
+  private cols: number; // simulated columns
+  private rows: number;
+  private pos: Float32Array;
+  private prev: Float32Array;
+  private out: Float32Array; // the mesh's position attribute (full grid)
+  private normals: Float32Array;
+  private normalSign = 1;
+  private target: Float32Array; // tailored shape (full grid)
+  private cons: Int32Array;
+  private rest: Float32Array;
+  private pull: Float32Array;
+  private gravity = new THREE.Vector3();
+  private toCol: { m: number[]; inv: number[]; box: THREE.Box3; reach: THREE.Box3 }[] = [];
+  private wallZ: number;
+  private still = 0;
+  private halfInv = new THREE.Matrix4();
+  private touch: { a: THREE.Vector3; b: THREE.Vector3; r: number }[] = [];
+  private lastTouch = new Map<number, THREE.Vector3>();
+  private bounds = new THREE.Box3();
+  private held = -1;
+  private heldTarget = new THREE.Vector3();
+  private heldRest = new THREE.Vector3();
+  private from = 0;
+  private to = 0;
+  private t = 1;
+  awake = false;
+  draw: number;
+
+  constructor(
+    readonly half: THREE.Object3D,
+    readonly mesh: THREE.Mesh,
+    readonly layout: CurtainLayout,
+    colliders: ClothCollider[],
+  ) {
+    const { ys, colRest } = layout;
+    const rows = (this.rows = layout.rows);
+    const cols = (this.cols = (layout.cols - 1) / 2 + 1);
+    const attr = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+    attr.setUsage(THREE.DynamicDrawUsage);
+    this.out = attr.array as Float32Array;
+    this.target = new Float32Array(this.out.length);
+    this.pos = new Float32Array(cols * rows * 3);
+    for (let j = 0; j < rows; j++) {
+      for (let i = 0; i < cols; i++) {
+        const s = (j * cols + i) * 3, r = (j * layout.cols + 2 * i) * 3;
+        this.pos[s] = this.out[r];
+        this.pos[s + 1] = this.out[r + 1];
+        this.pos[s + 2] = this.out[r + 2];
+      }
+    }
+    this.prev = Float32Array.from(this.pos);
+    this.draw = this.from = this.to = layout.draw;
+
+    const c: number[] = [], r: number[] = [];
+    for (let j = 0; j < rows; j++) {
+      for (let i = 0; i < cols; i++) {
+        const a = j * cols + i;
+        if (i + 1 < cols) c.push(a, a + 1), r.push(2 * colRest);
+        if (j + 1 < rows) c.push(a, a + cols), r.push(ys[j] - ys[j + 1]);
+      }
+    }
+    this.cons = Int32Array.from(c);
+    this.rest = Float32Array.from(r);
+
+    this.pull = new Float32Array(rows);
+    for (let j = 0; j < rows; j++) this.pull[j] = 9 - 6.5 * Math.sqrt(j / (rows - 1));
+
+    // The instance frame has the wall at z = 0; the half sits at its standoff.
+    this.wallZ = -half.position.z;
+
+    half.updateWorldMatrix(true, false);
+    const halfWorld = half.matrixWorld;
+    this.halfInv.copy(halfWorld).invert();
+    this.updateBounds();
+    this.gravity.set(0, -9.81, 0).applyMatrix4(new THREE.Matrix4().extractRotation(halfWorld).invert());
+    for (const col of colliders) {
+      col.object.updateWorldMatrix(true, false);
+      const m = new THREE.Matrix4().copy(col.object.matrixWorld).invert().multiply(halfWorld); // half -> collider
+      const inv = m.clone().invert();
+      const box = col.box.clone().expandByScalar(THICKNESS);
+      this.toCol.push({ m: m.elements.slice(), inv: inv.elements.slice(), box, reach: box.clone().applyMatrix4(inv) });
+    }
+
+    // Grid normals from neighbour differences (much cheaper than computeVertexNormals);
+    // match the sign of the generator's normals once.
+    const nAttr = mesh.geometry.getAttribute('normal') as THREE.BufferAttribute;
+    nAttr.setUsage(THREE.DynamicDrawUsage);
+    this.normals = nAttr.array as Float32Array;
+    const ref = Array.from(this.normals.slice(0, 3 * layout.cols * 2));
+    this.gridNormals();
+    let dot = 0;
+    for (let i = 0; i < ref.length; i++) dot += ref[i] * this.normals[i];
+    if (dot < 0) {
+      this.normalSign = -1;
+      this.gridNormals();
+    }
+  }
+
+  get open() {
+    return this.to > 0.5;
+  }
+
+  /** Draw the half open (1) or closed (0). */
+  setOpen(open: boolean) {
+    this.from = this.draw;
+    this.to = open ? 1 : 0;
+    this.t = 0;
+    this.awake = true;
+    this.still = 0;
+  }
+
+  /**
+   * Moving capsules this frame (world). Those that reach the cloth push it,
+   * and wake it if they moved.
+   */
+  setTouchers(list: ClothToucher[]) {
+    this.touch.length = 0;
+    const reach = this.bounds;
+    list.forEach((t, i) => {
+      const a = t.a.clone().applyMatrix4(this.halfInv), b = t.b.clone().applyMatrix4(this.halfInv);
+      const box = new THREE.Box3().setFromPoints([a, b]).expandByScalar(t.r + THICKNESS);
+      if (!box.intersectsBox(reach)) {
+        this.lastTouch.delete(i);
+        return;
+      }
+      this.touch.push({ a, b, r: t.r + THICKNESS });
+      const mid = a.clone().add(b).multiplyScalar(0.5);
+      const prev = this.lastTouch.get(i);
+      if (!prev || prev.distanceToSquared(mid) > 1e-6) this.wake();
+      this.lastTouch.set(i, mid);
+    });
+  }
+
+  /** Takes hold of the cloth nearest to a world point; returns whether it could. */
+  grab(world: THREE.Vector3): boolean {
+    const p = world.clone().applyMatrix4(this.halfInv);
+    let best = -1, bestD = 0.25 * 0.25;
+    for (let k = this.cols; k < this.cols * this.rows; k++) {
+      const d = (this.pos[k * 3] - p.x) ** 2 + (this.pos[k * 3 + 1] - p.y) ** 2 + (this.pos[k * 3 + 2] - p.z) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        best = k;
+      }
+    }
+    if (best < 0) return false;
+    this.held = best;
+    this.heldRest.set(this.pos[best * 3], this.pos[best * 3 + 1], this.pos[best * 3 + 2]);
+    this.heldTarget.copy(this.heldRest);
+    this.wake();
+    return true;
+  }
+
+  /** Where the held point should go (world); it can't be pulled far from where it hangs. */
+  drag(world: THREE.Vector3) {
+    if (this.held < 0) return;
+    const p = world.clone().applyMatrix4(this.halfInv);
+    const d = p.sub(this.heldRest);
+    if (d.length() > 0.45) d.setLength(0.45);
+    this.heldTarget.copy(this.heldRest).add(d);
+    this.wake();
+  }
+
+  release() {
+    this.held = -1;
+  }
+
+  private wake() {
+    this.awake = true;
+    this.still = 0;
+  }
+
+  private updateBounds() {
+    const b = this.bounds.makeEmpty();
+    const v = new THREE.Vector3();
+    for (let k = 0; k < this.pos.length; k += 3) b.expandByPoint(v.set(this.pos[k], this.pos[k + 1], this.pos[k + 2]));
+    b.expandByScalar(0.05);
+  }
+
+  /** Advances the cloth; returns true while it is moving. */
+  update(dt: number): boolean {
+    if (!this.awake) return false;
+    dt = Math.min(dt, 1 / 30);
+    if (this.t < 1) {
+      this.t = Math.min(1, this.t + dt / (DRAW_TIME * Math.max(0.35, Math.abs(this.to - this.from))));
+      const e = this.t < 0.5 ? 4 * this.t ** 3 : 1 - (-2 * this.t + 2) ** 3 / 2;
+      this.draw = this.from + (this.to - this.from) * e;
+      this.layout.placeHooks(this.draw);
+    }
+    this.layout.shapeAt(this.draw, this.target);
+
+    const { pos, prev, target, cons, rest, cols, rows } = this;
+    const fullCols = this.layout.cols;
+    const h = dt / SUBSTEPS;
+    const gx = this.gravity.x * h * h, gy = this.gravity.y * h * h, gz = this.gravity.z * h * h;
+    for (let s = 0; s < SUBSTEPS; s++) {
+      for (let j = 0; j < rows; j++) {
+        const k = 1 - Math.exp(-h * this.pull[j]);
+        for (let i = 0; i < cols; i++) {
+          const p = (j * cols + i) * 3, q = (j * fullCols + 2 * i) * 3;
+          if (j === 0) {
+            // hooks: follow the rail
+            prev[p] = pos[p] = target[q];
+            prev[p + 1] = pos[p + 1] = target[q + 1];
+            prev[p + 2] = pos[p + 2] = target[q + 2];
+            continue;
+          }
+          if (p === this.held * 3) {
+            // in the hand: eases to where it is pulled
+            const ht = this.heldTarget;
+            prev[p] = pos[p];
+            prev[p + 1] = pos[p + 1];
+            prev[p + 2] = pos[p + 2];
+            pos[p] += (ht.x - pos[p]) * 0.5;
+            pos[p + 1] += (ht.y - pos[p + 1]) * 0.5;
+            pos[p + 2] += (ht.z - pos[p + 2]) * 0.5;
+            continue;
+          }
+          const vx = (pos[p] - prev[p]) * DAMP, vy = (pos[p + 1] - prev[p + 1]) * DAMP, vz = (pos[p + 2] - prev[p + 2]) * DAMP;
+          prev[p] = pos[p];
+          prev[p + 1] = pos[p + 1];
+          prev[p + 2] = pos[p + 2];
+          pos[p] += vx + gx + (target[q] - pos[p]) * k;
+          pos[p + 1] += vy + gy + (target[q + 1] - pos[p + 1]) * k;
+          pos[p + 2] += vz + gz + (target[q + 2] - pos[p + 2]) * k;
+        }
+      }
+      // inextensible links: only pull together when stretched
+      for (let it = 0; it < ITERATIONS; it++) {
+        for (let c = 0; c < rest.length; c++) {
+          const a = cons[c * 2], b = cons[c * 2 + 1];
+          const pa = a * 3, pb = b * 3;
+          const dx = pos[pb] - pos[pa], dy = pos[pb + 1] - pos[pa + 1], dz = pos[pb + 2] - pos[pa + 2];
+          const len2 = dx * dx + dy * dy + dz * dz;
+          const r = rest[c];
+          if (len2 <= r * r) continue;
+          const len = Math.sqrt(len2);
+          if (b === this.held) {
+            const f = (len - r) / len;
+            pos[pa] += dx * f;
+            pos[pa + 1] += dy * f;
+            pos[pa + 2] += dz * f;
+          } else if (a < cols || a === this.held) {
+            const f = (len - r) / len;
+            pos[pb] -= dx * f;
+            pos[pb + 1] -= dy * f;
+            pos[pb + 2] -= dz * f;
+          } else {
+            const f = (0.5 * (len - r)) / len;
+            pos[pa] += dx * f;
+            pos[pa + 1] += dy * f;
+            pos[pa + 2] += dz * f;
+            pos[pb] -= dx * f;
+            pos[pb + 1] -= dy * f;
+            pos[pb + 2] -= dz * f;
+          }
+        }
+      }
+      this.collide();
+    }
+    let moved = 0;
+    for (let p = cols * 3; p < pos.length; p++) {
+      const d = Math.abs(pos[p] - prev[p]);
+      if (d > moved) moved = d;
+    }
+
+    this.writeMesh();
+    if (this.held < 0 && this.t >= 1 && moved < 3e-5) this.still += dt;
+    else this.still = 0;
+    this.updateBounds();
+    if (this.still > 0.5) this.awake = false;
+    return true;
+  }
+
+  /** Simulated columns go straight in; the ones between follow the tailored fold. */
+  private writeMesh() {
+    const { pos, out, target, cols, rows } = this;
+    const fc = this.layout.cols;
+    for (let j = 0; j < rows; j++) {
+      for (let i = 0; i < cols; i++) {
+        const s = (j * cols + i) * 3, r = (j * fc + 2 * i) * 3;
+        out[r] = pos[s];
+        out[r + 1] = pos[s + 1];
+        out[r + 2] = pos[s + 2];
+        if (i + 1 < cols) {
+          const s2 = s + 3, r1 = r + 3, r2 = r + 6;
+          for (let a = 0; a < 3; a++) out[r1 + a] = 0.5 * (pos[s + a] + pos[s2 + a]) + target[r1 + a] - 0.5 * (target[r + a] + target[r2 + a]);
+        }
+      }
+    }
+    const geo = this.mesh.geometry;
+    geo.getAttribute('position').needsUpdate = true;
+    this.gridNormals();
+    geo.getAttribute('normal').needsUpdate = true;
+  }
+
+  private gridNormals() {
+    const { out: pos, normals: nr } = this;
+    const { cols, rows } = this.layout;
+    const sg = this.normalSign;
+    for (let j = 0; j < rows; j++) {
+      const j0 = Math.max(0, j - 1), j1 = Math.min(rows - 1, j + 1);
+      for (let i = 0; i < cols; i++) {
+        const i0 = Math.max(0, i - 1), i1 = Math.min(cols - 1, i + 1);
+        const a = (j * cols + i0) * 3, b = (j * cols + i1) * 3, c = (j0 * cols + i) * 3, d = (j1 * cols + i) * 3;
+        const ux = pos[b] - pos[a], uy = pos[b + 1] - pos[a + 1], uz = pos[b + 2] - pos[a + 2];
+        const vx = pos[d] - pos[c], vy = pos[d + 1] - pos[c + 1], vz = pos[d + 2] - pos[c + 2];
+        const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+        const l = (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1) * sg;
+        const p = (j * cols + i) * 3;
+        nr[p] = nx / l;
+        nr[p + 1] = ny / l;
+        nr[p + 2] = nz / l;
+      }
+    }
+  }
+
+  private collide() {
+    const { pos, prev, wallZ } = this;
+    const minZ = wallZ + THICKNESS;
+    for (let p = this.cols * 3; p < pos.length; p += 3) {
+      // moving capsules push it out of their way
+      for (const t of this.touch) {
+        const abx = t.b.x - t.a.x, aby = t.b.y - t.a.y, abz = t.b.z - t.a.z;
+        const ab2 = abx * abx + aby * aby + abz * abz;
+        let u = ab2 > 0 ? ((pos[p] - t.a.x) * abx + (pos[p + 1] - t.a.y) * aby + (pos[p + 2] - t.a.z) * abz) / ab2 : 0;
+        u = Math.max(0, Math.min(1, u));
+        const cx = t.a.x + abx * u, cy = t.a.y + aby * u, cz = t.a.z + abz * u;
+        const dx = pos[p] - cx, dy = pos[p + 1] - cy, dz = pos[p + 2] - cz;
+        const d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 >= t.r * t.r) continue;
+        const d = Math.sqrt(d2) || 1e-6;
+        const k = (t.r - d) / d;
+        pos[p] += dx * k;
+        pos[p + 1] += dy * k;
+        pos[p + 2] += dz * k;
+      }
+      if (pos[p + 2] < minZ) {
+        pos[p + 2] = minZ;
+        // friction against the wall
+        prev[p] += (pos[p] - prev[p]) * 0.5;
+        prev[p + 1] += (pos[p + 1] - prev[p + 1]) * 0.5;
+      }
+      for (const col of this.toCol) {
+        const R = col.reach;
+        const x = pos[p], y = pos[p + 1], z = pos[p + 2];
+        if (x < R.min.x || x > R.max.x || y < R.min.y || y > R.max.y || z < R.min.z || z > R.max.z) continue;
+        const e = col.m;
+        let cx = e[0] * x + e[4] * y + e[8] * z + e[12];
+        let cy = e[1] * x + e[5] * y + e[9] * z + e[13];
+        let cz = e[2] * x + e[6] * y + e[10] * z + e[14];
+        const b = col.box;
+        if (cx < b.min.x || cx > b.max.x || cy < b.min.y || cy > b.max.y || cz < b.min.z || cz > b.max.z) continue;
+        // push out through the nearest face
+        const d0 = cx - b.min.x, d1 = b.max.x - cx, d2 = cy - b.min.y, d3 = b.max.y - cy, d4 = cz - b.min.z, d5 = b.max.z - cz;
+        const m = Math.min(d0, d1, d2, d3, d4, d5);
+        if (m === d0) cx = b.min.x;
+        else if (m === d1) cx = b.max.x;
+        else if (m === d2) cy = b.min.y;
+        else if (m === d3) cy = b.max.y;
+        else if (m === d4) cz = b.min.z;
+        else cz = b.max.z;
+        const v = col.inv;
+        pos[p] = v[0] * cx + v[4] * cy + v[8] * cz + v[12];
+        pos[p + 1] = v[1] * cx + v[5] * cy + v[9] * cz + v[13];
+        pos[p + 2] = v[2] * cx + v[6] * cy + v[10] * cz + v[14];
+        // friction: lose most of the sliding speed on contact
+        prev[p] += (pos[p] - prev[p]) * 0.5;
+        prev[p + 1] += (pos[p + 1] - prev[p + 1]) * 0.5;
+        prev[p + 2] += (pos[p + 2] - prev[p + 2]) * 0.5;
+      }
+    }
+  }
+}

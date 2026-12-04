@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=../component.schema.json
+#
+# F5 Logitech Brio 500 (off-white) on its monitor clip.
+# Local frame: origin at the centre of the camera body, lens facing +z.
+
+component: webcam
+note: Logitech Brio 500, 110 x 31.5 x 31.5 mm body, 51.5 mm tall with the clip (F5)
+params:
+  w: "110mm"
+  size: "31.5mm"    # body height and depth
+  lensR: "9mm"
+materials:
+  webcam: { base: "#e9e6df", rough: 0.45 }
+  lens:   { base: "#0a0b0e", rough: 0.1, clearcoat: 1 }
+children:
+  - id: body
+    geo: { roundedBox: { size: [$w, $size, $size], radius: "12mm" } }
+    mat: webcam
+  - id: lens
+    geo: { cylinder: { r: $lensR, h: "2mm" } }
+    rot: [90, 0, 0]
+    at: [0, 0, "$size / 2"]
+    mat: lens
+  - id: clip
+    geo: { box: { size: ["40mm", "22mm", "3mm"] } }
+    at: [0, "-27mm", "-5.5mm"]
+    mat: webcam

@@ -1,0 +1,66 @@
+# yaml-language-server: $schema=../component.schema.json
+#
+# F24 V-Guard VND 400 voltage stabiliser (12 A, for an AC up to 1.5 ton), grey,
+# wall-mounted metal cabinet.
+# Croma lists it as 12 x 28 x 18 cm (W x D x H, open); as it hangs on the wall that is
+# read here as 280 wide x 180 high x 120 deep.
+# Local frame: origin on the wall at the centre of the back, front facing +z,
+# x = width, y up.
+#
+# Light grey metal cabinet with a slightly lighter front fascia, a small dark
+# display window (lit red digits) with status LEDs, and a dark grey logo.
+
+component: stabiliser
+note: V-Guard VND 400 voltage stabiliser, 280 x 180 x 120 mm (F24)
+device: { kind: stabiliser, label: Stabiliser }
+params:
+  w: "280mm"        # Croma, open size
+  h: "180mm"        # Croma, open size
+  d: "120mm"        # Croma, open size
+  face: "5mm"       # front fascia depth (assumed)
+materials:
+  stabBody:   { base: "#c4c7cb", metal: 0.3, rough: 0.45 }
+  stabFascia: { base: "#d3d5d8", rough: 0.4 }
+  stabScreen: { base: "#08090a", rough: 0.1, clearcoat: 1, clearcoatRough: 0.05 }
+  stabDigits: { base: "#ff3b2f", emissive: "#ff3b2f", emissiveIntensity: 1.2 }
+  stabLed:    { base: "#2bd14a", emissive: "#2bd14a", emissiveIntensity: 1.5 }
+  stabLogo:   { base: "#5a5d63", rough: 0.4 }
+children:
+  - id: cabinet
+    geo: { roundedBox: { size: [$w, $h, "$d - $face"], radius: "6mm" } }
+    at: [0, 0, "($d - $face) / 2"]
+    mat: stabBody
+  - id: fascia
+    geo: { roundedBox: { size: ["$w - 18mm", "$h - 18mm", $face], radius: "2mm" } }
+    at: [0, 0, "$d - $face / 2"]
+    mat: stabFascia
+  - id: screen
+    note: voltage display, upper right (position assumed)
+    geo: { box: { size: ["50mm", "24mm", "0.6mm"] } }
+    at: ["$w / 2 - 70mm", "$h / 2 - 45mm", "$d + 0.3mm"]
+    mat: stabScreen
+  - id: digits
+    note: three lit digits (shown as one glowing block)
+    geo: { box: { size: ["36mm", "13mm", "0.4mm"] } }
+    at: ["$w / 2 - 70mm", "$h / 2 - 45mm", "$d + 0.7mm"]
+    mat: stabDigits
+  - id: led
+    note: status LEDs under the display
+    array: { count: 3, step: ["12mm", 0, 0] }
+    geo: { cylinder: { r: "2mm", h: "1.5mm" } }
+    rot: [90, 0, 0]
+    at: ["$w / 2 - 82mm", "$h / 2 - 72mm", "$d + 0.75mm"]
+    mat: stabLed
+  - id: powerIn
+    note: input cord, out of the bottom near the right end (+z along the cord, down)
+    at: ["$w / 2 - 50mm", "-$h / 2", "$d / 2"]
+    rot: [90, 0, 0]
+  - id: powerOut
+    note: output socket on the left end, where the AC cord plugs in (+z out of the socket, y up)
+    at: ["-$w / 2", "-$h / 2 + 50mm", "$d / 2"]
+    rot: [0, -90, 0]
+  - id: logo
+    note: V-Guard logo plate, upper left (position assumed)
+    geo: { box: { size: ["70mm", "12mm", "0.5mm"] } }
+    at: ["-$w / 2 + 62mm", "$h / 2 - 40mm", "$d + 0.25mm"]
+    mat: stabLogo

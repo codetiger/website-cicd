@@ -1,14 +1,36 @@
 {
   "name": "website-cicd",
-  "version": "0.0.0",
   "private": true,
+  "version": "0.1.0",
   "type": "module",
-  "description": "Aggregator build for the codetiger website family. Holds the cross-project build glue (notably the production minifier); each page's app lives in its own submodule under projects/.",
+  "description": "codetiger's website: the 3D room home page, plus the build that stitches in the sub-projects under projects/.",
   "scripts": {
-    "minify": "node scripts/minify.mjs"
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "check": "tsx scripts/check-room.ts",
+    "schema": "tsx scripts/gen-schema.ts",
+    "bake": "tsx scripts/bake-room.ts",
+    "minify": "node scripts/minify.mjs",
+    "site": "./scripts/build.sh"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.21.0",
+    "suncalc": "^2.1.4",
+    "three": "^0.187.0",
+    "three-bvh-csg": "^0.0.19",
+    "three-mesh-bvh": "^0.10.0",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/three": "^0.187.0",
     "esbuild": "^0.28.2",
-    "html-minifier-terser": "^7.2.0"
+    "html-minifier-terser": "^7.2.0",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1"
   }
 }

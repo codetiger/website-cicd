@@ -1,0 +1,28 @@
+# yaml-language-server: $schema=../component.schema.json
+#
+# F21 Tukzer gel memory foam wrist rest (keyboard and mouse pieces of the set).
+# Tukzer listing: keyboard rest 17 x 3.4 x 1 in, mouse rest 6.3 x 3 x 1 in, black.
+# Local frame: origin on the surface it lies on, at the centre of the footprint;
+# x = length, +z towards the user.
+#
+# Shape after the product photo (https://m.media-amazon.com/images/I/61EfljV7vHL.jpg),
+# built by the `wristRest` generator (src/builder/generators/wristRest.ts) and
+# fitted exactly to l x w x h: a domed black fabric pillow on a thin stitched
+# lip and an anti-slip rubber base.
+#   shape 0: keyboard rest, a long pill with rounded ends
+#   shape 1: mouse rest, a kidney bean, convex at the back, concave towards the user
+
+component: wristRest
+note: Tukzer gel memory foam wrist rest, black (F21)
+params:
+  l: "17in"         # Tukzer listing (keyboard piece)
+  w: "3.4in"        # Tukzer listing
+  h: "1in"          # Tukzer listing
+  shape: 0          # 0 = keyboard pill, 1 = mouse bean
+materials:
+  restFabric: { base: "#151517", rough: 0.85, sheen: 0.4, sheenColor: "#3a3a40" }
+  restLip:    { base: "#0f0f11", rough: 0.8 }
+  restRubber: { base: "#0a0a0a", rough: 0.9 }
+children:
+  - id: rest
+    generator: wristRest

@@ -1,0 +1,116 @@
+# yaml-language-server: $schema=../component.schema.json
+#
+# W1, W2 curtains: a pair of curtains hanging from hooks on a white metal rail
+# in front of a window.
+# Local frame: the window's frame (window.yaml): origin at the centre of the
+# opening, on the inner wall face, +z into the room, x along the wall, y up.
+# "L" is the -x side and "R" the +x side in this frame.
+#
+# - Fabric: from $above above the opening to $below below it, and $sideL / $sideR
+#   past it on each side (given: 2", 5", 3"). Brown (the F12 fluted panel colour)
+#   with white embroidered bare tree branches (`branches` texture).
+# - Two halves, one from each side, meeting at the centre of the opening when
+#   closed. Each hangs from its own hooks (`curtain` generator) on runners in the
+#   shared rail, and is drawn back by $drawL / $drawR (0 closed .. 1 stacked).
+# - Rail: white metallic (given) aluminium track, $railW x $railH, $standoff from
+#   the wall, running $extL / $extR past the fabric to end caps, held from above by
+#   three L brackets screwed to the wall (one near each end, one in the middle).
+#
+# Each half is a regular cloth grid tagged `cloth: { pinned: [top] }` (the hook
+# points along its top edge). Clicking a half draws it open or closed: the
+# viewer slides its hooks along the rail and simulates the cloth, colliding with
+# the wall and with the objects listed in the instance's `cloth: colliders`.
+
+component: curtain
+note: Pair of brown curtains with white branch embroidery on hooks from a white metal rail (W1, W2 curtains)
+params:
+  w: "48in"           # window opening width
+  h: "54in"           # window opening height
+  above: "2in"        # given, fabric top above the opening
+  below: "5in"        # given, hem below the opening
+  sideL: "3in"        # given, fabric past the opening on each side
+  sideR: "3in"
+  standoff: "3.5in"   # wall to the rail's centre line (assumed)
+  hookDrop: "22mm"    # rail centre line to the fabric's top edge (the hooks show below the rail)
+  fullness: 1.5       # flat fabric width / closed width (assumed)
+  drawL: 1            # 0 closed .. 1 drawn back to the side
+  drawR: 1
+  extL: "1in"         # rail past the fabric edge (assumed)
+  extR: "1in"
+  railW: "20mm"       # track profile (assumed)
+  railH: "14mm"
+  bracketIn: "1.25in" # end brackets in from the rail ends
+materials:
+  curtainFabric:
+    base: "#af8454"   # same brown as F12 fluteBrown
+    rough: 0.88
+    doubleSided: true
+    texture: { proc: branches, color2: "#f3efe6", scale: [0.55, 0.55] }
+  curtainRail: { base: "#f7f7f4", metal: 0.12, rough: 0.28, clearcoat: 0.3 }   # white metallic powder coat
+  railSlot: { base: "#6a6a68", rough: 0.6 }
+children:
+  # Each child derives the rail ends (x0, x1) and centre-line height (y) in its own
+  # params, so instance overrides of the sides apply.
+  - id: rail
+    params: { x0: "-$w / 2 - $sideL - $extL", x1: "$w / 2 + $sideR + $extR", y: "$h / 2 + $above + $hookDrop" }
+    geo: { box: { size: ["$x1 - $x0", $railH, $railW] } }
+    at: ["($x0 + $x1) / 2", $y, $standoff]
+    mat: curtainRail
+  - id: slot
+    params: { x0: "-$w / 2 - $sideL - $extL", x1: "$w / 2 + $sideR + $extR", y: "$h / 2 + $above + $hookDrop" }
+    note: runner slot along the underside
+    geo: { box: { size: ["$x1 - $x0 - 4mm", "0.5mm", "5mm"] } }
+    at: ["($x0 + $x1) / 2", "$y - $railH / 2 - 0.2mm", $standoff]
+    castShadow: false
+    mat: railSlot
+  - id: capL
+    params: { x0: "-$w / 2 - $sideL - $extL", x1: "$w / 2 + $sideR + $extR", y: "$h / 2 + $above + $hookDrop" }
+    geo: { box: { size: ["4mm", "$railH + 2mm", "$railW + 2mm"] } }
+    at: ["$x0 - 2mm", $y, $standoff]
+    mat: curtainRail
+  - id: capR
+    params: { x0: "-$w / 2 - $sideL - $extL", x1: "$w / 2 + $sideR + $extR", y: "$h / 2 + $above + $hookDrop" }
+    geo: { box: { size: ["4mm", "$railH + 2mm", "$railW + 2mm"] } }
+    at: ["$x1 + 2mm", $y, $standoff]
+    mat: curtainRail
+  - id: bracket
+    params: { x0: "-$w / 2 - $sideL - $extL", x1: "$w / 2 + $sideR + $extR", y: "$h / 2 + $above + $hookDrop" }
+    array: { count: 3, step: ["($x1 - $x0 - 2 * $bracketIn) / 2", 0, 0] }
+    at: ["$x0 + $bracketIn", "$y + $railH / 2", 0]
+    children:
+      - id: plate
+        geo: { box: { size: ["25mm", "45mm", "3mm"] } }
+        at: [0, "-12mm", "1.5mm"]
+        mat: curtainRail
+      - id: arm
+        geo: { box: { size: ["25mm", "3mm", "$standoff + $railW / 2 - 3mm"] } }
+        at: [0, "1.5mm", "3mm + ($standoff + $railW / 2 - 3mm) / 2"]
+        mat: curtainRail
+  - id: left
+    note: half from the -x side
+    generator: curtain
+    params:
+      x0: "-$w / 2 - $sideL - $extL"
+      y: "$h / 2 + $above + $hookDrop"
+      span: "$w / 2 + $sideL"
+      drop: "$h + $above + $below"
+      draw: $drawL
+      dir: 1
+      uOffset: 0
+    at: ["-$w / 2 - $sideL", $y, $standoff]
+    cloth: { pinned: [top] }
+    interact: { action: curtain, hint: "Curtain" }
+  - id: right
+    note: half from the +x side
+    generator: curtain
+    params:
+      x0: "-$w / 2 - $sideL - $extL"
+      y: "$h / 2 + $above + $hookDrop"
+      span: "$w / 2 + $sideR"
+      drop: "$h + $above + $below"
+      draw: $drawR
+      dir: -1
+      uOffset: 0.27
+    at: ["$w / 2 + $sideR", $y, $standoff]
+    cloth: { pinned: [top] }
+    interact: { action: curtain, hint: "Curtain" }

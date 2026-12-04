@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=../component.schema.json
+#
+# F7 navy vegan leather desk mat with a fine pebbled grain.
+# Local frame: origin at the centre of the bottom face; the long side runs along z.
+
+component: deskMat
+note: Premium vegan leather desk mat, 90 x 45 cm, 2.4 mm (F7; corner radius assumed)
+params:
+  w: "45cm"         # across (x)
+  l: "90cm"         # along (z)
+  t: "2.4mm"
+  r: "1cm"          # corner radius
+materials:
+  leather: { base: "#283a66", rough: 0.62, sheen: 0.25, sheenColor: "#6f7fa6",
+             texture: { proc: leather, color2: "#16203a", scale: 0.08 } }
+children:
+  - id: mat
+    geo: { extrude: { shape: { roundedRect: [$w, $l, $r] }, depth: $t, bevel: "0.8mm", axis: y } }
+    at: [0, "$t / 2", 0]
+    mat: leather

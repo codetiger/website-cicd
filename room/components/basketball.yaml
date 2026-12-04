@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=../component.schema.json
+#
+# F32 Basketball, size 7: 75 cm round (24 cm across), about 620 g; orange
+# pebbled rubber with the black channels of an eight-panel ball. Built by the
+# `basketball` generator (src/builder/generators/basketball.ts).
+#
+# Local frame: origin on the floor under the ball's centre.
+#
+# The room instance makes it a physics object (`physics:`), so it can be
+# kicked, carried and thrown in the viewer.
+
+component: basketball
+note: Size 7 basketball (F32)
+generator: basketball
+params:
+  r: "119.4mm"      # size 7: 75 cm circumference
+  seam: "6mm"       # channel width (assumed)
+materials:
+  ballRubber: { base: "#c4561f", rough: 0.78 }
+  ballSeam: { base: "#16110e", rough: 0.7 }

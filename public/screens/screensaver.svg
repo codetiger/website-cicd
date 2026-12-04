@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
+  <!-- Placeholder TV screensaver: dusk over layered hills. Replace with any image (see tv.yaml device.image). -->
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1b2a5a"/>
+      <stop offset="0.45" stop-color="#6b4f8f"/>
+      <stop offset="0.75" stop-color="#e58f6a"/>
+      <stop offset="1" stop-color="#f6c58a"/>
+    </linearGradient>
+    <radialGradient id="sun" cx="0.62" cy="0.66" r="0.16">
+      <stop offset="0" stop-color="#fff2c9"/>
+      <stop offset="0.35" stop-color="#ffd38a" stop-opacity="0.9"/>
+      <stop offset="1" stop-color="#ffb070" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1920" height="1080" fill="url(#sky)"/>
+  <rect width="1920" height="1080" fill="url(#sun)"/>
+  <circle cx="1190" cy="712" r="58" fill="#fff4d6"/>
+  <path d="M0 760 C 260 680 420 700 640 740 S 1100 650 1360 700 S 1760 760 1920 720 V1080 H0Z" fill="#8a5a7a" opacity="0.85"/>
+  <path d="M0 840 C 300 770 520 800 760 830 S 1240 760 1500 800 S 1820 860 1920 830 V1080 H0Z" fill="#5b3f63"/>
+  <path d="M0 930 C 340 870 620 900 900 920 S 1400 870 1700 905 S 1880 940 1920 930 V1080 H0Z" fill="#3a2a4a"/>
+  <path d="M0 1000 C 380 960 760 990 1100 985 S 1700 960 1920 990 V1080 H0Z" fill="#221a30"/>
+  <g fill="#fff" opacity="0.8">
+    <circle cx="210" cy="120" r="2"/><circle cx="420" cy="80" r="1.5"/><circle cx="640" cy="160" r="1.8"/>
+    <circle cx="900" cy="70" r="1.4"/><circle cx="1320" cy="110" r="2"/><circle cx="1560" cy="60" r="1.6"/>
+    <circle cx="1760" cy="150" r="1.4"/><circle cx="1080" cy="190" r="1.2"/><circle cx="330" cy="230" r="1.2"/>
+  </g>
+</svg>

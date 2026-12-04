@@ -1,0 +1,131 @@
+# yaml-language-server: $schema=../component.schema.json
+#
+# D1, D2: interior door with casing, threshold, moulded 6-panel leaf and lever handle (modelled closed).
+# Local frame: origin at floor level, centred on the opening, on the inner wall
+# face. +z points into the room; the wall occupies -$wall < z < 0.
+#
+# Leaf: deep espresso walnut 6-panel moulded door patterned on Dormak M4
+# (https://dormak.com/images/design-your-doors/mould/m4.png):
+#   across: stile 0.15, panel 0.29, centre stile 0.12, panel 0.29, stile 0.15
+#   up from the bottom: rail 0.09, panel 0.29, lock rail 0.085, panel 0.305,
+#   rail 0.055, top square panel 0.105, top rail 0.07
+# Smooth satin-finished wood grain, matching dark espresso moulded panel frames,
+# darker walnut casing, and satin chrome lever on a vertical rectangular backplate.
+
+component: door
+note: Deep espresso 6-panel moulded door (Dormak M4) in a dark walnut casing (D1, D2)
+params:
+  w: "36in"         # opening width
+  h: "80in"         # opening height
+  wall: "6in"       # wall thickness
+  casing: "3in"     # casing face width
+  head: "3in"       # casing head height above the opening (less where something sits on it)
+  jamb: "0.5in"     # jamb lining thickness inside the opening
+  leafT: "1.75in"   # leaf thickness
+  backset: "2.5in"  # leaf edge to the handle centre
+  handleH: "36in"   # handle centre above the floor
+materials:
+  trim:        { base: "#f7f6f2", rough: 0.45 }
+  doorCasing:  { base: "#352824", rough: 0.48, clearcoat: 0.15, clearcoatRough: 0.35,
+                 texture: { proc: wood, color2: "#281e1b", scale: [0.9, 1.3], rotate: 90 } }
+  doorLeaf:    { base: "#4b3b36", rough: 0.46, clearcoat: 0.18, clearcoatRough: 0.35,
+                 texture: { proc: wood, color2: "#3f312d", scale: [0.9, 1.3], rotate: 90 } }
+  doorGroove:  { base: "#3a2d29", rough: 0.52, clearcoat: 0.12, clearcoatRough: 0.4 }
+  doorPlate:   { base: "#484542", metal: 0.85, rough: 0.35 }
+  doorHandle:  { base: "#d0d3d6", metal: 1, rough: 0.25 }
+  doorKeyhole: { base: "#121212", rough: 0.6 }
+children:
+  - id: casing
+    geo:
+      extrude:
+        shape:
+          polygon:
+            - ["-$w / 2 - $casing", 0]
+            - ["-$w / 2 - $casing", "$h + $head"]
+            - ["$w / 2 + $casing", "$h + $head"]
+            - ["$w / 2 + $casing", 0]
+            - ["$w / 2", 0]
+            - ["$w / 2", $h]
+            - ["-$w / 2", $h]
+            - ["-$w / 2", 0]
+        depth: "0.75in"
+        bevel: "0.1in"
+    at: [0, 0, "0.375in"]
+    mat: doorCasing
+  - id: jambSide
+    geo: { box: { size: [$jamb, $h, $wall] } }
+    at: ["$w / 2 - $jamb / 2", "$h / 2", "-$wall / 2"]
+    mirror: [x]
+    mat: doorCasing
+  - id: jambHead
+    geo: { box: { size: [$w, $jamb, $wall] } }
+    at: [0, "$h - $jamb / 2", "-$wall / 2"]
+    mat: doorCasing
+  - id: threshold
+    geo: { box: { size: ["$w - 2 * $jamb", "0.1 + 0.5in", $wall] } }
+    at: [0, "(0.5in - 0.1) / 2", "-$wall / 2"]
+    mat: trim
+  - id: leaf
+    # leaf size: the opening less the jamb, with 1/16" gaps
+    params: { lw: "$w - 2 * $jamb - 0.125in", lh: "$h - $jamb - 0.5in - 0.0625in" }
+    geo: { roundedBox: { size: [$lw, $lh, $leafT], radius: "2mm" } }
+    at: [0, "0.5in + ($h - $jamb - 0.5in - 0.0625in) / 2", "-$wall / 2"]
+    mat: doorLeaf
+    children:
+      # Moulded 6-panel layout (Dormak M4): stepped dark-espresso moulding frame
+      # with a subtle shadow groove and clean bevelled inner panel, on both faces.
+      - id: panelBottom
+        params: { pw: "0.29 * $lw", ph: "0.29 * $lh" }
+        at: ["0.205 * $lw", "-0.265 * $lh", "$leafT / 2"]
+        mirror: [x, z]
+        children: &mouldedPanel
+          - id: outerMould
+            geo:
+              extrude:
+                shape: { rect: [$pw, $ph], holes: [{ rect: ["$pw - 26mm", "$ph - 26mm"] }] }
+                depth: "10mm"
+                bevel: "4mm"
+            mat: doorLeaf
+          - id: groove
+            geo:
+              extrude:
+                shape: { rect: ["$pw - 24mm", "$ph - 24mm"], holes: [{ rect: ["$pw - 36mm", "$ph - 36mm"] }] }
+                depth: "5mm"
+                bevel: "1.5mm"
+            mat: doorGroove
+          - id: innerPanel
+            geo: { extrude: { shape: { rect: ["$pw - 36mm", "$ph - 36mm"] }, depth: "8mm", bevel: "3mm" } }
+            mat: doorLeaf
+      - id: panelMiddle
+        params: { pw: "0.29 * $lw", ph: "0.305 * $lh" }
+        at: ["0.205 * $lw", "0.1175 * $lh", "$leafT / 2"]
+        mirror: [x, z]
+        children: *mouldedPanel
+      - id: panelTop
+        params: { pw: "0.29 * $lw", ph: "0.105 * $lh" }
+        at: ["0.205 * $lw", "0.3775 * $lh", "$leafT / 2"]
+        mirror: [x, z]
+        children: *mouldedPanel
+      # Lever handle on a vertical rectangular backplate (escutcheon), both faces
+      - id: handle
+        at: ["-$lw / 2 + $backset", "$handleH - 0.5in - $lh / 2", "$leafT / 2"]
+        mirror: [z]
+        children:
+          - id: backplate
+            geo: { roundedBox: { size: ["1.25in", "6in", "0.2in"], radius: "2mm" } }
+            at: [0, "-1.1in", "0.1in"]
+            mat: doorPlate
+          - id: neck
+            geo: { cylinder: { r: "0.28in", h: "1.7in" } }
+            rot: [90, 0, 0]
+            at: [0, 0, "0.2in + 0.85in"]
+            mat: doorHandle
+          - id: lever
+            geo: { capsule: { r: "0.26in", h: "4.2in" } }
+            rot: [0, 0, 90]
+            at: ["2.1in", 0, "1.95in"]
+            mat: doorHandle
+          - id: keyhole
+            geo: { box: { size: ["0.12in", "0.5in", "0.05in"] } }
+            at: [0, "-2.3in", "0.21in"]
+            mat: doorKeyhole

@@ -1,0 +1,6 @@
+# Cloudflare (Pages or Workers static assets) response headers; Vite copies this into dist/.
+# Everything Vite emits under /assets/ has a content hash in its name, so browsers may keep it
+# for a year without asking again. Never put a file without a hash under /assets/ (public/assets/).
+# index.html, room-bake.bin and screens/ keep Cloudflare's default (revalidate on every visit).
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable

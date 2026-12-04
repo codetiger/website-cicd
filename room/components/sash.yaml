@@ -1,0 +1,21 @@
+# yaml-language-server: $schema=../component.schema.json
+#
+# One sliding sash of a UPVC window: frame around toughened glass.
+# Local frame: origin at the sash centre, glass in the xy plane.
+
+component: sash
+note: UPVC sash, 2" frame face, 5 mm clear toughened glass (W1, W2; construction assumed)
+params:
+  sw: 0.6           # sash width
+  sh: 1.2           # sash height
+  face: "2in"       # frame face width
+materials:
+  upvc:  { base: "#f6f6f3", rough: 0.35, clearcoat: 0.3 }
+  glass: { base: "#d8ebe6", opacity: 0.14, rough: 0.03, clearcoat: 1, clearcoatRough: 0.02, ior: 1.52 }
+children:
+  - id: frame
+    geo: { extrude: { shape: { rect: [$sw, $sh], holes: [{ rect: ["$sw - 2 * $face", "$sh - 2 * $face"] }] }, depth: "1.25in" } }
+    mat: upvc
+  - id: glass
+    geo: { box: { size: ["$sw - 2 * $face + 0.2in", "$sh - 2 * $face + 0.2in", "5mm"] } }
+    mat: glass

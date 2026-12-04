@@ -1,0 +1,67 @@
+# yaml-language-server: $schema=../component.schema.json
+#
+# F19 keyboard drawer under the desk top, in the knee space between the desk's
+# left panel and the drawer unit.
+# Local frame: origin at the desk's front plane, centred on the opening, at the
+# tray's top surface. x = across (the user's right is +x), y up, +z towards the
+# user (out of the desk). The sides of the opening are at x = +-$width / 2.
+#
+# All white: an 18 mm plywood tray $depth deep with a plywood stopper board
+# standing on edge across its front ($stopH tall from the tray's underside, $stop
+# thick); the wrist rests sit against it. Three-part ball-bearing slides on
+# both sides: the outer member is screwed to the desk, the inner one to the tray.
+# $pull moves the tray out of the desk (0 = closed: the stopper's face is flush
+# with the desk's drawer fronts).
+#
+# Interactive: clicking it slides the movable parts (drawer, the instance's
+# children marked movable, and the middle slide members at half the travel)
+# between $pull and closed.
+
+component: keyboardDrawer
+note: White keyboard drawer with a plywood stopper board across the front, on side slides (F19)
+interact: { action: drawer, hint: "Keyboard drawer", travel: $pull }
+params:
+  width: "28in"     # opening between the desk's side panels
+  depth: "14in"     # tray (given)
+  ply: "18mm"       # tray board (assumed)
+  stop: "18mm"      # stopper board thickness (plywood given, 18 mm assumed)
+  stopH: "2.5in"    # stopper board height, from the tray's underside (given)
+  slide: "14in"     # slide length (assumed, = tray)
+  slideH: "27mm"    # slide height (assumed)
+  pull: "0in"       # how far the drawer is pulled out
+materials:
+  deskInner: { base: "#f5f4f0", rough: 0.45, clearcoat: 0.15 }   # F1.7 white, same as the desk inside
+  slideZinc: { base: "#b9bcc0", metal: 0.9, rough: 0.35 }    # zinc-plated slides
+children:
+  # ---- fixed: outer slide members on the desk sides
+  - id: outerSlide
+    geo: { box: { size: ["5mm", $slideH, $slide] } }
+    at: ["$width / 2 - 2.5mm", "-$ply / 2", "-$stop - $slide / 2"]
+    mirror: [x]
+    mat: slideZinc
+  - id: middleSlide
+    movable: 0.5      # the middle member runs at half the drawer's speed
+    geo: { box: { size: ["4mm", "$slideH - 4mm", $slide] } }
+    at: ["$width / 2 - 7mm", "-$ply / 2", "$pull / 2 - $stop - $slide / 2"]
+    mirror: [x]
+    mat: slideZinc
+  # ---- moving: tray, stopper board, inner slide members
+  - id: drawer
+    movable: true
+    at: [0, 0, $pull]
+    params: { tw: "$width - 26mm" }
+    children:
+      - id: tray
+        geo: { box: { size: [$tw, $ply, $depth] } }
+        at: [0, "-$ply / 2", "-$stop - $depth / 2"]
+        mat: deskInner
+      - id: stopper
+        note: on edge across the front of the tray, bottom flush with the tray's underside
+        geo: { box: { size: [$tw, $stopH, $stop] } }   # flat box so it bakes like the other laminate
+        at: [0, "$stopH / 2 - $ply", "-$stop / 2"]
+        mat: deskInner
+      - id: innerSlide
+        geo: { box: { size: ["3.7mm", "$slideH - 8mm", $slide] } }
+        at: ["$width / 2 - 10.85mm", "-$ply / 2", "-$stop - $slide / 2"]
+        mirror: [x]
+        mat: slideZinc

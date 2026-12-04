@@ -1,0 +1,39 @@
+# yaml-language-server: $schema=../component.schema.json
+#
+# Flat monitor on a VESA mount (no stand): thin bezel panel, rear housing,
+# emissive screen. Sizes come from the instance (F3, F4).
+# Local frame: origin at the centre of the front face, screen facing +z,
+# +x = the viewer's right.
+
+component: monitor
+note: Generic flat-panel monitor body, sized per model by the instance
+device: { kind: monitor, label: Monitor, screen: screen }
+params:
+  w: 0.6            # overall width
+  h: 0.35           # overall height
+  d: 0.05           # overall depth
+  panel: "16mm"     # thin panel depth around the housing
+  bezel: "7mm"      # side and top bezel
+  chin: "21mm"      # bottom bezel
+materials:
+  monitor: { base: "#1d1e21", rough: 0.45 }
+  screen:  { base: "#15171c", emissive: "#ffffff", emissiveIntensity: 1.1,
+             texture: { proc: screen, color2: "#c0caf5", mapping: native } }
+children:
+  - id: panel
+    geo: { roundedBox: { size: [$w, $h, $panel], radius: "3mm" } }
+    at: [0, 0, "-$panel / 2"]
+    mat: monitor
+  - id: back
+    geo: { roundedBox: { size: ["$w * 0.6", "$h * 0.6", "$d - $panel"], radius: "10mm" } }
+    at: [0, "-$h * 0.05", "-$panel - ($d - $panel) / 2"]
+    mat: monitor
+  - id: powerIn
+    note: power cord exit under the rear housing (+z along the cord, down)
+    at: ["$w * 0.18", "-$h * 0.35", "-$panel - ($d - $panel) / 2"]
+    rot: [90, 0, 0]
+  - id: screen
+    geo: { plane: { size: ["$w - 2 * $bezel", "$h - $bezel - $chin"] } }
+    at: [0, "($chin - $bezel) / 2", "0.5mm"]
+    mat: screen
+    castShadow: false

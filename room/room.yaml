@@ -1,0 +1,836 @@
+# yaml-language-server: $schema=./room.schema.json
+#
+# IDs in `note:` (D1, W1, F1...) name the real items.
+# Origin = TL corner at floor level. +x -> right wall, +z -> bottom wall, +y up.
+# Inner wall faces: left x=0, right x=$W, top z=0, bottom z=$L.
+
+version: 1
+name: My Room
+seed: 1
+quality:
+  curveSegments: 32
+  bevelSegments: 3
+
+vars:
+  # R1-R5 room
+  W: "11ft"
+  L: "15ft 9in"
+  H: "106in"
+  t: "6in"                         # wall thickness (assumed)
+  # R8, R9 tile skirting
+  skirtH: "4in"                    # assumed
+  skirtT: "10mm"                   # assumed
+  # D1, D2 doors
+  doorH: "80in"                    # assumed
+  d1W: "36in"
+  d1X: "$W - 6in - $d1W / 2"       # centre, 6" from TR corner along the top wall
+  d2W: "32in"
+  d2Z: "54in + $d2W / 2"           # centre, 54" from TR corner along the right wall
+  # W1, W2 windows
+  winW: "48in"
+  winH: "54in"
+  sill: "36in"                     # assumed
+  w1Z: "26in + $winW / 2"          # centre, 26" from TL corner along the left wall
+  w2X: "$W - 24in - $winW / 2"     # centre, 24" from BR corner along the bottom wall
+  # F1 desk (desk-local frame is described at the desk node below)
+  deskLen: "47in"
+  deskDepth: "24in"
+  deskH: "31in"
+  ply: "18mm"                      # assumed
+  drawerW: "18in"
+  gap: "$skirtT + 2mm"             # desk stands off the walls by the skirting
+  # F3, F4 monitors (published sizes without stand)
+  monLW: "612.1mm"
+  monLH: "355.6mm"
+  monLD: "48.3mm"
+  monRW: "538.6mm"
+  monRH: "311.2mm"
+  monRD: "49.1mm"
+  monGap: "10mm"                   # assumed
+  monLift: "6in"                   # left monitor bottom edge above the desk (assumed)
+  monTop: "$deskH + $monLift + $monLH"                 # top edges level (assumed)
+  monWall: "45cm"                                      # wall behind the desk to the screen faces (given, approx.)
+  monFrontX: "$deskDepth / 2 + $gap - $monWall"
+  pairW: "$monLW + $monGap + $monRW"
+  monLZ: "-$pairW / 2 + $monLW / 2"
+  monRZ: "$pairW / 2 - $monRW / 2"
+  monLY: "$monTop - $monLH / 2"
+  monRY: "$monTop - $monRH / 2"
+  # F2 monitor arm (LDT52-C024): clamp base on the back edge, centred between the monitors
+  armEdge: "59mm"                  # post centre to the desk's back edge (130 mm base, clamp behind the edge)
+  armX: "$deskDepth / 2 - $armEdge"
+  armZ: "$monLZ + $monLW / 2 + $monGap / 2"
+  # F9 wardrobe (TL corner, along the top wall) and F10 loft cupboards above it
+  wardLen: "7ft"
+  wardDepth: "2ft"
+  wardH: "82in"
+  # W1, W2 curtains (curtain.yaml): 3" past each side of the opening, except W1's
+  # wardrobe side, where only the wall between the opening and the wardrobe's end is free
+  w1Free: "$w1Z - $winW / 2 - $gap - $wardDepth"
+  # F11 wall cupboard above the desk, F12 fluted panel between them
+  cupH: "26.5in"
+  cupDepth: "12.5in"
+  cupY: "$deskH + 24.5in"          # cupboard underside (given: 24.5" above the desk)
+  fluteT: "10mm"                   # fluted panel thickness, backer + flute depth (assumed)
+  # F13 TV unit: wall-hung on the right wall from the D2 casing to the desk, top level with the desk
+  tvFront: "8.5in"                 # drawer front height
+  tvBottom: "44in"                 # F15 TV bottom edge above the floor (given)
+  ledgeT: "1.5in"                  # F14 ledge above the TV area
+  ledgeD: "8in"
+  acTop: "6in"                     # F23 ceiling to the top of the AC (given)
+  tvDepth: "14in"
+  tvZ0: "$d2Z + $d2W / 2 + 3in"    # D2 casing edge (door.yaml casing 3in)
+  tvZ1: "$L - $gap - $deskLen"     # desk's left side
+  # F16 white ledge under the desk, on the wall behind the knee space
+  lowLedgeY: "16in"                # top surface above the floor (given)
+  lowLedgeD: "5in"                 # wall to the front edge (given)
+  # F19 keyboard drawer under the desk top
+  kbTop: "$deskH - $ply - 3in"     # tray top surface (assumed: 3" under the desk top's underside)
+  kbPull: "12in"                   # pulled out, as in use (assumed)
+  # F26 cot bed and F27 headrest on the left wall, between W1 and the F25 dressing table
+  headOff: "4in"                   # wall to the cot (given: the headrest is in between)
+  headZ0: "$w1Z + $winW / 2"       # headrest from W1's edge (given)
+  headZ1: "$L - $gap - 32in - 2mm" # ... to the dressing table's side (given)
+  # F7 desk mat: left side, 1" from the front (my) edge and 1" from the left edge
+  matX: "-$deskDepth / 2 + 1in + 45cm / 2"
+  matZ: "-$deskLen / 2 + 1in + 90cm / 2"
+  # F24 stabiliser centre (also places the E6 socket under it)
+  stabY: "($cupY + $cupH + $H) / 2"                    # halfway between the cupboard top and the ceiling
+  stabZ: "($tvZ1 + 998mm / 2 + $L - $gap) / 2"         # between the AC's right end and the cupboard's right end
+  # E1-E6 switchboards: Legrand Myrius plates; the same sizes as switchPlate.yaml (assumed)
+  swMod: "22.5mm"                  # module width
+  swEdge: "25mm"                   # plate border at each end
+  swH: "90mm"                      # plate height
+  swW1: "1 * $swMod + 2 * $swEdge" # plate widths by module count
+  swW2: "2 * $swMod + 2 * $swEdge"
+  swW3: "3 * $swMod + 2 * $swEdge"
+  swW8: "8 * $swMod + 2 * $swEdge"
+  swY: "$deskH + 3in + $swH / 2"   # E2, E3 plate centres: bottom edges 3" above the desk / TV unit top (given)
+
+materials:
+  # Room shell only. Each component file carries its own materials; a material
+  # defined here with the same name overrides the component's.
+  # R7 Kajaria K 10107: cream polished vitrified tile, 100 x 100 cm, super glossy
+  floorTile: { base: "#EDE5D3", rough: 0.1, clearcoat: 1, clearcoatRough: 0.03,
+               texture: { proc: marble, color2: "#CBBC9F", scale: 1.0, grout: { color: "#D3C9B5", width: 0.002 } } }
+  wall:     { base: "#F2ECDC", rough: 0.9 }  # R6 light ivory plastic emulsion
+  ceiling:  { base: "#ffffff", rough: 0.95 }   # R11 full white
+  # F3, F4 screens: dark glass that shows a still picture (the blog and projects pages) when
+  # on, instead of monitor.yaml's procedural desktop
+  screen:   { base: "#0c0d10", rough: 0.12 }
+
+# One file per component (room/components/), with its own params, materials and notes.
+components:
+  door: components/door.yaml               # D1, D2
+  window: components/window.yaml           # W1, W2 (uses sash.yaml)
+  curtain: components/curtain.yaml         # W1, W2 curtains
+  desk: components/desk.yaml               # F1 (uses drawerKnob.yaml)
+  monitorArm: components/monitorArm.yaml   # F2
+  monitor: components/monitor.yaml         # F3, F4
+  webcam: components/webcam.yaml           # F5
+  speakerBar: components/speakerBar.yaml   # F6
+  deskMat: components/deskMat.yaml         # F7
+  cuttingMat: components/cuttingMat.yaml   # F8
+  wardrobe: components/wardrobe.yaml       # F9
+  loft: components/loft.yaml               # F10
+  wallCupboard: components/wallCupboard.yaml   # F11
+  flutedPanel: components/flutedPanel.yaml     # F12
+  tvUnit: components/tvUnit.yaml               # F13
+  tv: components/tv.yaml                       # F15
+  ups: components/ups.yaml                     # F17
+  macMini: components/macMini.yaml             # F18
+  keyboardDrawer: components/keyboardDrawer.yaml   # F19
+  mxKeys: components/mxKeys.yaml               # F20
+  wristRest: components/wristRest.yaml         # F21
+  mxMaster: components/mxMaster.yaml           # F22
+  ac: components/ac.yaml                       # F23
+  stabiliser: components/stabiliser.yaml       # F24
+  dressingTable: components/dressingTable.yaml # F25 (uses tvUnit.yaml)
+  cot: components/cot.yaml                     # F26
+  headrest: components/headrest.yaml           # F27
+  ceilingLights: components/ceilingLights.yaml # F28
+  ceilingFan: components/ceilingFan.yaml       # F30
+  styluxChair: components/styluxChair.yaml     # F31
+  basketball: components/basketball.yaml       # F32
+  resumePaper: components/resumePaper.yaml     # F33
+  switchPlate: components/switchPlate.yaml     # E1-E6 (holds the modules below)
+  switchModule: components/switchModule.yaml
+  socketModule: components/socketModule.yaml
+  regulatorModule: components/regulatorModule.yaml
+  coaxModule: components/coaxModule.yaml
+  phoneModule: components/phoneModule.yaml
+
+environment:
+  exposure: 1.05
+  background: "#a9cdee"
+  nightBackground: "#0b1322"
+  ambient: { sky: "#f4efe4", ground: "#ffffff", intensity: 0.9 }   # ground = bounce onto downward faces (ceiling); neutral so the white ceiling stays white
+  reflections: 0.9                 # room reflection probe strength (glossy floor, mica)
+  sun:
+    lat: 12.97                     # placeholder location
+    lon: 77.59
+    utcOffset: 5.5
+    northOffsetDeg: 0              # placeholder: top wall faces north
+    time: "11:00"
+    intensity: 3.5
+
+camera:
+  mode: walk
+  fov: 75                          # horizontal on landscape screens (~24 mm full-frame lens)
+  speed: 1.4
+  eyeHeight: 1.6
+  radius: 0.2                      # the walker's body: a capsule that walls and furniture stop
+  pitch: [-70, 70]
+  start:
+    position: ["$W - 2.65", 1.6, "$L - 0.75"]  # behind the desk chair (~0.9 m clear of it), between the cot's foot and the dressing table
+    lookAt: [$W, 1.0, "$L - 1.3"]               # the right wall where the TV unit meets the desk: TV, both monitors and the résumé in view
+  bounds:
+    min: [0.3, 0.5, 0.3]
+    max: ["$W - 0.3", 2.4, "$L - 0.3"]
+
+scene:
+  # ------------------------------------------------------------ shell (R1-R5)
+  - id: floor
+    note: R7 tile floor; geometry in room coordinates so tile joints start at the TL corner (R10)
+    geo: { box: { size: [$W, 0.04, $L] }, at: ["$W / 2", -0.02, "$L / 2"] }
+    mat: floorTile
+  - id: ceiling
+    geo: { box: { size: ["$W + 2 * $t", 0.04, "$L + 2 * $t"] } }
+    at: ["$W / 2", "$H + 0.02", "$L / 2"]
+    mat: ceiling
+
+  - id: wallTop
+    note: top wall, opening for D1
+    geo:
+      subtract:
+        - box: { size: ["$W + 2 * $t", $H, $t] }
+          at: ["$W / 2", "$H / 2", "-$t / 2"]
+        - box: { size: [$d1W, "$doorH + 0.1", "$t + 0.1"] }
+          at: [$d1X, "($doorH - 0.1) / 2", "-$t / 2"]
+    mat: wall
+  - id: wallBottom
+    note: bottom wall, opening for W2
+    geo:
+      subtract:
+        - box: { size: ["$W + 2 * $t", $H, $t] }
+          at: ["$W / 2", "$H / 2", "$L + $t / 2"]
+        - box: { size: [$winW, $winH, "$t + 0.1"] }
+          at: [$w2X, "$sill + $winH / 2", "$L + $t / 2"]
+    mat: wall
+  - id: wallLeft
+    note: left wall, opening for W1
+    geo:
+      subtract:
+        - box: { size: [$t, $H, $L] }
+          at: ["-$t / 2", "$H / 2", "$L / 2"]
+        - box: { size: ["$t + 0.1", $winH, $winW] }
+          at: ["-$t / 2", "$sill + $winH / 2", $w1Z]
+    mat: wall
+  - id: wallRight
+    note: right wall, opening for D2
+    geo:
+      subtract:
+        - box: { size: [$t, $H, $L] }
+          at: ["$W + $t / 2", "$H / 2", "$L / 2"]
+        - box: { size: ["$t + 0.1", "$doorH + 0.1", $d2W] }
+          at: ["$W + $t / 2", "($doorH - 0.1) / 2", $d2Z]
+    mat: wall
+
+  - id: skirting
+    note: R8 tile skirting along every wall, stopping at the door casings (D1, D2)
+    children:
+      - id: topLeft
+        geo: { box: { size: ["$d1X - $d1W / 2 - 3in", $skirtH, $skirtT] }, at: ["($d1X - $d1W / 2 - 3in) / 2", "$skirtH / 2", "$skirtT / 2"] }
+        mat: floorTile
+      - id: topRight
+        geo: { box: { size: ["$W - $d1X - $d1W / 2 - 3in", $skirtH, $skirtT] }, at: ["($W + $d1X + $d1W / 2 + 3in) / 2", "$skirtH / 2", "$skirtT / 2"] }
+        mat: floorTile
+      - id: bottom
+        geo: { box: { size: [$W, $skirtH, $skirtT] }, at: ["$W / 2", "$skirtH / 2", "$L - $skirtT / 2"] }
+        mat: floorTile
+      - id: left
+        geo: { box: { size: [$skirtT, $skirtH, "$L - 2 * $skirtT"] }, at: ["$skirtT / 2", "$skirtH / 2", "$L / 2"] }
+        mat: floorTile
+      - id: rightTop
+        geo: { box: { size: [$skirtT, $skirtH, "$d2Z - $d2W / 2 - 3in - $skirtT"] }, at: ["$W - $skirtT / 2", "$skirtH / 2", "($skirtT + $d2Z - $d2W / 2 - 3in) / 2"] }
+        mat: floorTile
+      - id: rightBottom
+        note: stops at the F12 fluted panel behind the desk
+        geo: { box: { size: [$skirtT, $skirtH, "$L - $gap - $deskLen - $d2Z - $d2W / 2 - 3in"] }, at: ["$W - $skirtT / 2", "$skirtH / 2", "($L - $gap - $deskLen + $d2Z + $d2W / 2 + 3in) / 2"] }
+        mat: floorTile
+
+  # ------------------------------------------------------------ doors
+  - id: mainDoor
+    note: D1 main door, top wall, 36", 6" from TR
+    use: door
+    params: { w: $d1W, h: $doorH, wall: $t, head: "$wardH - $doorH" }   # casing head stops under the F10 loft
+    at: [$d1X, 0, 0]
+  - id: bathDoor
+    note: D2 bathroom door, right wall, 32", 54" from TR
+    use: door
+    params: { w: $d2W, h: $doorH, wall: $t }
+    at: [$W, 0, $d2Z]
+    rot: [0, -90, 0]
+
+  # ------------------------------------------------------------ windows
+  - id: windowLeft
+    note: W1 UPVC sliding window, left wall, 48" x 54", 26" from TL
+    use: window
+    params: { w: $winW, h: $winH, wall: $t }
+    at: [0, "$sill + $winH / 2", $w1Z]
+    rot: [0, 90, 0]
+  - id: windowBottom
+    note: W2 UPVC sliding window, bottom wall, 48" x 54", 24" from BR
+    use: window
+    params: { w: $winW, h: $winH, wall: $t }
+    at: [$w2X, "$sill + $winH / 2", $L]
+    rot: [0, 180, 0]
+  - id: curtainLeft
+    note: W1 curtains, a pair of brown curtains with white branch embroidery on hooks from a white metal rail, 2" above to 5" below the opening, 3" past it on the headrest side (in front of the F27 headrest's top), and on the F9 wardrobe side up to the rail's end cap at the wardrobe's end (about 1.3")
+    use: curtain
+    params:
+      w: $winW
+      h: $winH
+      standoff: "$headOff + 2.1in"   # long brackets: the drawn-back stack clears the headrest cushions
+      sideR: "$w1Free - 0.25in"      # wardrobe side (local +x = towards TL)
+      extR: "0.25in - 5mm"           # end cap 1 mm short of the wardrobe
+    at: [0, "$sill + $winH / 2", $w1Z]
+    rot: [0, 90, 0]
+    cloth: { colliders: [headrest, wardrobe] }   # drawn back, it hangs in front of the headrest top
+  - id: curtainBottom
+    note: W2 curtains, as W1, 3" past the opening on both sides (over the F1 desk's corner on the right)
+    use: curtain
+    params: { w: $winW, h: $winH }
+    at: [$w2X, "$sill + $winH / 2", $L]
+    rot: [0, 180, 0]
+    cloth: { colliders: ["desk/top"] }           # the hem just reaches the desk top at its corner
+
+  # ------------------------------------------------------------ F9 wardrobe, F10 loft
+  - id: wardrobe
+    note: F9 wardrobe, TL corner along the top wall, 7' x 2' x 82", three sliding doors
+    use: wardrobe
+    params: { length: $wardLen, depth: $wardDepth, height: $wardH }
+    at: ["$gap + $wardLen / 2", 0, $gap]
+    collider: box
+  - id: loft
+    note: F10 loft cupboards along the entire top wall, on top of the wardrobe up to the ceiling, six handleless doors
+    use: loft
+    params: { length: "$W - 2mm", depth: "$wardDepth + $gap", height: "$H - $wardH" }
+    at: ["$W / 2", $wardH, 0]
+
+  # ------------------------------------------------------------ F13 TV unit
+  - id: tvUnit
+    note: F13 wall-hung TV unit, right wall between D2 and the desk, 14" deep, 9" high, top at desk level
+    use: tvUnit
+    params: { length: "$tvZ1 - $tvZ0", frontH: $tvFront, depth: $tvDepth }
+    at: [$W, $deskH, "($tvZ0 + $tvZ1) / 2"]   # top surface level with the desk
+    rot: [0, -90, 0]
+  - id: tv
+    note: F15 LG 43" TV, wall-mounted, centred on the TV unit
+    use: tv
+    at: ["$W - 25mm - 57.1mm", "$tvBottom + 564mm / 2", "($tvZ0 + $tvZ1) / 2"]
+    rot: [0, -90, 0]
+  - id: ledge
+    note: F14 1.5" plywood ledge above the TV area, 8" deep, top level with the F11 cupboard top
+    geo: { box: { size: [$ledgeD, $ledgeT, "$tvZ1 - $tvZ0"] } }
+    at: ["$W - $ledgeD / 2", "$cupY + $cupH - $ledgeT / 2", "($tvZ0 + $tvZ1) / 2"]
+    mat: laminate
+
+  # ------------------------------------------------------------ F23 AC
+  - id: ac
+    note: F23 LG split AC indoor unit, right wall above the F14 ledge and F11 cupboard, top 6" below the ceiling, centred on the line between the TV unit and the cupboard
+    use: ac
+    at: [$W, "$H - $acTop - 345mm", $tvZ1]
+    rot: [0, -90, 0]
+  - id: stabiliser
+    note: F24 V-Guard VND 400 stabiliser, wall-mounted above the F11 cupboard, centred in the space between the AC and the cupboard's right end, and between the cupboard top and the ceiling
+    use: stabiliser
+    at: [$W, $stabY, $stabZ]
+    rot: [0, -90, 0]
+
+  # ------------------------------------------------------------ F25 dressing table
+  - id: dressingTable
+    note: F25 dressing table, BL corner against the left wall, 32" x 13" x 82", mirror, two drawers (top at 28"), 8" ledge on top
+    use: dressingTable
+    params: { stand: $gap }
+    at: [0, 0, "$L - $gap - 32in / 2"]
+    rot: [0, 90, 0]
+    collider: box
+
+  # ------------------------------------------------------------ F26 cot bed, F27 headrest
+  - id: headrest
+    note: F27 dark brown headrest with seven velvet cushions (80.5"), left wall, filling the space from W1 to the dressing table, 48" high, 4" deep
+    use: headrest
+    params:
+      length: "$headZ1 - $headZ0"
+      depth: $headOff
+      cutW: "$swW2 + $swW3"           # E4 switchboard cutout in the end cushion (plates a + b)
+      cutH: $swH
+      cutTop: "15in"                  # given: 15" below the headrest top
+    at: [0, 0, "($headZ0 + $headZ1) / 2"]
+    rot: [0, 90, 0]
+    children:
+      - id: switches
+        interact: { action: board, hint: "E4 · Headrest" }
+        note: E4 bedside switchboard set into the end cushion (W1 end, seen from the cot), centred across it with cushion on both sides; plates a and b side by side with no gap, mounted on the board; the velvet rolls into the cutout round them
+        at: ["$cushL / 2 - $c1 / 2 + $cutX + $cutW / 2", "$height - $cutTop - $swH / 2", $face]   # right edge (end cushion centre + half the cutout), centre height, board face
+        children:
+          - id: a
+            use: switchPlate
+            params: { M: 2 }
+            at: ["-$swW3 - $swW2 / 2", 0, 0]
+            children:
+              - { id: phone, use: phoneModule, params: { slot: 0 } }
+              - { id: led, use: switchModule, params: { slot: 1 } }
+          - id: b
+            use: switchPlate
+            params: { M: 3 }
+            at: ["-$swW3 / 2", 0, 0]
+            children:
+              - { id: socketSw, use: switchModule, params: { slot: 0 } }
+              - { id: socket, use: socketModule, params: { slot: 1 } }
+  - id: cot
+    note: F26 king size white storage cot (5'6" x 7' x 14") with 8" mattress, head 4" off the left wall, lid flush with the headrest's window end (its right end, seen from the cot)
+    use: cot
+    at: [$headOff, 0, "$headZ0 + 1in + 5ft 6in / 2"]
+    rot: [0, 90, 0]
+    collider: box
+
+  # ------------------------------------------------------------ F28 ceiling lights
+  - id: ceilingLights
+    note: F28 six LED downlights, 2 columns 60" apart (centred, assumed), rows 60" apart from 40" off the bottom wall; the row nearest the top wall is yellow tinted
+    use: ceilingLights
+    at: ["$W / 2", $H, "$L - 40in"]
+
+  - id: ceilingFan
+    note: F30 Atomberg Renesa ceiling fan (Matte Brown & Black), centred between the four white ceiling lights
+    use: ceilingFan
+    at: ["$W / 2", $H, "$L - 40in - 30in"]
+
+  # ------------------------------------------------------------ F31 chair
+  - id: chair
+    note: F31 Stylux ergonomic office chair at the desk, facing the right wall, centred on the knee space, seat front 5 cm short of the pulled-out keyboard drawer
+    use: styluxChair
+    at: ["$W - $gap - $deskDepth - $kbPull - 5cm - 25.5cm", 0, "$L - $gap - $deskLen / 2 + ($ply - $drawerW) / 2"]   # 25.5 cm = gas lift axis to the seat front
+    rot: [0, 90, 0]
+    # rolls on its casters, the seat swivels on the base (F31.9)
+    physics: { body: dynamic, mass: 17, planar: true, swivel: true, hint: Office chair }
+
+  # ------------------------------------------------------------ F32 basketball
+  - id: basketball
+    note: F32 size 7 basketball on the floor against the cot's side (facing the wardrobe), near its foot end
+    use: basketball
+    at: ["$headOff + 7ft - 30cm", 0, "$headZ0 + 1in - 12.5cm"]
+    physics: { body: dynamic, mass: 0.62, shape: sphere, restitution: 0.8, friction: 0.7, damping: 0.15, angularDamping: 0.3, hint: Basketball }
+
+  # ------------------------------------------------------------ E1, E3, E5, E6 switchboards
+  # Legrand Myrius plates (switchPlate.yaml). Modules are listed left to right as seen
+  # facing the board; `slot` is the module position from the left. E2 is with the desk,
+  # E4 with the headrest. What each one switches is recorded under `electrical:` below.
+  - id: dressingBoard
+    interact: { action: board, hint: "E1 · Dressing table" }
+    note: E1 bottom wall by the dressing table, 1" above its drawer top, 5.5" from the mirror; from the left, the AC switch plate, a 1" gap, then the 8-module plate (its right end nearest the mirror)
+    at: ["$gap + 18mm + 5mm", "28in + 1in + $swH / 2", $L]   # x = the mirror face (dressingTable.yaml: stand + 18 mm panel + 5 mm glass); 28" = drawer top
+    rot: [0, 180, 0]
+    children:
+      - id: ac
+        use: switchPlate
+        params: { M: 1 }
+        at: ["-5.5in - $swW8 - 1in - $swW1 / 2", 0, 0]
+        children:
+          - id: switch
+            note: AC power switch with a small indicator LED
+            use: switchModule
+            params: { slot: 0 }
+            children:
+              - { id: led, geo: { cylinder: { r: "1.2mm", h: "0.8mm", segments: 12 } }, rot: [90, 0, 0], at: [0, "18mm", "1.9mm"], mat: plateLed }
+      - id: main
+        use: switchPlate
+        params: { M: 8 }
+        at: ["-5.5in - $swW8 / 2", 0, 0]
+        children:
+          - { id: socket, use: socketModule, params: { slot: 0 } }
+          - { id: socketSw, use: switchModule, params: { slot: 2 } }
+          - { id: ledStrip, use: switchModule, params: { slot: 3 } }
+          - { id: fanSpeed, use: regulatorModule, params: { slot: 4 } }
+          - { id: fan, note: two-way, use: switchModule, params: { slot: 6 } }
+          - { id: ceilingWhite, note: two-way, use: switchModule, params: { slot: 7 } }
+
+  - id: tvBoard
+    interact: { action: board, hint: "E3 · TV unit" }
+    note: E3 right wall under the TV, 3" above the TV unit top (level with E2), centred on the TV; from the left, the TV cable plate, a 1" gap, then the 8-module plate
+    params: { span: "$swW1 + 1in + $swW8" }
+    at: [$W, $swY, "($tvZ0 + $tvZ1) / 2"]
+    rot: [0, -90, 0]
+    children:
+      - id: cable
+        use: switchPlate
+        params: { M: 1 }
+        at: ["($swW1 - $span) / 2", 0, 0]
+        children:
+          - { id: coax, use: coaxModule, params: { slot: 0 } }
+      - id: main
+        use: switchPlate
+        params: { M: 8 }
+        at: ["($span - $swW8) / 2", 0, 0]
+        children:
+          - { id: socket1, use: socketModule, params: { slot: 0 } }
+          - { id: socket1Sw, use: switchModule, params: { slot: 2 } }
+          - { id: socket2, note: the TV is plugged in here, use: socketModule, params: { slot: 3 } }
+          - { id: socket3, use: socketModule, params: { slot: 5 } }
+          - { id: socket23Sw, use: switchModule, params: { slot: 7 } }
+
+  - id: wardrobeBoard
+    interact: { action: board, hint: "E5 · Wardrobe" }
+    note: E5 on the wardrobe's right side panel, by D1, 1" from the top wall, top 25" below the wardrobe top
+    use: switchPlate
+    params: { M: 3 }
+    at: ["$gap + $wardLen", "$wardH - 25in - $swH / 2", "1in + $swW3 / 2"]
+    rot: [0, 90, 0]
+    children:
+      - { id: ceilingWarm, use: switchModule, params: { slot: 0 } }
+      - { id: fan, note: two-way, use: switchModule, params: { slot: 1 } }
+      - { id: ceilingWhite, note: two-way, use: switchModule, params: { slot: 2 } }
+
+  - id: stabiliserBoard
+    interact: { action: board, hint: "E6 · Stabiliser" }
+    note: E6 right wall under the F24 stabiliser, centred under it and halfway between the F11 cupboard top and the stabiliser
+    use: switchPlate
+    params: { M: 2 }
+    at: [$W, "($cupY + $cupH + $stabY - 90mm) / 2", $stabZ]   # 90 mm = half the stabiliser's height
+    rot: [0, -90, 0]
+    children:
+      - { id: socket, note: the stabiliser is plugged in here, use: socketModule, params: { slot: 0 } }
+
+  # ------------------------------------------------------------ F1 desk and everything on it
+  # Desk-local frame: x = depth (-x = my side, +x = back edge at the right wall),
+  # z = length (-z = my left / top wall, +z = my right / bottom wall).
+  - id: desk
+    note: F1 work desk, BR corner, 47" along the right wall x 24" deep x 31" high, facing the right wall
+    use: desk
+    params: { length: $deskLen, depth: $deskDepth, height: $deskH, ply: $ply, drawerW: $drawerW }
+    at: ["$W - $gap - $deskDepth / 2", 0, "$L - $gap - $deskLen / 2"]
+    children:
+      - id: deskMat
+        note: F7 navy vegan leather desk mat, left side of the desk
+        use: deskMat
+        at: [$matX, $deskH, $matZ]
+      - id: cuttingMat
+        note: F8 green A3 cutting mat, landscape, centred on the desk, on the desk mat
+        use: cuttingMat
+        at: [0, "$deskH + 2.4mm", 0]
+      - id: resume
+        note: F33 printed résumé on the desk mat, left of the cutting mat, top of the page towards the wall
+        use: resumePaper
+        at: [-0.115, "$deskH + 2.4mm", -0.405]
+        rot: [0, -94, 0]
+        link:
+          href: /resume/resume.html
+          title: Résumé
+          text: Roll a cube across a 3D board through 21 years of building large-scale systems, or read the plain version.
+          cta: Open my résumé
+
+      - id: wallCupboard
+        note: F11 wall cupboard above the desk, same width, 24.5" above the desk top
+        use: wallCupboard
+        params: { width: $deskLen, height: $cupH, depth: $cupDepth }
+        at: ["$deskDepth / 2 + $gap", $cupY, 0]
+        rot: [0, -90, 0]
+      - id: deskLed
+        note: F29 white study LED strip under the cupboard, 1" from the wall, the cupboard's full length, facing down
+        at: ["$deskDepth / 2 + $gap - 1in", "$cupY", 0]
+        children:
+          - id: strip
+            geo: { box: { size: ["10mm", "2mm", $deskLen] } }
+            at: [0, "-1mm", 0]
+            mat: { base: "#ffffff", emissive: "#eef4ff", emissiveIntensity: 3 }
+            castShadow: false
+          - id: glow
+            at: [0, "-3mm", 0]
+            light: { type: rectArea, color: "#eef4ff", intensity: 50, dir: [0, -1, 0], size: ["12mm", $deskLen], giGroup: desk }
+      - id: flutedPanel
+        note: F12 brown fluted laminate on the wall behind the desk, floor to the cupboard
+        use: flutedPanel
+        params: { width: $deskLen, height: $cupY, backT: "5mm", relief: "$fluteT - 5mm" }
+        at: ["$deskDepth / 2 + $gap", 0, 0]
+        rot: [0, -90, 0]
+      - id: switchboard
+        interact: { action: board, hint: "E2 · Work desk" }
+        note: E2 desk switchboard on the F12 fluted panel, 3" above the desk top, 8" from the panel's left edge
+        use: switchPlate
+        params: { M: 8 }
+        at: ["$deskDepth / 2 + $gap - $fluteT", $swY, "-$deskLen / 2 + 8in + $swW8 / 2"]
+        rot: [0, -90, 0]
+        children:
+          - { id: spare, note: "NC: not connected", use: switchModule, params: { slot: 0 } }
+          - { id: led, use: switchModule, params: { slot: 1 } }
+          - { id: socket1Sw, use: switchModule, params: { slot: 2 } }
+          - { id: socket2Sw, use: switchModule, params: { slot: 3 } }
+          - { id: socket1, use: socketModule, params: { slot: 4 } }
+          - { id: socket2, use: socketModule, params: { slot: 6 } }
+
+      - id: underDesk
+        note: F16-F18 on the wall behind the knee space, between the left panel and the drawer unit
+        params:
+          wx: "$deskDepth / 2 + $gap"             # wall surface
+          fx: "$wx - $fluteT"                     # F12 flute faces
+          z0: "-$deskLen / 2 + $ply"              # left panel, inside face
+          z1: "$deskLen / 2 - $drawerW"           # drawer unit side
+          upsZ0: "$z1 - 1in - 237mm"              # UPS left-hand end
+        children:
+          - id: lowLedge
+            note: F16 white plywood ledge, 5" deep from the wall, top 16" above the floor
+            geo: { box: { size: ["$lowLedgeD - $fluteT", $ply, "$z1 - $z0"] } }
+            at: ["($wx - $lowLedgeD + $fx) / 2", "$lowLedgeY - $ply / 2", "($z0 + $z1) / 2"]
+            mat: deskInner
+          - id: ups
+            note: F17 APC Back-UPS 600VA on the right of the ledge, long side along the wall, 1" from the drawer unit, front facing left
+            use: ups
+            at: ["($wx - $lowLedgeD + $fx) / 2", $lowLedgeY, "$z1 - 1in - 237mm / 2"]
+            rot: [0, 180, 0]
+          - id: macMini
+            note: F18 Mac mini M2 Pro, wall-mounted 1" above the ledge, centred in the space left of the UPS
+            use: macMini
+            at: [$fx, "$lowLedgeY + 1in + 197mm / 2", "($z0 + $upsZ0) / 2"]
+            rot: [0, -90, 0]
+
+          - id: keyboardDrawer
+            note: F19 white keyboard drawer on side slides, pulled out; stopper face flush with the drawer fronts when closed; F20-F22 on its tray
+            use: keyboardDrawer
+            params: { width: "$z1 - $z0", pull: $kbPull }
+            at: ["-$deskDepth / 2", $kbTop, "($z0 + $z1) / 2"]
+            rot: [0, -90, 0]
+            children:
+              - id: onTray
+                note: drawer frame, x = my right, +z towards me; tray surface starts behind the 18 mm stopper board; slides with the drawer
+                movable: true
+                params:
+                  tf: "$kbPull - 18mm"                     # back face of the stopper
+                  kbX: "-($z1 - $z0 - 26mm) / 2 + 25mm + 430.2mm / 2"
+                  kbZ: "$tf - 0.25in - 3.4in - 0.25in - 131.63mm / 2"
+                  msX: "$kbX + 430.2mm / 2 + 45mm + 80mm"
+                children:
+                  - id: keyboardRest
+                    note: F21 Tukzer keyboard wrist rest, against the stopper
+                    use: wristRest
+                    params: { l: "17in", w: "3.4in", h: "1in" }
+                    at: [$kbX, 0, "$tf - 0.25in - 3.4in / 2"]
+                  - id: keyboard
+                    note: F20 Logitech MX Keys S, behind the wrist rest
+                    use: mxKeys
+                    at: [$kbX, 0, $kbZ]
+                  - id: mouseRest
+                    note: F21 Tukzer mouse wrist rest, against the stopper
+                    use: wristRest
+                    params: { l: "6.3in", w: "3in", h: "1in", shape: 1 }
+                    at: [$msX, 0, "$tf - 0.25in - 3in / 2"]
+                  - id: mouse
+                    note: F22 Logitech MX Master 3S, right of the keyboard, behind its wrist rest
+                    use: mxMaster
+                    at: [$msX, 0, "$tf - 0.25in - 3in - 0.5in - 124.9mm / 2"]
+
+      - id: monitorArm
+        note: F2 Jin / LUMI LDT52-C024 dual gas spring arm, clamped to the back edge
+        use: monitorArm
+        # the monitors can be dragged on it, within what the arm can do
+        interact: { action: arm, hint: Monitor arm, holds: [monitorLeft, monitorRight] }
+        at: [$armX, $deskH, $armZ]
+        params:
+          edge: $armEdge
+          wall: "$armEdge + $gap - $fluteT"   # the F12 panel is on the wall behind
+          ply: $ply
+          # VESA plate targets (back of each monitor), relative to the base
+          lx: "$monFrontX + $monLD - $armX"
+          ly: "$monLY - $deskH"
+          lz: "$monLZ - $armZ"
+          rx: "$monFrontX + $monRD - $armX"
+          ry: "$monRY - $deskH"
+          rz: "$monRZ - $armZ"
+
+      - id: monitorLeft
+        note: F3 Dell P2725QE
+        use: monitor
+        movable: true   # rides on the F2 arm
+        device: { kind: monitor, label: Monitor, screen: screen, image: screens/blog.jpg }
+        link:
+          href: /blog/
+          title: Blog
+          text: Side projects and tinkering, the odd personal update, and the ideas I keep coming back to.
+          cta: Open the blog
+        params: { w: $monLW, h: $monLH, d: $monLD }
+        at: [$monFrontX, $monLY, $monLZ]
+        rot: [0, -90, 0]
+        children:
+          - id: webcam
+            note: F5 Logitech Brio 500, centred on top
+            use: webcam
+            at: [0, "$h / 2 + 15.75mm + 1mm", "-12mm"]
+          - id: speaker
+            note: F6 Cyber Acoustics CA-2890, clamped to the bottom edge
+            use: speakerBar
+            at: [0, "-$h / 2 - 26mm", "-12mm"]
+      - id: monitorRight
+        note: F4 Dell U2424HE
+        use: monitor
+        movable: true   # rides on the F2 arm
+        device: { kind: monitor, label: Monitor, screen: screen, image: screens/projects.jpg }
+        link:
+          href: /projects/
+          title: Projects
+          text: Simulations, a Tamil-prosody analyzer, a voxel Earth, a hacked robot vacuum, and more.
+          cta: See the projects
+        params: { w: $monRW, h: $monRH, d: $monRD }
+        at: [$monFrontX, $monRY, $monRZ]
+        rot: [0, -90, 0]
+
+# ------------------------------------------------------------ E1-E6 wiring
+# What every switch controls. Paths are node ids joined by "/" (array copies get _1,
+# _2...). A circuit with two switches is two-way: either one toggles it.
+electrical:
+  circuits:
+    ceilingWhite:
+      label: Ceiling lights (white)
+      on: true
+      note: F28 the four white downlights, two-way between the dressing table and the wardrobe
+      kind: light
+      switches: [dressingBoard/main/ceilingWhite, wardrobeBoard/ceilingWhite]
+      loads: [ceilingLights/white, ceilingLights/white_1]
+    ceilingWarm:
+      label: Ceiling lights (warm)
+      on: true
+      note: F28 the two yellow-tinted downlights
+      kind: light
+      switches: [wardrobeBoard/ceilingWarm]
+      loads: [ceilingLights/warm]
+    fan:
+      label: Fan
+      on: false
+      note: F30 ceiling fan, two-way between the dressing table and the wardrobe, speed set at the dressing table
+      kind: fan
+      switches: [dressingBoard/main/fan, wardrobeBoard/fan]
+      regulator: dressingBoard/main/fanSpeed
+      loads: [ceilingFan]
+    dressingLed:
+      label: Dressing table LED
+      on: true
+      note: F25 LED strip under the dressing table ledge (assumed to be the strip E1 switches)
+      kind: light
+      switches: [dressingBoard/main/ledStrip]
+      loads: [dressingTable/led]
+    dressingSocket:
+      label: Socket
+      on: false
+      kind: power
+      switches: [dressingBoard/main/socketSw]
+      loads: [dressingBoard/main/socket]
+    ac:
+      label: AC
+      on: false
+      note: F23 AC, through the E6 socket and the F24 stabiliser (see feeds)
+      kind: power
+      switches: [dressingBoard/ac/switch]
+      loads: [stabiliserBoard/socket]
+    deskSpare:
+      label: Not connected
+      on: false
+      note: "E2 switch marked NC: not connected"
+      kind: spare
+      switches: [desk/switchboard/spare]
+    deskLed:
+      label: Desk LED
+      on: true
+      note: F29 LED strip under the desk cupboard
+      kind: light
+      switches: [desk/switchboard/led]
+      loads: [desk/deskLed]
+    deskSocket1:
+      label: Socket 1
+      on: true
+      note: the F17 UPS is plugged in here (assumed), which runs the monitors and the Mac mini
+      kind: power
+      switches: [desk/switchboard/socket1Sw]
+      loads: [desk/switchboard/socket1]
+    deskSocket2:
+      label: Socket 2
+      on: false
+      kind: power
+      switches: [desk/switchboard/socket2Sw]
+      loads: [desk/switchboard/socket2]
+    tvSocket1:
+      label: Socket 1
+      on: false
+      kind: power
+      switches: [tvBoard/main/socket1Sw]
+      loads: [tvBoard/main/socket1]
+    tvSockets23:
+      label: Sockets 2 and 3
+      on: false
+      note: one switch for sockets 2 (the TV) and 3
+      kind: power
+      switches: [tvBoard/main/socket23Sw]
+      loads: [tvBoard/main/socket2, tvBoard/main/socket3]
+    tvCable:
+      label: TV cable
+      note: cable TV outlet
+      kind: signal
+      loads: [tvBoard/cable/coax]
+    headrestLed:
+      label: Headrest LED
+      on: true
+      note: F27.5 LED strip behind the headrest
+      kind: light
+      switches: [headrest/switches/a/led]
+      loads: [headrest/led]
+    headrestSocket:
+      label: Socket
+      on: false
+      note: the plain switch next to the socket on plate b (assumed to switch it)
+      kind: power
+      switches: [headrest/switches/b/socketSw]
+      loads: [headrest/switches/b/socket]
+    phone:
+      label: Telephone
+      note: telephone jack
+      kind: signal
+      loads: [headrest/switches/a/phone]
+  feeds:
+    stabiliserBoard/socket: stabiliser
+    stabiliser: ac
+    tvBoard/main/socket2: tv
+    tvBoard/cable/coax: tv
+    desk/switchboard/socket1: desk/underDesk/ups
+    desk/underDesk/ups: [desk/monitorLeft, desk/monitorRight, desk/underDesk/macMini]
+  # Power cords, each along a feed. `via` points are room coordinates in metres
+  # (origin TL corner at the floor, +x to the right wall, +z to the bottom wall).
+  cables:
+    - note: TV cord, from E3 socket 2 down in a loop and up the wall to the bottom of the TV
+      from: tvBoard/main/socket2
+      to: tv/powerIn
+      via: [[3.337, 0.80, 2.99], [3.346, 0.86, 3.025], [3.346, 1.00, 3.042], [3.334, 1.10, 3.044]]
+    - note: stabiliser input cord, a short loop from E6 up into the stabiliser's underside
+      from: stabiliserBoard/socket
+      to: stabiliser/powerIn
+      color: white
+      via: [[3.330, 2.105, 4.47], [3.305, 2.17, 4.525]]
+    - note: AC cord, from the underside of the AC along the wall into the stabiliser's output socket
+      from: stabiliser/powerOut
+      to: ac/powerIn
+      color: white
+      r: "4mm"
+      via: [[3.300, 2.215, 4.27], [3.312, 2.13, 4.19], [3.315, 2.12, 4.10]]
+    - note: UPS input cord, from E2 socket 1 down behind the desk top's back edge to the back of the UPS
+      from: desk/switchboard/socket1
+      to: desk/underDesk/ups/powerIn
+      via: [[3.339, 0.80, 3.945], [3.340, 0.70, 3.99], [3.338, 0.66, 4.20], [3.31, 0.63, 4.36]]
+    - note: left monitor cord, from the UPS up behind the desk, over the back edge by the arm and up to the monitor
+      from: desk/underDesk/ups/out_1
+      to: desk/monitorLeft/powerIn
+      via: [[3.335, 0.50, 4.322], [3.340, 0.65, 4.30], [3.3395, 0.76, 4.25], [3.33, 0.80, 4.22], [3.25, 0.83, 4.17], [3.00, 0.86, 4.08]]
+    - note: right monitor cord, as the left one
+      from: desk/underDesk/ups/out_2
+      to: desk/monitorRight/powerIn
+      via: [[3.335, 0.56, 4.322], [3.3395, 0.70, 4.30], [3.3395, 0.765, 4.27], [3.33, 0.80, 4.26], [3.25, 0.84, 4.30], [3.00, 0.90, 4.50]]
+    - note: Mac mini cord, round the UPS along the ledge's front edge
+      from: desk/underDesk/ups/out
+      to: desk/underDesk/macMini/powerIn
+      via: [[3.255, 0.411, 4.338], [3.224, 0.411, 4.30], [3.224, 0.411, 4.06], [3.26, 0.411, 3.98], [3.31, 0.412, 3.93]]

@@ -1,0 +1,52 @@
+# yaml-language-server: $schema=../component.schema.json
+#
+# F26 cot bed: a white laminated storage box with a hydraulic lift-up lid, and
+# the mattress on top.
+# Local frame: origin at floor level at the head end, centred on the width;
+# +z runs from the head to the foot, x = width, y up.
+#
+# - Storage box: $width x $length, white laminate all round; with the lid on it
+#   stands $height from the floor.
+# - Lid: the top of the box, opened on hydraulic struts (shown closed, so the
+#   struts are hidden). It is 1" larger than the box on three sides: both long
+#   sides and the foot. At the head end it is flush with the box.
+# - Mattress: $mattH thick, the same size as the box, flush at the head end;
+#   light greyish brown with barely visible 0.5" dark and light stripes running
+#   head to foot (so they read vertical on the sides).
+
+component: cot
+note: King size storage cot with a hydraulic lid, and mattress (F26)
+params:
+  width: "5ft 6in"    # given
+  length: "7ft"       # given
+  height: "14in"      # given, floor to the top of the lid
+  over: "1in"         # given, lid past the box on both sides and the foot
+  lidT: "18mm"        # assumed
+  mattH: "8in"        # given
+  mattR: "1.25in"     # mattress edge rounding (assumed)
+  cornerR: "28mm"     # rounded cot corners
+  boxH: "$height - $lidT"
+materials:
+  cotWhite: { base: "#f5f4f0", rough: 0.45, clearcoat: 0.15 }   # white laminate (as the F11 doors)
+  mattress:
+    base: "#A69786"                # light greyish brown
+    rough: 0.9
+    sheen: 0.3
+    sheenColor: "#c6bbae"
+    texture: { proc: stripes, color2: "#A29383", scale: 0.0254 }   # 1" tile: 0.5" dark + 0.5" light, barely different
+children:
+  - id: box
+    note: storage box under the lid, with rounded corners and bevelled edges
+    geo: { extrude: { shape: { roundedRect: [$width, $length, $cornerR] }, depth: $boxH, bevel: "4mm", axis: y } }
+    at: [0, "$boxH / 2", "$length / 2"]
+    mat: cotWhite
+  - id: lid
+    note: hydraulic lift-up lid, closed; 1" over on both sides and the foot, rounded corners and edges
+    geo: { extrude: { shape: { roundedRect: ["$width + 2 * $over", "$length + $over", "$cornerR + 10mm"] }, depth: $lidT, bevel: "5mm", axis: y } }
+    at: [0, "$boxH + $lidT / 2", "($length + $over) / 2"]
+    mat: cotWhite
+  - id: mattress
+    note: 8" mattress, the size of the box, on the lid
+    geo: { roundedBox: { size: [$width, $mattH, $length], radius: $mattR, segments: 8 } }
+    at: [0, "$height + $mattH / 2", "$length / 2"]
+    mat: mattress

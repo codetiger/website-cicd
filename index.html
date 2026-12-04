@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Room</title>
+  </head>
+  <body>
+    <div id="app"></div>
+
+    <div id="loading" class="loading" role="status" aria-live="polite">
+      <div class="loading-box">
+        <div class="loading-spinner" aria-hidden="true"></div>
+        <div class="loading-text" id="loading-text">Loading room…</div>
+      </div>
+    </div>
+
+    <div class="crosshair" aria-hidden="true"></div>
+
+    <div class="panel hud" id="hud">
+      <div class="hud-bar">
+        <div class="ctl ctl-move" title="Walk: W A S D or the arrow keys">
+          <span class="wasd" aria-hidden="true"><kbd class="k-w">W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>
+          <span class="ctl-label">move</span>
+        </div>
+        <div class="ctl ctl-look">
+          <svg class="ico only-mouse" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="3" width="12" height="18" rx="6" /><path d="M12 7v3" /></svg>
+          <svg class="ico only-touch" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11V5a2 2 0 0 1 4 0v5" /><path d="M13 10a2 2 0 0 1 4 0v1a2 2 0 0 1 4 0v3a7 7 0 0 1-7 7h-1a6 6 0 0 1-5-2.7L5 15a2 2 0 0 1 3.2-2.4L9 14" /></svg>
+          <span class="ctl-label" id="hint">look</span>
+        </div>
+        <span class="hud-sep" aria-hidden="true"></span>
+        <button id="reset-objects" class="icon-btn" type="button" title="Reset everything (R)" aria-label="Reset everything" aria-keyshortcuts="R">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /></svg>
+        </button>
+        <button id="help-toggle" class="icon-btn" type="button" title="All controls" aria-label="All controls" aria-expanded="false" aria-controls="hud-more">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8 1c0 1.7-2.4 2.2-2.4 3.4" /><path d="M12 17h.01" /></svg>
+        </button>
+      </div>
+      <ul class="hud-more" id="hud-more" hidden>
+        <li class="fly-only"><span class="keyset"><kbd>Q</kbd><kbd>E</kbd></span>down, up</li>
+        <li class="only-mouse"><span class="keyset"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11V5a2 2 0 0 1 4 0v5" /><path d="M13 10a2 2 0 0 1 4 0v1a2 2 0 0 1 4 0v3a7 7 0 0 1-7 7h-1a6 6 0 0 1-5-2.7L5 15a2 2 0 0 1 3.2-2.4L9 14" /></svg></span>drag the chair, ball or a monitor</li>
+        <li class="capture-only"><span class="keyset"><kbd>Esc</kbd></span>free the mouse</li>
+      </ul>
+    </div>
+
+    <div class="panel time" id="time-panel" hidden>
+      <label for="time" title="Time of day">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>
+        <span class="sr-only">Time of day</span>
+      </label>
+      <input id="time" type="range" min="0" max="1439" step="1" />
+      <output id="time-label">12:00</output>
+      <button id="time-now" class="icon-btn" type="button" title="Now" aria-label="Now">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
+      </button>
+    </div>
+
+    <div class="panel diagnostics" id="diagnostics" hidden></div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

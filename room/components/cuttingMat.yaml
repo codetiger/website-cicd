@@ -1,0 +1,24 @@
+# yaml-language-server: $schema=../component.schema.json
+#
+# F8 green A3 self-healing cutting mat, printed in light blue: 1 cm grid, cm
+# rulers on all edges, label block, angle lines, circle/square templates
+# (the `cuttingMat` procedural texture, matched to the product photo).
+# Local frame: origin at the centre of the bottom face; the long side runs
+# along z, the label corner at -x -z.
+
+component: cuttingMat
+note: Self-healing PVC cutting mat, A3 450 x 300 mm (F8; thickness and corner radius assumed)
+params:
+  w: "30cm"         # across (x)
+  l: "45cm"         # along (z)
+  t: "3mm"
+  r: "5mm"          # corner radius
+materials:
+  # the texture tile is exactly one mat (scale = [w, l]) and is centred on it
+  cuttingMat: { base: "#24654f", rough: 0.75,
+                texture: { proc: cuttingMat, color2: "#8fd0e6", scale: [0.30, 0.45], offset: [0.5, 0.5] } }
+children:
+  - id: mat
+    geo: { extrude: { shape: { roundedRect: [$w, $l, $r] }, depth: $t, bevel: "0.5mm", axis: y } }
+    at: [0, "$t / 2", 0]
+    mat: cuttingMat

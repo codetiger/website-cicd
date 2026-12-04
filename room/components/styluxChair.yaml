@@ -1,0 +1,54 @@
+# yaml-language-server: $schema=../component.schema.json
+#
+# F31 The Sleep Company Stylux ergonomic office chair, high back, Black & Grey
+# (https://thesleepcompany.in/products/stylux-ergonomic-office-chair?variant=48624977051877).
+# Local frame: origin on the floor at the gas lift axis; the sitter faces +z,
+# +x = the sitter's left.
+#
+# Sizes from the product's dimension chart and spec table: headrest 24 x 15 cm,
+# backrest 46 x 56 cm, 62 cm arm to arm, arm pads 24 x 9 cm, seat 51 x 48 cm,
+# seat height 43-49 cm (Class 4 gas lift), wheelbase 64 cm, 60 mm casters,
+# 90-120° recline, 114-120 cm overall (read as the headrest fully raised).
+# The spec table gives the seat as 47 x 50 cm; the chart's 51 x 48 is used.
+#
+# Built by the `styluxChair` generator (src/builder/generators/styluxChair.ts),
+# shapes traced from the six Black & Grey product photos: light grey nylon frame
+# with see-through grey woven mesh, a trapezoid back (46 cm at the top, 36 cm over
+# the lower half) bowed in plan with a forward lumbar curve; lower cover, SpinePro
+# lumbar unit and knob, and headrest sleeve on the back; grey lumbar cushion in
+# front; curved headrest in a white shell on a stem; J bracket under the seat;
+# thick black fabric seat on a black pan; black 4D arms; black mechanism and gas
+# lift; polished chrome five-star base with black twin-wheel casters.
+
+component: styluxChair
+note: Stylux ergonomic office chair, high back, Black & Grey (F31)
+params:
+  seatH: "46cm"       # seat top above the floor; chart 43-49 cm (setting assumed)
+  recline: 0          # degrees past upright, 0-30 (90-120°); upright assumed
+  headLift: "0cm"     # headrest above its lowest setting, 0-8 cm (assumed, from the overall height)
+  armH: "19cm"        # arm pad top above the seat (measured from the photos)
+  seatW: "51cm"       # chart
+  seatD: "48cm"       # chart
+  backW: "46cm"       # chart
+  backH: "56cm"       # chart
+  headW: "24cm"       # chart
+  headH: "15cm"       # chart
+  armSpan: "62cm"     # chart, outside to outside
+  padL: "24cm"        # chart
+  padW: "9cm"         # chart
+  baseD: "64cm"       # chart, wheelbase diameter
+  caster: "60mm"      # spec
+materials:
+  chairFrame:    { base: "#d8d9db", rough: 0.45 }                 # light grey nylon frame, covers, headrest shell
+  chairMesh:     { base: "#c8cacc", rough: 0.85 }                 # grey woven back mesh (see-through weave added by the generator)
+  chairMeshDark: { base: "#8e9194", rough: 0.85 }                 # mesh seen through the window in the lower cover
+  chairPad:      { base: "#c2c4c7", rough: 0.9, sheen: 0.3, sheenColor: "#e4e6e8" }   # mesh-covered lumbar and headrest cushions
+  chairSeat:     { base: "#1b1b1d", rough: 0.9, sheen: 0.5, sheenColor: "#4a4a50" }   # black fabric seat
+  chairNylon:    { base: "#1d1d1f", rough: 0.55 }                 # black nylon arms, pan, mechanism
+  chairArmPad:   { base: "#18181a", rough: 0.7 }                  # soft black arm pads
+  chairChrome:   { base: "#e6e8ea", metal: 1, rough: 0.18 }       # polished chrome base
+  chairLift:     { base: "#121214", rough: 0.3, metal: 0.2 }      # glossy black gas lift
+  chairCaster:   { base: "#141416", rough: 0.5 }                  # black casters
+children:
+  - id: shape
+    generator: styluxChair

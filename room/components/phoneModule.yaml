@@ -1,0 +1,17 @@
+# yaml-language-server: $schema=../component.schema.json
+#
+# E4 Legrand Myrius 1-module telephone (RJ11) jack. Use inside a switchPlate and set `slot`.
+# Local frame: origin at the centre of its slot on the plate front, +z out.
+
+component: phoneModule
+note: Legrand Myrius 1-module telephone jack (E4)
+at: ["($slot + 0.5 - $M / 2) * $mw", 0, $pt]
+children:
+  - id: face
+    geo: { box: { size: ["$mw - 0.8mm", "$mh - 0.8mm", "1.5mm"] } }
+    at: [0, 0, "0.75mm"]
+    mat: plateWhite
+  - id: jack
+    geo: { box: { size: ["11mm", "9mm", "0.3mm"] } }
+    at: [0, "-2mm", "1.6mm"]
+    mat: plateHole

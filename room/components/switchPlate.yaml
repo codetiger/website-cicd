@@ -1,0 +1,41 @@
+# yaml-language-server: $schema=../component.schema.json
+#
+# E1-E6 Legrand Myrius modular cover plate, white, with its switch/socket modules.
+# Local frame: origin at the centre of the plate's back (on the wall), front facing
+# +z, x across (to the right as seen facing the plate), y up.
+#
+# The modules (switchModule, socketModule, regulatorModule, coaxModule,
+# phoneModule) are the instance's children. Each one sets `slot`, the index of its
+# first module counted from the left (0 = leftmost), and places itself from that
+# and this plate's $M, $mw and $pt.
+#
+# Sizes (assumed, typical Indian modular plates): each module is 22.5 x 45 mm; the
+# plate adds a 25 mm border at each end and is 90 mm high and 9 mm proud of the
+# wall. room.yaml repeats these numbers (swMod, swEdge, swH) to lay out the boards.
+# This file also defines the materials every module uses.
+
+component: switchPlate
+note: Legrand Myrius modular cover plate, holding modular switches and sockets (E1-E6)
+params:
+  M: 8              # plate size in modules
+  mw: "22.5mm"      # module width (assumed)
+  mh: "45mm"        # module height (assumed)
+  edge: "25mm"      # plate border at each end (assumed)
+  ph: "90mm"        # plate height (assumed)
+  pt: "9mm"         # plate depth off the wall (assumed)
+materials:
+  plateWhite:  { base: "#f5f5f2", rough: 0.25, clearcoat: 0.6, clearcoatRough: 0.15 }   # glossy white polycarbonate
+  plateSeam:   { base: "#c9c9c4", rough: 0.6 }                                         # joints between the modules
+  plateHole:   { base: "#1d1d1d", rough: 0.9 }                                         # socket holes, jack openings
+  plateChrome: { base: "#d9dadc", metal: 1, rough: 0.2 }                               # coax connector
+  plateLed:    { base: "#ff5a2a", emissive: "#ff3d14", emissiveIntensity: 1.5 }        # switch indicator, lit
+children:
+  - id: plate
+    geo: { roundedBox: { size: ["$M * $mw + 2 * $edge", $ph, $pt], radius: "3mm" } }
+    at: [0, 0, "$pt / 2"]
+    mat: plateWhite
+  - id: seam
+    note: the frame opening the modules clip into; shows in the joints between them
+    geo: { box: { size: ["$M * $mw + 0.8mm", "$mh + 0.8mm", "0.4mm"] } }
+    at: [0, 0, "$pt + 0.2mm"]
+    mat: plateSeam
