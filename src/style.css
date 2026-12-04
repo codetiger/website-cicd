@@ -124,6 +124,27 @@ body.touch .time input { width: auto; flex: 1; min-width: 0; }
 }
 body.plan .stats { display: none; }
 
+/* the hidden ?rt path tracer: its WebGPU canvas over the WebGL one (input still goes to that) */
+#app canvas.rt-canvas { position: absolute; inset: 0; pointer-events: none; }
+#app canvas.rt-canvas[hidden], body.plan #app canvas.rt-canvas { display: none; }
+.rt-badge {
+  position: fixed; right: 14px; top: 14px; z-index: 5;
+  display: flex; align-items: center; gap: 8px;
+  font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted); background: var(--panel);
+  border: 1px solid var(--line); border-radius: 8px;
+  padding: 4px 4px 4px 9px;
+}
+body.rt .rt-badge span { color: var(--accent); }
+.rt-badge button {
+  font: inherit; color: var(--text); background: rgb(255 255 255 / 0.06);
+  border: 1px solid var(--line); border-radius: 6px; padding: 2px 7px; cursor: pointer;
+}
+.rt-badge button:hover:not(:disabled) { background: rgb(255 255 255 / 0.12); }
+.rt-badge button:disabled { opacity: 0.4; cursor: default; }
+.rt-badge button[hidden] { display: none; }
+
 .crosshair {
   position: fixed; left: 50%; top: calc(var(--view-h, 100vh) / 2); width: 6px; height: 6px; margin: -3px 0 0 -3px;
   border-radius: 50%; background: rgb(255 255 255 / 0.7); box-shadow: 0 0 0 1px rgb(0 0 0 / 0.4);

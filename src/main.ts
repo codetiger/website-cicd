@@ -106,6 +106,7 @@ async function apply(source: RoomSource) {
     if (firstLoad && params.get('view') === 'plan') viewer.setPlanView(true);
     const cam = vecFromUrl('cam'), look = vecFromUrl('look');
     if (firstLoad && cam && look) viewer.controls.setPose(cam, look);
+    if (firstLoad && params.has('rt')) void startPathTrace();
     $('time-now').onclick = () => sun && setTime(nowMinutes());
     firstLoad = false;
   } catch (err) {
@@ -113,6 +114,21 @@ async function apply(source: RoomSource) {
   } finally {
     if (current()) loadingEl.classList.add('done');
   }
+}
+
+/**
+ * Hidden experiment: ?rt path traces the room on WebGPU (T switches back to the
+ * normal renderer, [ and ] change the exposure). ?rt=256 stops at 256 samples per
+ * pixel (default 1024, 0 = never); ?ev=1 sets the starting exposure (default +2 stops).
+ * Its own chunk: nobody else downloads it.
+ */
+async function startPathTrace() {
+  const n = Number(params.get('rt'));
+  const maxSamples = params.get('rt') !== '' && Number.isFinite(n) && n >= 0 ? Math.floor(n) : 1024;
+  const ev = Number(params.get('ev') ?? NaN);
+  const { startPathTrace } = await import('./viewer/pathtrace/pathTraceMode');
+  const mode = await startPathTrace(viewer, $('app'), { maxSamples, ev: Number.isFinite(ev) ? ev : 2 });
+  if (import.meta.env.DEV && mode) Object.assign(window, { pathTrace: mode });
 }
 
 function setTime(minutes: number) {

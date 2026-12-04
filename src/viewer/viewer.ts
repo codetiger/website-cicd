@@ -56,6 +56,17 @@ export function nextPaint(): Promise<void> {
  */
 const IDLE_REDRAW_MS = 500;
 
+/**
+ * Takes over drawing from the viewer (the hidden `?rt` path tracer). The viewer
+ * still steps the controls and `onFrame`, then calls `frame` instead of rendering;
+ * plan view draws normally.
+ */
+export interface RenderOverride {
+  frame(cameraMoved: boolean): void;
+  /** `setRoom` swapped in a new room (live reload). */
+  roomChanged(texturesReady: Promise<void>): void;
+}
+
 /** How long after the mouse is captured or released a short page is taken as a browser banner (ms). */
 const LOCK_SETTLE = 1500;
 
@@ -84,7 +95,9 @@ export class Viewer {
   private minutes = 12 * 60;
   private daylight = 1;
   private plan: THREE.OrthographicCamera | null = null;
-  private sky = new Sky();
+  /** Sky dome seen through the windows (public for the `?rt` path tracer, which renders it to an environment map). */
+  readonly sky = new Sky();
+  private override: RenderOverride | null = null;
   private composer: EffectComposer;
   private bloomPass: UnrealBloomPass;
   // Reflection probe: 256px cube capture of the room used as the scene environment,
@@ -358,6 +371,7 @@ export class Viewer {
     this.rebuildHelpers();
     this.setTimeMinutes(this.minutes);
     if (this.plan) this.setPlanView(true);
+    this.override?.roomChanged(room.texturesReady);
 
     let liveBakePromise: Promise<void> | null = null;
     if (canUsePrebaked && prebaked) {
@@ -548,6 +562,17 @@ export class Viewer {
     this.requestRender();
   }
 
+  /** Hand drawing to `o` (the `?rt` path tracer), or take it back with null. */
+  setRenderOverride(o: RenderOverride | null) {
+    this.override = o;
+    if (!o) {
+      // the reflection probe was not kept up to date meanwhile
+      this.scheduleProbe();
+      this.markMirrorsDirty();
+    }
+    this.requestRender();
+  }
+
   /** Draw the next frame even if the camera is still (render on demand). */
   requestRender() {
     this.needsRender = true;
@@ -688,7 +713,7 @@ export class Viewer {
   }
 
   private captureProbe() {
-    if (!this.room) return;
+    if (!this.room || this.override) return; // nothing rasterised to reflect
     const box = new THREE.Box3().setFromObject(this.room.root);
     const c = box.getCenter(new THREE.Vector3());
     this.probeCamera.position.set(c.x, Math.min(box.max.y - 0.3, 1.3), c.z);
@@ -823,6 +848,10 @@ export class Viewer {
     const cam = this.plan ?? this.camera;
     const now = performance.now();
     const moved = this.cameraMoved(cam);
+    if (this.override && !this.plan) {
+      this.override.frame(moved);
+      return;
+    }
     let draw = active || moved || this.needsRender || now - this.lastRenderAt >= IDLE_REDRAW_MS;
     const level = this.scale.levelFor(now, moved);
     if (level !== this.scale.applied) {
