@@ -19,11 +19,19 @@ const SCREEN_PX = 330;
 const MIN_M = 0.16;
 const MAX_M = 0.6;
 
+/** Gap kept between the flat panel and the edges of the view, and above its board (CSS px). */
+const FLAT_MARGIN = 10;
+
 /**
  * Switchboard panel floating in the room next to its board: real DOM drawn by
  * three's CSS3DRenderer on top of the WebGL canvas, so it is crisp while still
  * sitting in 3D (it faces the viewer when opened). Clicks on it are routed from
  * the canvas (see open()). Links use LinkPopover, plain DOM, instead.
+ *
+ * `flat` (phones and tablets): plain DOM over the canvas instead, kept just above its
+ * board, as LinkPopover is. iOS Safari draws the CSS3D layer about a toolbar's height
+ * away from where the camera puts it, so the hit test (localPoint) and the picture
+ * disagree there; flat, the browser hit-tests the real buttons itself.
  */
 export class BoardPanel {
   private renderer = new CSS3DRenderer();
@@ -37,14 +45,22 @@ export class BoardPanel {
   private viewH = 1;
   private camera: THREE.Camera | null = null;
   private raycaster = new THREE.Raycaster();
+  /** Flat: the top centre of the open board (world), which the panel sits above. */
+  private flatAnchor: THREE.Vector3 | null = null;
   /** Path of the board the open panel belongs to. */
   openPath: string | null = null;
 
-  constructor(container: HTMLElement, private handlers: PanelHandlers) {
-    const dom = this.renderer.domElement;
-    dom.className = 'css3d';
-    container.appendChild(dom);
-    this.el.className = 'board-panel';
+  constructor(
+    private container: HTMLElement,
+    private handlers: PanelHandlers,
+    private flat = false,
+  ) {
+    if (!flat) {
+      const dom = this.renderer.domElement;
+      dom.className = 'css3d';
+      container.appendChild(dom);
+    }
+    this.el.className = flat ? 'board-panel link-popover board-flat' : 'board-panel';
     this.el.setAttribute('role', 'dialog');
     const head = document.createElement('div');
     head.className = 'bp-head';
@@ -58,18 +74,20 @@ export class BoardPanel {
     head.append(this.titleEl, close);
     this.rowsEl.className = 'bp-rows';
     this.el.append(head, this.rowsEl);
-    // keep clicks on the panel from reaching anything underneath
-    this.el.addEventListener('pointerdown', (e) => e.stopPropagation());
+    // keep presses on the panel from reaching anything underneath (looking around, grabbing)
+    for (const type of ['pointerdown', 'click', 'wheel'] as const) this.el.addEventListener(type, (e) => e.stopPropagation());
+    if (flat) return;
     this.resize(container.clientWidth, container.clientHeight);
     new ResizeObserver(() => this.resize(container.clientWidth, container.clientHeight)).observe(container);
   }
 
   get isOpen() {
-    return !!this.obj;
+    return this.openPath !== null;
   }
 
   /** Whether a screen point (CSS px) is on the open panel. */
   contains(x: number, y: number) {
+    if (this.flat) return this.isOpen && inside(this.el.getBoundingClientRect(), x, y);
     return !!this.localPoint(x, y);
   }
 
@@ -104,6 +122,11 @@ export class BoardPanel {
    * close it or reach what is behind it).
    */
   clickAt(x: number, y: number): boolean {
+    if (this.flat) {
+      if (!this.contains(x, y)) return false;
+      this.flatControlAt(x, y)?.click();
+      return true;
+    }
     const at = this.localPoint(x, y);
     if (!at) return false;
     this.controlAt(at)?.click();
@@ -116,10 +139,22 @@ export class BoardPanel {
    * a button, 'panel' elsewhere on the panel, null off it.
    */
   hoverAt(x: number, y: number): 'control' | 'panel' | null {
+    if (this.flat) {
+      const on = this.contains(x, y);
+      const c = on ? this.flatControlAt(x, y) : null;
+      this.setHover(c);
+      return c ? 'control' : on ? 'panel' : null;
+    }
     const at = this.localPoint(x, y);
     const c = at ? this.controlAt(at) : null;
     this.setHover(c);
     return c ? 'control' : at ? 'panel' : null;
+  }
+
+  /** Flat: the button at a screen point (no transform, so its screen box is exact). */
+  private flatControlAt(x: number, y: number): HTMLElement | null {
+    for (const c of this.el.querySelectorAll<HTMLElement>('button')) if (inside(c.getBoundingClientRect(), x, y)) return c;
+    return null;
   }
 
   private hovered: HTMLElement | null = null;
@@ -156,6 +191,14 @@ export class BoardPanel {
     this.key = '';
     this.update(rows);
     this.el.classList.remove('bp-in');
+    this.camera = camera;
+    if (this.flat) {
+      this.flatAnchor = anchor.clone().addScaledVector(new THREE.Vector3(0, 1, 0), boardHalfHeight);
+      document.body.appendChild(this.el);
+      this.placeFlat(camera);
+      requestAnimationFrame(() => this.el.classList.add('bp-in'));
+      return;
+    }
     const obj = new CSS3DObject(this.el);
     // Never hit-tested by the browser: Safari hits 3D-transformed elements in the wrong
     // place (a click on a button can land on the × or miss the panel). Every click goes
@@ -165,7 +208,26 @@ export class BoardPanel {
     this.obj = obj;
     // placed on the first render, once the panel is in the DOM and its height is known
     this.placement = { anchor: anchor.clone(), normal: normal.clone(), halfH: boardHalfHeight, camera };
-    this.camera = camera;
+  }
+
+  /**
+   * Flat: keeps the panel centred just above its board in the current view, always
+   * whole on screen (every render while open: the view moves).
+   */
+  private placeFlat(camera: THREE.Camera) {
+    if (!this.flatAnchor) return;
+    const p = this.flatAnchor.clone().project(camera);
+    const behind = p.z > 1;
+    this.el.style.visibility = behind ? 'hidden' : '';
+    if (behind) return;
+    const r = this.container.getBoundingClientRect();
+    const w = this.el.offsetWidth, h = this.el.offsetHeight;
+    const x = r.left + ((p.x + 1) / 2) * r.width;
+    const y = r.top + ((1 - p.y) / 2) * r.height;
+    const left = THREE.MathUtils.clamp(x - w / 2, r.left + FLAT_MARGIN, Math.max(r.left + FLAT_MARGIN, r.right - w - FLAT_MARGIN));
+    const top = THREE.MathUtils.clamp(y - h - FLAT_MARGIN, r.top + FLAT_MARGIN, Math.max(r.top + FLAT_MARGIN, r.bottom - h - FLAT_MARGIN));
+    this.el.style.left = `${Math.round(left)}px`;
+    this.el.style.top = `${Math.round(top)}px`;
   }
 
   /**
@@ -195,9 +257,10 @@ export class BoardPanel {
   close() {
     this.placement = null;
     this.setHover(null);
-    if (!this.obj) return;
-    this.scene.remove(this.obj);
+    if (!this.isOpen) return;
+    if (this.obj) this.scene.remove(this.obj);
     this.obj = null;
+    this.flatAnchor = null;
     this.openPath = null;
     this.el.remove();
   }
@@ -211,6 +274,7 @@ export class BoardPanel {
   }
 
   render(camera: THREE.Camera) {
+    if (this.flat) return this.placeFlat(camera);
     if (!this.obj) return;
     this.renderer.render(this.scene, camera);
     if (this.placement) {
@@ -283,4 +347,8 @@ function offsetIn(el: HTMLElement, root: HTMLElement): { x: number; y: number } 
     y += n.offsetTop;
   }
   return { x, y };
+}
+
+function inside(r: DOMRect, x: number, y: number) {
+  return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
 }

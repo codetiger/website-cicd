@@ -10,6 +10,7 @@ import { ElectricalState, FAN_STEPS } from './electrical';
 import { LinkPopover } from './linkPopover';
 import { BoardPanel, type PanelRow } from './panel';
 import { Sound } from './sound';
+import { HANDHELD } from '../viewer/device';
 
 THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
 THREE.BufferGeometry.prototype.disposeBoundsTree = disposeBoundsTree;
@@ -221,7 +222,7 @@ export class Interactions {
       toggle: (id) => this.toggleSwitch(id),
       step: (id, s) => this.setStep(id, s),
       close: () => this.closePanel(),
-    });
+    }, HANDHELD); // phones and tablets: flat, see BoardPanel
     this.linkPanel = new LinkPopover(viewer.renderer.domElement, () => this.closePanel());
     this.hintEl = document.createElement('div');
     this.hintEl.className = 'pick-hint';

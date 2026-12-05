@@ -385,6 +385,8 @@ body.plan .pick-hint, .pick-hint[hidden] { display: none; }
 /* a link's popover (LinkPopover): plain DOM over the canvas, kept over its link */
 .link-popover { position: fixed; left: 0; top: 0; z-index: 7; }
 .link-popover[hidden] { display: none; }
+/* plain DOM popovers (links; the switchboard on phones and tablets): never wider than the view */
+.board-panel.link-popover { max-width: calc(100vw - 20px); }
 .link-popover a, .link-popover button { cursor: pointer; }
 .bp-row-link { display: flex; flex-direction: column; gap: 8px; padding: 0 2px 2px; }
 .bp-link-text { margin: 0; color: var(--muted); line-height: 1.45; }

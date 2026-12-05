@@ -102,7 +102,9 @@ added to its repo and its private key appended to one of these secrets. Other se
   user agent, so Safari's Responsive Design Mode counts; `body.touch`): no HUD (reset is in the
   bottom bar); a stick (`src/viewer/touchStick.ts`) walks, and a finger is a mouse button:
   dragging from the chair/ball/monitor/curtain moves it, dragging from anything else looks.
-  The dot in the middle names what it points at and its label is a button. They also get reduced
+  The dot in the middle names what it points at and its label is a button. The switchboard panel is
+  flat DOM there (`BoardPanel` `flat`): iOS Safari draws the CSS3D one about a toolbar's
+  height from where its hit test expects it. They also get reduced
   quality levels while moving, a 1024 shadow map, and a wider fov in narrow portrait. Hint
   texts say "Click": `touchWords()` turns it into "Tap".
 - **Start view:** behind the desk chair, facing the TV unit and monitors (`camera.start` in
