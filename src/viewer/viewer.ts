@@ -126,7 +126,7 @@ export class Viewer {
   private statsClock = 0;
   private statsDraws = 0;
   private gpuTimer: GpuTimer;
-  /** MSAA while the camera moves (the pixel ratio stays); see renderScale.ts. */
+  /** Pixel ratio and MSAA (fixed at 2×); see renderScale.ts. */
   private scale = new AdaptiveScale(Math.min(window.devicePixelRatio, 1.5));
   private needsRender = true;
   private lastRenderAt = 0;
@@ -134,7 +134,7 @@ export class Viewer {
   private lastCam = new Float32Array(32);
 
   constructor(private container: HTMLElement) {
-    // The composer renders into its own 4x-MSAA target, so the canvas default
+    // The composer renders into its own MSAA target, so the canvas default
     // framebuffer never draws geometry: canvas antialiasing is wasted memory.
     this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(this.scale.levels[0].pixelRatio);
@@ -179,7 +179,7 @@ export class Viewer {
     const h = Math.max(container.clientHeight, 1);
     const composerTarget = new THREE.WebGLRenderTarget(w, h, {
       type: THREE.HalfFloatType,
-      samples: 4,
+      samples: this.scale.levels[0].samples,
     });
     this.composer = new EffectComposer(this.renderer, composerTarget);
     this.composer.setPixelRatio(this.renderer.getPixelRatio());
@@ -894,7 +894,7 @@ export class Viewer {
   }
 
   /**
-   * Adaptive MSAA while the camera moves (on by default). Off draws every
+   * Adaptive quality while the camera moves (on by default). Off draws every
    * frame at full quality, for screenshots and like-for-like measurements (`?fullres`).
    */
   setAdaptiveResolution(on: boolean) {
