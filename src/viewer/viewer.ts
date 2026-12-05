@@ -2,10 +2,6 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 import { Sky } from 'three/addons/objects/Sky.js';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import type { BuiltRoom } from '../builder/build';
 import { optimizeStaticMeshes } from '../builder/optimize';
 import type { EnvironmentDef } from '../room/schema';
@@ -31,6 +27,7 @@ import type { BakeWorkerRequest, BakeWorkerResponse } from './lighting/bakeWorke
 import { hashBakeInputs, type PrebakedData } from './lighting/bakeCache';
 import { GpuTimer } from './gpuTimer';
 import { AdaptiveScale } from './renderScale';
+import { PostPipeline } from './postprocess';
 import { bakeCodeHash } from 'virtual:bake-code-hash';
 
 /**
@@ -98,8 +95,8 @@ export class Viewer {
   /** Sky dome seen through the windows (public for the `?rt` path tracer, which renders it to an environment map). */
   readonly sky = new Sky();
   private override: RenderOverride | null = null;
-  private composer: EffectComposer;
-  private bloomPass: UnrealBloomPass;
+  /** Scene -> HDR MSAA target -> bloom -> tone mapped canvas (see postprocess.ts). */
+  private post: PostPipeline;
   // Reflection probe: 256px cube capture of the room used as the scene environment,
   // so glossy surfaces reflect the room (and update when time or light switches change).
   private pmrem: THREE.PMREMGenerator;
@@ -134,7 +131,7 @@ export class Viewer {
   private lastCam = new Float32Array(32);
 
   constructor(private container: HTMLElement) {
-    // The composer renders into its own MSAA target, so the canvas default
+    // The scene renders into the post-processing MSAA target, so the canvas default
     // framebuffer never draws geometry: canvas antialiasing is wasted memory.
     this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(this.scale.levels[0].pixelRatio);
@@ -173,36 +170,10 @@ export class Viewer {
     this.sky.visible = false;
     this.scene.add(this.sky);
 
-    // Post-processing: HDR MSAA render target -> half-res Bloom -> AgX Output.
-    // Screen-space GTAO is retired in favour of high-res baked UV2 AO + Bent Normals.
-    const w = Math.max(container.clientWidth, 1);
-    const h = Math.max(container.clientHeight, 1);
-    const composerTarget = new THREE.WebGLRenderTarget(w, h, {
-      type: THREE.HalfFloatType,
-      samples: this.scale.levels[0].samples,
-    });
-    this.composer = new EffectComposer(this.renderer, composerTarget);
-    this.composer.setPixelRatio(this.renderer.getPixelRatio());
-    this.composer.addPass(new RenderPass(this.scene, this.camera));
-
-    // Bloom is a wide, low-frequency effect: half resolution looks the same and
-    // cuts the mip-chain fill cost roughly 4x.
-    const BLOOM_SCALE = 0.5;
-    this.bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(Math.max(1, Math.round(w * BLOOM_SCALE)), Math.max(1, Math.round(h * BLOOM_SCALE))),
-      0.12,
-      0.35,
-      1.6,
-    );
-    const origBloomSetSize = this.bloomPass.setSize.bind(this.bloomPass);
-    this.bloomPass.setSize = (width: number, height: number) => {
-      origBloomSetSize(
-        Math.max(1, Math.round(width * BLOOM_SCALE)),
-        Math.max(1, Math.round(height * BLOOM_SCALE)),
-      );
-    };
-    this.composer.addPass(this.bloomPass);
-    this.composer.addPass(new OutputPass());
+    // Post-processing: HDR MSAA target -> bloom -> AgX output. Screen-space GTAO is
+    // retired in favour of high-res baked UV2 AO + Bent Normals.
+    this.post = new PostPipeline(this.renderer, this.scale.levels[0].samples);
+    this.post.setSize(Math.max(container.clientWidth, 1), Math.max(container.clientHeight, 1), this.renderer.getPixelRatio());
 
     this.pmrem = new THREE.PMREMGenerator(this.renderer);
     this.envTexture = this.pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -805,8 +776,7 @@ export class Viewer {
     const vFov = aspect > 1 ? 2 * Math.atan(Math.tan(fov / 2) / aspect) : fov;
     this.camera.fov = vFov * THREE.MathUtils.RAD2DEG;
     this.camera.updateProjectionMatrix();
-    this.composer.setPixelRatio(this.scale.levels[this.scale.applied].pixelRatio);
-    this.composer.setSize(w, h);
+    this.post.setSize(w, h, this.scale.levels[this.scale.applied].pixelRatio);
     this.sizeMirrors();
     if (this.plan) {
       const e = this.plan.userData.extent as number, a = w / Math.max(h, 1);
@@ -866,7 +836,7 @@ export class Viewer {
       const timeGpu = !this.statsEl.hidden;
       if (timeGpu) this.gpuTimer.begin();
       if (this.plan) this.renderer.render(this.scene, this.plan);
-      else this.composer.render(dt);
+      else this.post.render(this.scene, this.camera);
       if (timeGpu) this.gpuTimer.end();
       // CPU submit time per drawn frame (the GPU may still be working); useful for
       // spotting regressions without a browser profiler.
@@ -886,7 +856,7 @@ export class Viewer {
           ` · ${this.frameMs.toFixed(1)} ms cpu · ` +
           (this.gpuTimer.supported ? (this.gpuTimer.ms === null ? '… gpu' : `${this.gpuTimer.ms.toFixed(1)} ms gpu`) : 'gpu n/a') +
           ` · ${info.calls} draws · ${(info.triangles / 1000).toFixed(0)}k tris` +
-          ` · ${this.scale.levels[this.scale.applied].pixelRatio}× ${this.composer.renderTarget1.samples}xMSAA`;
+          ` · ${this.scale.levels[this.scale.applied].pixelRatio}× ${this.post.samples}xMSAA`;
       }
       this.statsClock = 0;
       this.statsDraws = 0;
@@ -903,20 +873,15 @@ export class Viewer {
   }
 
   /**
-   * Switches the composer's targets to a level of `this.scale`. The canvas keeps
+   * Switches the post-processing target to a level of `this.scale`. The canvas keeps
    * its full size and the output pass scales the image up into it: resizing the
    * canvas would stall Chrome's compositor ~100 ms the first time it sees each size.
    */
   private applyScale(i: number) {
     const { pixelRatio, samples } = this.scale.levels[i];
     this.scale.applied = i;
-    for (const rt of [this.composer.renderTarget1, this.composer.renderTarget2]) {
-      if (rt.samples !== samples) {
-        rt.samples = samples;
-        rt.dispose();
-      }
-    }
-    this.composer.setPixelRatio(pixelRatio);
+    this.post.setSamples(samples);
+    this.post.setPixelRatio(pixelRatio);
   }
 
   /** Whether the camera's pose or projection changed since the last drawn frame. */

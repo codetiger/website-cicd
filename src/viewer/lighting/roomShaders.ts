@@ -91,32 +91,66 @@ export function createRoomShaderUniforms(): RoomShaderUniforms {
   };
 }
 
+/** Replaces `from` (which must occur exactly once) in a three.js shader chunk. */
+function replaceOnce(src: string, from: string, to: string): string {
+  const at = src.indexOf(from);
+  if (at < 0 || src.indexOf(from, at + 1) >= 0) {
+    throw new Error(`[room] shader patch: expected one "${from.slice(0, 60)}…" in three's lights_fragment_begin`);
+  }
+  return src.slice(0, at) + to + src.slice(at + from.length);
+}
+
+/**
+ * three's spot and rect-area light loops, with:
+ *  - each light scaled by its circuit's baked shadowmask, and
+ *  - the BRDF skipped wherever that light adds nothing: masked out, outside the spot
+ *    cone, or (rect lights) behind the strip or below the surface's horizon.
+ *
+ * Every light is otherwise evaluated for every pixel, and the lights are most of the
+ * frame (M2 Pro, Safari, 2880x1497: 33 -> 50 fps with these skips, same image). three's
+ * own back-side test sits inside LTC_Evaluate, after the LTC table lookups, and saves
+ * almost nothing.
+ */
+function patchLightLoops(): string {
+  let chunk = THREE.ShaderChunk.lights_fragment_begin;
+  const direct = 'RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );';
+  const spotStart = chunk.indexOf('getSpotLightInfo( spotLight, geometryPosition, directLight );');
+  const spotCall = spotStart < 0 ? -1 : chunk.indexOf(direct, spotStart);
+  if (spotCall < 0) throw new Error("[room] shader patch: no spot light loop in three's lights_fragment_begin");
+  // after the spot light map and shadow map (if any) have scaled the colour
+  chunk =
+    chunk.slice(0, spotCall) +
+    `directLight.color *= sampleRoomShadowMask( uSpotShadowChan[ i ] );
+\t\tdirectLight.visible = directLight.visible && any( greaterThan( directLight.color, vec3( 0.0 ) ) )
+\t\t\t&& roomFacesLight( geometryNormal, geometryClearcoatNormal, directLight.direction );
+\t\tif ( directLight.visible ) ` +
+    chunk.slice(spotCall);
+  const rectCall = 'RE_Direct_RectArea( rectAreaLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );';
+  return replaceOnce(
+    chunk,
+    rectCall,
+    `rectAreaLight.color *= sampleRoomShadowMask( uRectShadowChan[ i ] );
+\t\tif ( any( greaterThan( rectAreaLight.color, vec3( 0.0 ) ) ) && roomRectReaches( rectAreaLight.position,
+\t\t\trectAreaLight.halfWidth, rectAreaLight.halfHeight, geometryPosition, geometryNormal, geometryClearcoatNormal ) )
+\t\t\t${rectCall}`,
+  );
+}
+
 /**
  * Patches all MeshStandardMaterial / MeshPhysicalMaterial instances under `root`
  * with:
  *  1. Parallax-corrected (box-projected) PMREM reflections aligned to the room box.
  *  2. High-resolution UV2 baked surface AO + world-space Bent Normals (with
  *     per-vertex AO for curved static meshes and 3D volume AO for dynamic/movable meshes).
- *  3. Per-circuit baked soft shadowmasks for switchable SpotLights & RectAreaLights.
+ *  3. Per-circuit baked soft shadowmasks for switchable SpotLights & RectAreaLights,
+ *     and no BRDF work where a light adds nothing (see patchLightLoops).
  *  4. Baked L1 sky + per-light-group L0 bounce irradiance, added to indirect diffuse.
  */
 export function patchRoomMaterials(root: THREE.Object3D, uniforms: RoomShaderUniforms) {
   const giGroups = Math.max(0, Math.min(MAX_GI_GROUPS, Math.round(uniforms.uRoomGiGroupCount.value)));
   const giMax = MAX_GI_GROUPS;
 
-  const patchedLightsBegin = THREE.ShaderChunk.lights_fragment_begin
-    .replace(
-      'spotLight = spotLights[ i ];\n\t\tgetSpotLightInfo( spotLight, geometryPosition, directLight );',
-      `spotLight = spotLights[ i ];
-\t\tgetSpotLightInfo( spotLight, geometryPosition, directLight );
-\t\tdirectLight.color *= sampleRoomShadowMask( uSpotShadowChan[ i ] );`,
-    )
-    .replace(
-      'rectAreaLight = rectAreaLights[ i ];\n\t\tRE_Direct_RectArea( rectAreaLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );',
-      `rectAreaLight = rectAreaLights[ i ];
-\t\trectAreaLight.color *= sampleRoomShadowMask( uRectShadowChan[ i ] );
-\t\tRE_Direct_RectArea( rectAreaLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );`,
-    );
+  const patchedLightsBegin = patchLightLoops();
 
   const seen = new Set<THREE.Material>();
   root.traverse((o) => {
@@ -199,6 +233,32 @@ float roomOccluderAo( vec3 p, vec3 n ) {
     ao *= 1.0 - 0.75 * clamp( c, 0.0, 1.0 );
   }
   return ao;
+}
+
+// Whether a light arriving from direction l lights either lobe (base or clearcoat) at all.
+bool roomFacesLight( vec3 n, vec3 ccN, vec3 l ) {
+#ifdef USE_CLEARCOAT
+  return dot( n, l ) > 0.0 || dot( ccN, l ) > 0.0;
+#else
+  return dot( n, l ) > 0.0;
+#endif
+}
+
+// Whether any part of a rectangle (centre c, half axes hw, hh) is above the plane through p with normal n.
+bool roomRectAbove( vec3 p, vec3 n, vec3 c, vec3 hw, vec3 hh ) {
+  return dot( n, c - p ) + abs( dot( n, hw ) ) + abs( dot( n, hh ) ) > 0.0;
+}
+
+// Whether a rect area light can light this point: it is on the emitting side (the
+// light shines along its local -z, as LTC_Evaluate assumes) and the rectangle is not
+// entirely below the horizon of the base or clearcoat normal.
+bool roomRectReaches( vec3 c, vec3 hw, vec3 hh, vec3 p, vec3 n, vec3 ccN ) {
+  if ( dot( cross( hw, hh ), p - c ) > 0.0 ) return false;
+#ifdef USE_CLEARCOAT
+  return roomRectAbove( p, n, c, hw, hh ) || roomRectAbove( p, ccN, c, hw, hh );
+#else
+  return roomRectAbove( p, n, c, hw, hh );
+#endif
 }
 
 float sampleRoomShadowMask( int chan ) {
@@ -303,7 +363,7 @@ if ( uRoomGiEnabled > 0.5 ) {
 }`,
           );
       };
-      mat.customProgramCacheKey = () => `room-box-env-surf-ao-sm-gi-occ-v4-${giGroups}`;
+      mat.customProgramCacheKey = () => `room-box-env-surf-ao-sm-gi-occ-v5-${giGroups}`;
       mat.needsUpdate = true;
     }
   });

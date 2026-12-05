@@ -2,8 +2,9 @@
  * Quality levels while the camera moves. There is only one today: MSAA is fixed at
  * MSAA_SAMPLES and the resolution never changes (a lower pixel ratio blurred the
  * whole view while moving). The stepping below is kept for any level added later.
- * The room is fill-bound (cost scales with pixels: on an M2 Pro at 2880×1360 it
- * moves at ~32 fps, ~53 fps at pixel ratio 1). Render on demand means still views
+ * The room is fill-bound (cost scales with pixels; per-pixel lighting is most of it).
+ * On an M2 Pro in Safari at 2880×1497 it moves at ~55 fps (~61 at pixel ratio 1.4;
+ * ~33 before the light skips in roomShaders.ts and postprocess.ts). Render on demand means still views
  * are always drawn at full quality: once the camera has been still for SETTLE_MS
  * the full level comes back with one redraw.
  *
