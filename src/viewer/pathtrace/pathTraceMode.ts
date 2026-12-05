@@ -29,11 +29,6 @@ import { SkyEquirect } from './skyEquirect';
 
 /** Bulb radius given to spot lights (m): a point light casts razor-sharp shadows. */
 const SPOT_RADIUS = 0.03;
-/**
- * How long after a reset (camera moved, light switched) only the low-res preview
- * renders (ms). It accumulates meanwhile, so it is less noisy when shown.
- */
-const PREVIEW_MS = 300;
 /** Exposure step for [ and ] (stops). */
 const EV_STEP = 0.5;
 /** Moved things and rewritten geometry (curtains): rebuild once they have been still this long (ms). */
@@ -52,8 +47,6 @@ export interface PathTraceOptions {
   ev: number;
   /** Render resolution as a fraction of the canvas (CSS pixels); the image is interpolated up. */
   scale: number;
-  /** Average samples per pixel the full-res image needs before it replaces the preview. */
-  minSamples: number;
 }
 
 /** Starts the mode, or explains in the badge why it cannot run (no WebGPU). */
@@ -157,8 +150,16 @@ class PathTraceMode implements RenderOverride {
     this.tracer = new WebGPUPathTracer(this.renderer);
     this.tracer.maxSamples = this.opts.maxSamples;
     this.tracer.renderScale = this.opts.scale;
-    this.tracer.minSamples = this.opts.minSamples;
-    this.tracer.renderDelay = PREVIEW_MS;
+    // What is on screen is the real accumulation as soon as a pixel has a sample, so
+    // it starts noisy and only gets cleaner. The tracer's low-res preview stays only
+    // for motion (each frame restarts the render, and the wavefront tracer steps a
+    // path about one bounce per frame, so without it almost no pixel finishes) and
+    // for the pixels with no sample yet just after a reset. Held until 8 spp instead
+    // (minSamples), the blurred preview looked cleaner than the sharp image replacing
+    // it: this room is lit almost only indirectly, so a few samples per pixel are
+    // mostly black with specks.
+    this.tracer.minSamples = 0;
+    this.tracer.fadeDuration = 0;
     this.tracer.addEventListener('progress', (e) => this.onProgress(e as unknown as ProgressEvent));
     await this.enter();
   }
