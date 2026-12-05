@@ -34,6 +34,16 @@ const EV_STEP = 0.5;
 /** Moved things and rewritten geometry (curtains): rebuild once they have been still this long (ms). */
 const POSE_SETTLE_MS = 300;
 /**
+ * While the camera moves, it is handed to the tracer at most once per this many
+ * rendered frames. Every camera update restarts the render, and at full resolution
+ * the wavefront tracer steps a path about one bounce per frame, so updating every
+ * frame would leave no pixel ever finished (a black screen). Instead each pass gets
+ * this many frames, unseen, and is shown whole just before the next one starts: a
+ * sharp, noisy slideshow while moving, never black. Frames, not time: a faster GPU
+ * does more bounces per frame.
+ */
+const MOTION_RESET_FRAMES = 12;
+/**
  * Smallest change of a matrix element that counts as moved (m, or ~rad). A
  * disturbed physics body (the chair) can keep jittering by ~1e-5 for ever, which
  * would otherwise restart the render every frame or never let a rebuild settle.
@@ -103,6 +113,9 @@ class PathTraceMode implements RenderOverride {
   private envWatch = new Watch();
   private poseChangedAt = 0;
   private posePending = false;
+  /** The camera moved since it was last handed to the tracer, and when that was. */
+  private cameraPending = false;
+  private framesSinceCamera = Infinity;
 
   constructor(
     private viewer: Viewer,
@@ -150,14 +163,12 @@ class PathTraceMode implements RenderOverride {
     this.tracer = new WebGPUPathTracer(this.renderer);
     this.tracer.maxSamples = this.opts.maxSamples;
     this.tracer.renderScale = this.opts.scale;
-    // What is on screen is the real accumulation as soon as a pixel has a sample, so
-    // it starts noisy and only gets cleaner. The tracer's low-res preview stays only
-    // for motion (each frame restarts the render, and the wavefront tracer steps a
-    // path about one bounce per frame, so without it almost no pixel finishes) and
-    // for the pixels with no sample yet just after a reset. Held until 8 spp instead
-    // (minSamples), the blurred preview looked cleaner than the sharp image replacing
-    // it: this room is lit almost only indirectly, so a few samples per pixel are
-    // mostly black with specks.
+    // What is on screen is always the real accumulation at full render resolution: it
+    // starts noisy and only gets cleaner, also while moving. No low-res preview (it
+    // blurred the whole image on every move), no delay before sampling, no fade.
+    // Pixels with no finished sample yet are transparent, over the black canvas.
+    this.tracer.dynamicLowRes = false;
+    this.tracer.renderDelay = 0;
     this.tracer.minSamples = 0;
     this.tracer.fadeDuration = 0;
     this.tracer.addEventListener('progress', (e) => this.onProgress(e as unknown as ProgressEvent));
@@ -191,7 +202,13 @@ class PathTraceMode implements RenderOverride {
     if (this.lightsChanged()) t.updateLights();
     if (this.materialsChanged()) t.updateMaterials();
     if (this.transformsChanged()) t.updateTransforms();
-    if (cameraMoved) {
+    this.renderer.toneMappingExposure = this.viewer.renderer.toneMappingExposure * 2 ** this.ev;
+    if (cameraMoved) this.cameraPending = true;
+    if (this.cameraPending && this.framesSinceCamera >= MOTION_RESET_FRAMES) {
+      // the pass so far stays on screen while the next one renders unseen
+      t.renderTo(null);
+      this.cameraPending = false;
+      this.framesSinceCamera = 0;
       camera.updateMatrixWorld();
       t.updateCamera();
     }
@@ -204,8 +221,9 @@ class PathTraceMode implements RenderOverride {
       this.build();
       return;
     }
-    this.renderer.toneMappingExposure = this.viewer.renderer.toneMappingExposure * 2 ** this.ev;
+    t.renderToCanvas = this.framesSinceCamera >= MOTION_RESET_FRAMES;
     t.renderSample();
+    this.framesSinceCamera++;
   }
 
   // ------------------------------------------------------------ switching
