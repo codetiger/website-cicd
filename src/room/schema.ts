@@ -421,7 +421,7 @@ export const CameraS = z.strictObject({
     .min(20)
     .max(120)
     .optional()
-    .describe('Field of view in degrees across the longer screen axis (horizontal on landscape), default 75'),
+    .describe('Field of view in degrees across the longer screen axis (horizontal on landscape), default 75. Narrow portrait screens (phones) widen it so ~50° fits across, up to 90° tall'),
   mode: z
     .enum(['walk', 'fly'])
     .optional()

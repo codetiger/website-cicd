@@ -1,7 +1,7 @@
 /**
- * Quality levels while the camera moves. There is only one today: MSAA is fixed at
+ * Quality levels while the camera moves. On desktops there is only one: MSAA is fixed at
  * MSAA_SAMPLES and the resolution never changes (a lower pixel ratio blurred the
- * whole view while moving). The stepping below is kept for any level added later.
+ * whole view while moving). Phones and tablets get reduced levels (scaleLevels).
  * The room is fill-bound (cost scales with pixels; per-pixel lighting is most of it).
  * On an M2 Pro in Safari at 2880×1497 it moves at ~55 fps (~61 at pixel ratio 1.4;
  * ~33 before the light skips in roomShaders.ts and postprocess.ts). Render on demand means still views
@@ -27,9 +27,17 @@ export interface ScaleLevel {
  */
 export const MSAA_SAMPLES = 2;
 
-/** Full quality first, then any reduced levels (none). */
-export function scaleLevels(base: number): ScaleLevel[] {
-  return [{ pixelRatio: base, samples: MSAA_SAMPLES }];
+/**
+ * Full quality first, then the reduced levels. Desktops have none. Phones and tablets
+ * (`handheld`) have a GPU many times slower driving a 2-3× screen, so they may drop
+ * MSAA and then go to pixel ratio 1 while moving; the steps below keep only what helps.
+ */
+export function scaleLevels(base: number, handheld = false): ScaleLevel[] {
+  const levels = [{ pixelRatio: base, samples: MSAA_SAMPLES }];
+  if (!handheld) return levels;
+  levels.push({ pixelRatio: base, samples: 0 });
+  if (base > 1) levels.push({ pixelRatio: 1, samples: 0 });
+  return levels;
 }
 
 /** Median frame interval above this (below ~50 fps) steps down a level. */
@@ -59,8 +67,8 @@ export class AdaptiveScale {
   private lastMoveAt = -Infinity;
   private viewKey = '';
 
-  constructor(base: number) {
-    this.levels = scaleLevels(base);
+  constructor(base: number, handheld = false) {
+    this.levels = scaleLevels(base, handheld);
   }
 
   /** Starts over when the view's size changes (a different number of pixels). */

@@ -8,6 +8,7 @@ import { initialMinutes, nowMinutes } from './viewer/lighting/sun';
 import type { EnvironmentDef } from './room/schema';
 import { loadPrebakedFile } from './viewer/lighting/bakeCache';
 import { addTouchStick } from './viewer/touchStick';
+import { HANDHELD, TOUCH } from './viewer/device';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -104,7 +105,8 @@ async function apply(source: RoomSource) {
     if (firstLoad && params.has('stats')) viewer.toggleStats();
     if (firstLoad && params.has('fullres')) viewer.setAdaptiveResolution(false);
     if (firstLoad && params.get('view') === 'plan') viewer.setPlanView(true);
-    const cam = vecFromUrl('cam'), look = vecFromUrl('look');
+    const saved = firstLoad ? takeSavedPose() : null;
+    const cam = vecFromUrl('cam') ?? saved?.cam, look = vecFromUrl('look') ?? saved?.look;
     if (firstLoad && cam && look) viewer.controls.setPose(cam, look);
     if (firstLoad && params.has('rt')) void startPathTrace();
     $('time-now').onclick = () => sun && setTime(nowMinutes());
@@ -140,6 +142,44 @@ async function startPathTrace() {
   if (import.meta.env.DEV && mode) Object.assign(window, { pathTrace: mode });
 }
 
+/**
+ * Losing the WebGL context (phones reclaim GPU memory, mostly from background tabs)
+ * leaves a black canvas: the room's baked textures can't be rebuilt in place, so the
+ * page reloads where it was. Switches and moved things are already in localStorage;
+ * the view goes to sessionStorage for the next load (takeSavedPose).
+ */
+const POSE_KEY = 'voxelroom:pose:v1';
+function takeSavedPose(): { cam: THREE.Vector3; look: THREE.Vector3 } | null {
+  try {
+    const raw = sessionStorage.getItem(POSE_KEY);
+    sessionStorage.removeItem(POSE_KEY);
+    const v = raw ? (JSON.parse(raw) as number[]) : null;
+    if (!Array.isArray(v) || v.length !== 6 || !v.every(Number.isFinite)) return null;
+    return { cam: new THREE.Vector3(v[0], v[1], v[2]), look: new THREE.Vector3(v[3], v[4], v[5]) };
+  } catch {
+    return null;
+  }
+}
+function reloadWhereWeAre() {
+  const p = viewer.camera.position;
+  const look = p.clone().add(viewer.camera.getWorldDirection(new THREE.Vector3()));
+  try {
+    sessionStorage.setItem(POSE_KEY, JSON.stringify([p.x, p.y, p.z, look.x, look.y, look.z]));
+  } catch { /* private mode: reload at the start view */ }
+  location.reload();
+}
+viewer.renderer.domElement.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault();
+  console.warn('[room] WebGL context lost');
+  // in a background tab: reload as soon as it is looked at again; on screen: say so and offer it
+  if (document.visibilityState === 'hidden') {
+    document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && reloadWhereWeAre());
+    return;
+  }
+  $('lost').hidden = false;
+});
+$('lost-reload').onclick = () => reloadWhereWeAre();
+
 function setTime(minutes: number) {
   timeInput.value = String(minutes);
   timeLabel.textContent = `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
@@ -166,8 +206,10 @@ function showDiagnostics(list: Diagnostic[]) {
 }
 
 // the HUD: what moves and what looks, in a word or two; the rest behind "?"
-const touch = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
-document.body.classList.toggle('touch', touch && !viewer.controls.captureMouse);
+// phones and tablets (also a desktop browser emulating one): the stick, the dot, no HUD
+document.body.classList.toggle('touch', HANDHELD);
+// no hover on a touch screen: what is at the dot in the middle is pointed at
+interactions.touchAim = HANDHELD;
 document.body.classList.toggle('capture', viewer.controls.captureMouse);
 const lookHint = viewer.controls.captureMouse ? 'click to look' : 'drag to look';
 $('hint').textContent = lookHint;
@@ -187,8 +229,8 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyB') viewer.toggleHelpers();
   if (e.code === 'KeyP') viewer.toggleStats();
 });
-// touch screens: a stick to walk with
-if (touch) addTouchStick((x, y) => viewer.controls.setStick(x, y));
+// touch screens: a stick to walk with (a finger drag elsewhere turns)
+if (TOUCH) addTouchStick((x, y) => viewer.controls.setStick(x, y));
 /** The ↺ button and R: everything back to how the page opens (view, things, switches, time of day). */
 function resetAll() {
   interactions.resetAll();
@@ -197,6 +239,8 @@ function resetAll() {
   viewer.requestRender();
 }
 $('reset-objects').onclick = () => resetAll();
+// touch screens have no HUD: the same reset sits in the bottom bar
+$('reset-touch').onclick = () => resetAll();
 
 void apply(roomSource);
 

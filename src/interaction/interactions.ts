@@ -54,7 +54,14 @@ interface Hold {
   /** Dragging a chair with a free pointer: it follows the pointer on the floor plane. */
   plane: THREE.Plane | null;
 }
-const HOLD_DELAY = 0.2; // s: a press held this long (or moved) takes hold
+const HOLD_DELAY = 0.2; // s: a press (mouse or finger) held this long (or moved) takes hold
+/** The middle of the view in NDC: what the crosshair (and the dot on touch screens) points at. */
+const CENTRE = new THREE.Vector2(0, 0);
+
+/** A hint's action for a finger: a click is a tap (a drag is a drag, as with the mouse). */
+function touchWords(action: string) {
+  return action.replace(/\b([Cc])lick\b/g, (_, c: string) => (c === 'C' ? 'Tap' : 'tap'));
+}
 
 interface Module {
   path: string;
@@ -202,6 +209,11 @@ export class Interactions {
   private press: Press | null = null;
   private hold: Hold | null = null;
   private holdPointer = new THREE.Vector2();
+  /**
+   * Touch screens: there is no hover, so what is in the middle of the view (at the
+   * dot) is pointed at, as with a captured mouse, and its label is a button.
+   */
+  touchAim = false;
 
   constructor(private viewer: Viewer, container: HTMLElement) {
     this.state = new ElectricalState('voxelroom:electrical:v1');
@@ -215,6 +227,14 @@ export class Interactions {
     this.hintEl.className = 'pick-hint';
     this.hintEl.hidden = true;
     document.body.appendChild(this.hintEl);
+    // touch: tapping the label of what is at the dot uses it (the label is under the dot)
+    this.hintEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!this.touchAim || this.viewer.controls.locked || this.pointer || !this.room) return;
+      this.sound.unlock();
+      const target = this.pick(CENTRE);
+      if (target && target.kind !== 'model') this.act(target);
+    });
     this.raycaster.far = REACH;
     this.raycaster.firstHitOnly = true;
 
@@ -685,11 +705,9 @@ export class Interactions {
     const sp = this.screenPoint(e, locked);
     if (this.panel.clickAt(sp.x, sp.y) || this.linkPanel.clickAt(sp.x, sp.y)) return true;
     if (this.viewer.planView || !this.room) return false;
-    if (!locked) {
-      const r = this.viewer.renderer.domElement.getBoundingClientRect();
-      this.pointer = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
-    }
-    const picked = this.pick(locked ? new THREE.Vector2(0, 0) : this.pointer);
+    // where the click is, not this.pointer: a tap's click comes after its pointerleave,
+    // so keeping it there would leave a finger's hover stuck where it tapped
+    const picked = this.pick(locked ? CENTRE : this.ndcOf(e));
     // something that only has a name does nothing when clicked
     const target = picked?.kind === 'model' ? null : picked;
     if (!target) {
@@ -699,13 +717,18 @@ export class Interactions {
       }
       return false; // let the click capture the mouse as usual
     }
+    this.act(target);
+    return true;
+  }
+
+  /** Uses what was clicked (or tapped, or the label of what is at the dot). `pick` just found it. */
+  private act(target: Target) {
     const link = this.linkOf(target);
     if (link) this.openLink(link);
     else if (target.kind === 'board') this.openPanel(target.board);
     else if (target.kind === 'drawer') this.toggleDrawer(target.drawer);
     else if (target.kind === 'curtain') this.toggleCurtain(target.sim);
     else if (target.kind === 'thing') this.physics.poke(target.thing, target.point, this.raycaster.ray.direction);
-    return true;
   }
 
   // ------------------------------------------------------------ holding things
@@ -721,9 +744,10 @@ export class Interactions {
     const sp = this.screenPoint(e, locked);
     if (this.panel.contains(sp.x, sp.y) || this.linkPanel.contains(sp.x, sp.y)) return true;
     if (this.viewer.planView || !this.room || this.hold) return false;
-    const ndc = locked ? new THREE.Vector2(0, 0) : this.ndcOf(e);
+    const ndc = locked ? CENTRE.clone() : this.ndcOf(e);
     const target = this.pick(ndc);
     if (!target || (target.kind !== 'thing' && target.kind !== 'curtain')) return false;
+    // a finger as a mouse button: a press on something movable takes it, it doesn't look around
     this.press = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0, at: performance.now(), locked, target };
     if (!locked) this.holdPointer.copy(ndc);
     return true;
@@ -1011,17 +1035,20 @@ export class Interactions {
     else if (this.pickClock > 1 / 30) {
       this.pickClock = 0;
       const locked = this.viewer.controls.locked;
+      // the crosshair, or on a touch screen the dot (a mouse moving over it still points itself)
+      const centre = locked || (this.touchAim && !this.pointer);
       // over the open panel: it takes the hover (its buttons light up), not what is behind it
-      const sp = locked ? this.screenPoint({ clientX: 0, clientY: 0 }, true) : this.client;
+      const sp = centre ? this.screenPoint({ clientX: 0, clientY: 0 }, true) : this.client;
       // (a free pointer over the link popover is on the popover, not the canvas: the browser hovers it)
-      const onPanel = this.linkPanel.pointerOver
+      // (a touch screen keeps :hover on whatever was tapped last, so not there)
+      const onPanel = !this.touchAim && this.linkPanel.pointerOver
         ? 'panel'
         : sp
           ? (this.panel.isOpen ? this.panel.hoverAt(sp.x, sp.y) : null) ?? (this.linkPanel.isOpen ? this.linkPanel.hoverAt(sp.x, sp.y) : null)
           : null;
       document.body.classList.toggle('panel-hover', onPanel === 'control');
       if (onPanel) this.hover = null;
-      else this.hover = locked || this.pointer ? this.pick(locked ? new THREE.Vector2(0, 0) : this.pointer) : null;
+      else this.hover = centre ? this.pick(CENTRE) : this.pointer ? this.pick(this.pointer) : null;
     }
     this.updateHint();
 
@@ -1080,6 +1107,7 @@ export class Interactions {
       return;
     }
     const hint = this.hintFor(this.hover);
+    if (this.touchAim) hint.action = touchWords(hint.action);
     const model = this.hover.kind === 'model' ? undefined : this.hover.model;
     // what it is, then what it does: a link keeps its name first when the model is
     // the linked thing itself (the monitors are the blog and the projects); anything
@@ -1105,13 +1133,16 @@ export class Interactions {
     el.hidden = false;
     // only things that do something on a click get the pointing hand
     document.body.classList.toggle('pointing', this.hover.kind !== 'model');
-    if (this.viewer.controls.locked || !this.pointer) {
+    const pointer = this.viewer.controls.locked ? null : this.pointer;
+    // touch: the label of what is at the dot is a button that uses it
+    el.classList.toggle('tappable', !pointer && this.touchAim && !this.viewer.controls.locked && this.hover.kind !== 'model');
+    if (!pointer) {
       el.style.left = '50%';
-      el.style.top = 'calc(var(--view-h, 100vh) / 2 + 18px)';
+      el.style.top = 'calc(var(--view-h, 100dvh) / 2 + 18px)';
     } else {
       const r = this.viewer.renderer.domElement.getBoundingClientRect();
-      el.style.left = `${r.left + ((this.pointer.x + 1) / 2) * r.width}px`;
-      el.style.top = `${r.top + ((1 - this.pointer.y) / 2) * r.height + 22}px`;
+      el.style.left = `${r.left + ((pointer.x + 1) / 2) * r.width}px`;
+      el.style.top = `${r.top + ((1 - pointer.y) / 2) * r.height + 22}px`;
     }
   }
 

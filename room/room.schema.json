@@ -350,7 +350,7 @@
       "type": "object",
       "properties": {
         "fov": {
-          "description": "Field of view in degrees across the longer screen axis (horizontal on landscape), default 75",
+          "description": "Field of view in degrees across the longer screen axis (horizontal on landscape), default 75. Narrow portrait screens (phones) widen it so ~50° fits across, up to 90° tall",
           "type": "number",
           "minimum": 20,
           "maximum": 120

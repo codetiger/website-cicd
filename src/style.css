@@ -7,6 +7,11 @@
   --accent: #f0b65a;
   font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   font-size: 13px;
+  /* clear of rounded corners, the camera cut-out and the home indicator (viewport-fit=cover) */
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
 }
 
 * { box-sizing: border-box; }
@@ -49,10 +54,10 @@ body.plan .notch { display: none; }
   .notch-site { font-size: 10px; }
 }
 
-.hud { top: 14px; left: 14px; padding: 6px; border-radius: 12px; transition: opacity 0.3s; }
+.hud { top: calc(14px + var(--safe-t)); left: calc(14px + var(--safe-l)); padding: 6px; border-radius: 12px; transition: opacity 0.3s; }
 body.locked .hud { opacity: 0.35; }
 /* narrow screens: the HUD drops below the notch instead of running under it */
-@media (max-width: 640px) { .hud { top: 54px; } }
+@media (max-width: 640px) { .hud { top: calc(54px + var(--safe-t)); } }
 .hud-bar { display: flex; align-items: center; gap: 4px; }
 /* a control: its picture over a word */
 .ctl { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 2px 8px; }
@@ -91,8 +96,9 @@ kbd {
   font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; text-align: center; color: var(--text);
 }
 body:not(.fly) .fly-only { display: none !important; }
-/* touch screens: the stick walks and a finger looks (no keys, mouse or wheel) */
-body.touch .ctl-move, body.touch .only-mouse, body:not(.touch) .only-touch { display: none !important; }
+/* touch screens: the stick walks and a finger looks (no keys, mouse or wheel), and no
+   HUD over the top of the view (its reset is in the bottom bar) */
+body.touch .hud, body.touch .only-mouse, body:not(.touch) .only-touch { display: none !important; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 .time { left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 10px; border-radius: 12px; }
@@ -100,8 +106,8 @@ body.touch .ctl-move, body.touch .only-mouse, body:not(.touch) .only-touch { dis
 .time input { width: min(46vw, 320px); accent-color: var(--accent); }
 .time output { font-variant-numeric: tabular-nums; min-width: 3em; }
 .time .icon-btn { width: 30px; height: 30px; }
-/* touch: beside the walk stick, not under it */
-body.touch .time { left: 146px; right: 14px; bottom: 22px; transform: none; }
+/* touch: across the bottom, under the walk stick */
+body.touch .time { left: calc(14px + var(--safe-l)); right: calc(14px + var(--safe-r)); bottom: calc(14px + var(--safe-b)); transform: none; }
 body.touch .time input { width: auto; flex: 1; min-width: 0; }
 
 .diagnostics {
@@ -147,7 +153,7 @@ body.rt .rt-badge span { color: var(--accent); }
 .rt-badge button[hidden] { display: none; }
 
 .crosshair {
-  position: fixed; left: 50%; top: calc(var(--view-h, 100vh) / 2); width: 6px; height: 6px; margin: -3px 0 0 -3px;
+  position: fixed; left: 50%; top: calc(var(--view-h, 100dvh) / 2); width: 6px; height: 6px; margin: -3px 0 0 -3px;
   border-radius: 50%; background: rgb(255 255 255 / 0.7); box-shadow: 0 0 0 1px rgb(0 0 0 / 0.4);
   pointer-events: none; opacity: 0; transition: opacity 0.2s;
 }
@@ -188,6 +194,12 @@ body.plan #app canvas { cursor: default; }
   border-top-color: var(--accent);
   animation: spin 0.75s linear infinite;
 }
+.lost[hidden] { display: none; }
+.lost .loading-box { flex-direction: column; text-align: center; max-width: calc(100vw - 40px); }
+.lost-btn {
+  min-height: 44px; padding: 0 22px; font: inherit; font-weight: 600; color: #1a1408;
+  background: var(--accent); border: 0; border-radius: 9px; cursor: pointer;
+}
 @keyframes spin {
   to { transform: rotate(360deg); }
 }
@@ -195,6 +207,16 @@ body.plan #app canvas { cursor: default; }
 /* ------------------------------------------------------------ interaction */
 
 body.pointing.locked .crosshair { width: 10px; height: 10px; margin: -5px 0 0 -5px; background: var(--accent); }
+/* touch: the dot is always there (what it points at gets the label); not while a finger holds something */
+body.touch .crosshair { opacity: 0.85; }
+body.touch.pointing .crosshair { width: 10px; height: 10px; margin: -5px 0 0 -5px; background: var(--accent); }
+body.touch.holding .crosshair { opacity: 0; }
+/* touch: the label under the dot is a button */
+.pick-hint.tappable {
+  pointer-events: auto; cursor: pointer; padding: 7px 14px; min-height: 44px; justify-content: center;
+  border-color: rgb(240 182 90 / 0.5); touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+}
+.pick-hint.tappable:active { background: rgb(240 182 90 / 0.25); }
 body.pointing:not(.locked) #app canvas, body.panel-hover:not(.locked) #app canvas { cursor: pointer; }
 body:not(.capture) #app canvas { cursor: grab; }
 body.dragging #app canvas, body.dragging.pointing #app canvas { cursor: grabbing; }
@@ -203,18 +225,39 @@ body.holding #app canvas { cursor: grabbing; }
 body.holding.locked .crosshair { width: 12px; height: 12px; margin: -6px 0 0 -6px; background: transparent; box-shadow: 0 0 0 2px var(--accent); }
 
 
-/* touch: a stick to walk with */
+/* touch: a stick to walk with (touchStick.ts), bottom left above the time bar */
 .stick {
-  position: fixed; left: 22px; bottom: 22px; z-index: 6; width: 112px; height: 112px; border-radius: 50%;
+  position: fixed; left: calc(22px + var(--safe-l)); bottom: calc(80px + var(--safe-b)); z-index: 6;
+  width: 120px; height: 120px; border-radius: 50%;
   background: var(--panel); border: 1px solid var(--line); touch-action: none;
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
   backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
 }
 .stick-knob {
-  position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px 0 0 -24px; border-radius: 50%;
+  position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px 0 0 -26px; border-radius: 50%;
   background: rgb(255 255 255 / 0.22); border: 1px solid rgb(255 255 255 / 0.3); pointer-events: none;
 }
 .stick.active .stick-knob { background: rgb(240 182 90 / 0.45); border-color: var(--accent); }
 body.plan .stick { display: none; }
+
+/* touch screens: targets a finger can hit (44 px, Apple's and Material's minimum or near
+   it inside the panels), and no double-tap zoom on the controls */
+@media (pointer: coarse) {
+  .icon-btn { width: 44px; height: 44px; }
+  .time .icon-btn { width: 40px; height: 40px; }
+  .time input { height: 32px; }
+  .bp-close { width: 36px; height: 36px; font-size: 20px; }
+  .bp-switch { padding: 9px 10px; }
+  .bp-step { width: 30px; height: 30px; font-size: 12px; }
+  .bp-link { padding: 12px 14px; }
+  .time, .board-panel, button, a { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+}
+/* phones on their side: little height, so the stick drops to the bottom left and
+   the time bar keeps to the bottom right instead of running across the desk */
+@media (pointer: coarse) and (max-height: 500px) {
+  body.touch .time { left: auto; width: min(340px, 44vw); }
+  .stick { width: 108px; height: 108px; bottom: calc(14px + var(--safe-b)); }
+}
 
 .pick-hint {
   position: fixed; z-index: 6; transform: translateX(-50%);

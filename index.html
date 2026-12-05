@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Room</title>
   </head>
   <body>
@@ -21,6 +21,14 @@
       </div>
     </div>
 
+    <!-- the browser took the graphics memory back (phones do, mostly in the background) -->
+    <div id="lost" class="loading lost" role="alert" hidden>
+      <div class="loading-box">
+        <div class="loading-text">The browser reclaimed the room's graphics memory.</div>
+        <button id="lost-reload" class="lost-btn" type="button">Reload</button>
+      </div>
+    </div>
+
     <div class="crosshair" aria-hidden="true"></div>
 
     <div class="panel hud" id="hud">
@@ -30,8 +38,7 @@
           <span class="ctl-label">move</span>
         </div>
         <div class="ctl ctl-look">
-          <svg class="ico only-mouse" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="3" width="12" height="18" rx="6" /><path d="M12 7v3" /></svg>
-          <svg class="ico only-touch" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11V5a2 2 0 0 1 4 0v5" /><path d="M13 10a2 2 0 0 1 4 0v1a2 2 0 0 1 4 0v3a7 7 0 0 1-7 7h-1a6 6 0 0 1-5-2.7L5 15a2 2 0 0 1 3.2-2.4L9 14" /></svg>
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="3" width="12" height="18" rx="6" /><path d="M12 7v3" /></svg>
           <span class="ctl-label" id="hint">look</span>
         </div>
         <span class="hud-sep" aria-hidden="true"></span>
@@ -58,6 +65,10 @@
       <output id="time-label">12:00</output>
       <button id="time-now" class="icon-btn" type="button" title="Now" aria-label="Now">
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
+      </button>
+      <!-- touch screens have no HUD: its reset lives here -->
+      <button id="reset-touch" class="icon-btn only-touch" type="button" title="Reset everything" aria-label="Reset everything">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /></svg>
       </button>
     </div>
 

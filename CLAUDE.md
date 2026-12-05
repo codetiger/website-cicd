@@ -86,6 +86,13 @@ added to its repo and its private key appended to one of these secrets. Other se
   `/resume/resume.html`, as `link:` nodes. Clicking one opens a plain-DOM popover
   (`src/interaction/linkPopover.ts`) whose button opens a new tab. `public/screens/*.jpg` are
   captured by hand from the live pages, so they go stale.
+- **Phones and tablets** (`HANDHELD` in `src/viewer/device.ts`: a coarse pointer or a mobile
+  user agent, so Safari's Responsive Design Mode counts; `body.touch`): no HUD (reset is in the
+  bottom bar); a stick (`src/viewer/touchStick.ts`) walks, and a finger is a mouse button:
+  dragging from the chair/ball/monitor/curtain moves it, dragging from anything else looks.
+  The dot in the middle names what it points at and its label is a button. They also get reduced
+  quality levels while moving, a 1024 shadow map, and a wider fov in narrow portrait. Hint
+  texts say "Click": `touchWords()` turns it into "Tap".
 - **Start view:** behind the desk chair, facing the TV unit and monitors (`camera.start` in
   `room/room.yaml`). R and the ↺ button reset everything to how the page opens.
 - **Pipeline:** YAML → `src/room/loader.ts` (parse, resolve component files, Zod

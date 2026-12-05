@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { ResolvedCamera } from '../builder/build';
+import { HANDHELD } from './device';
 
 /** Moves the walker's body through the room (the physics capsule). */
 export interface BodyMover {
@@ -32,8 +33,8 @@ export class BoundedFpsControls {
   private suppressClick = false;
   /** The walker's body; without it the camera only stays inside the bounds. */
   mover: BodyMover | null = null;
-  /** Whether a click captures the mouse (pointer lock): not on touch-only devices. */
-  readonly captureMouse = matchMedia('(pointer: fine)').matches;
+  /** Whether a click captures the mouse (pointer lock): not on phones and tablets (or their emulation). */
+  readonly captureMouse = !HANDHELD && matchMedia('(pointer: fine)').matches;
   onLockChange?: (locked: boolean) => void;
   /**
    * Called on a click (or tap) on the canvas, before it captures the mouse.

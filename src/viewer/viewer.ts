@@ -27,6 +27,8 @@ import type { BakeWorkerRequest, BakeWorkerResponse } from './lighting/bakeWorke
 import { hashBakeInputs, type PrebakedData } from './lighting/bakeCache';
 import { GpuTimer } from './gpuTimer';
 import { AdaptiveScale } from './renderScale';
+// a phone or tablet: a slower GPU and less memory to spare
+import { HANDHELD } from './device';
 import { PostPipeline } from './postprocess';
 import { bakeCodeHash } from 'virtual:bake-code-hash';
 
@@ -66,6 +68,12 @@ export interface RenderOverride {
 
 /** How long after the mouse is captured or released a short page is taken as a browser banner (ms). */
 const LOCK_SETTLE = 1500;
+
+
+/** Portrait views widen to at least this much across (radians)... */
+const PORTRAIT_MIN_HFOV = 50 * THREE.MathUtils.DEG2RAD;
+/** ...but no taller than this (rectilinear stretch at the top and bottom). */
+const PORTRAIT_MAX_VFOV = 90 * THREE.MathUtils.DEG2RAD;
 
 export class Viewer {
   private lockChangedAt = -Infinity;
@@ -123,8 +131,8 @@ export class Viewer {
   private statsClock = 0;
   private statsDraws = 0;
   private gpuTimer: GpuTimer;
-  /** Pixel ratio and MSAA (fixed at 2×); see renderScale.ts. */
-  private scale = new AdaptiveScale(Math.min(window.devicePixelRatio, 1.5));
+  /** Pixel ratio and MSAA (2×; phones and tablets may drop both while moving); see renderScale.ts. */
+  private scale = new AdaptiveScale(Math.min(window.devicePixelRatio, 1.5), HANDHELD);
   private needsRender = true;
   private lastRenderAt = 0;
   /** Camera world + projection matrices at the last drawn frame. */
@@ -330,7 +338,8 @@ export class Viewer {
     cam.near = 0.1;
     cam.far = r * 4 + 10;
     cam.updateProjectionMatrix();
-    const size = this.env.sun?.shadowMapSize ?? 2048;
+    // phones and tablets: a quarter of the shadow map memory (they lose the WebGL context when short of it)
+    const size = Math.min(this.env.sun?.shadowMapSize ?? 2048, HANDHELD ? 1024 : Infinity);
     if (this.sun.shadow.mapSize.x !== size) {
       this.sun.shadow.mapSize.set(size, size);
       this.sun.shadow.map?.dispose();
@@ -772,8 +781,12 @@ export class Viewer {
     // The room's fov spans the screen's longer axis. Three's fov is vertical, so a fixed
     // vertical fov on a wide window widens the horizontal view (64° -> ~96° at 16:9,
     // ~111° at 21:9), and rectilinear projection stretches the corners badly.
+    // On a phone held upright (aspect ~0.46) that leaves ~39° across, about half the
+    // landscape view: the opening shot loses the TV and a monitor. Narrow portrait views
+    // widen until PORTRAIT_MIN_HFOV fits across, up to PORTRAIT_MAX_VFOV tall.
     const fov = (this.room?.camera.fov ?? 75) * THREE.MathUtils.DEG2RAD;
-    const vFov = aspect > 1 ? 2 * Math.atan(Math.tan(fov / 2) / aspect) : fov;
+    const portraitFov = THREE.MathUtils.clamp(2 * Math.atan(Math.tan(PORTRAIT_MIN_HFOV / 2) / aspect), fov, Math.max(fov, PORTRAIT_MAX_VFOV));
+    const vFov = aspect > 1 ? 2 * Math.atan(Math.tan(fov / 2) / aspect) : portraitFov;
     this.camera.fov = vFov * THREE.MathUtils.RAD2DEG;
     this.camera.updateProjectionMatrix();
     this.post.setSize(w, h, this.scale.levels[this.scale.applied].pixelRatio);
