@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { createReadStream, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 import { BAKE_CODE_FILES, hashBakeCode } from './src/viewer/lighting/bakeCache';
@@ -109,8 +109,83 @@ function bakeCodeHash(): Plugin {
   };
 }
 
+/** Sub-project mounts: built with their own toolchains and copied into dist/ by scripts/build.sh. */
+const MOUNTS = ['blog', 'avarta', 'resume', 'tamil', 'earth'];
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript',
+  '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm', '.svg': 'image/svg+xml',
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif',
+  '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.woff': 'font/woff', '.txt': 'text/plain; charset=utf-8',
+  '.xml': 'application/xml', '.glb': 'model/gltf-binary', '.bin': 'application/octet-stream',
+};
+
+/**
+ * The rest of the site in the dev server. Vite answers every unknown path with the
+ * room's index.html, so the room's links (/blog/, /projects/, /resume/resume.html)
+ * opened the room again. In dev:
+ *
+ * - /projects/ and other public/<dir>/ pages: their index.html (Vite serves public
+ *   files, but not a directory's index).
+ * - /blog/, /resume/ and the other sub-project mounts: served from dist/<mount>/
+ *   as scripts/build.sh left it, or a 404 saying to run it.
+ */
+function devSiteMounts(): Plugin {
+  const pub = join(root, 'public');
+  const dist = join(root, 'dist');
+  /** A file under `dir` (a directory means its index.html), or null; never outside `dir`. */
+  const fileIn = (dir: string, rel: string) => {
+    let p = normalize(join(dir, rel));
+    if (p !== dir && !p.startsWith(dir + sep)) return null;
+    if (existsSync(p) && statSync(p).isDirectory()) p = join(p, 'index.html');
+    return existsSync(p) && statSync(p).isFile() ? p : null;
+  };
+  return {
+    name: 'dev-site-mounts',
+    apply: 'serve',
+    configureServer(server) {
+      // added directly (not returned), so this runs before Vite's index.html fallback
+      server.middlewares.use((req, res, next) => {
+        const url = new URL(req.url ?? '/', 'http://localhost');
+        let path: string;
+        try {
+          path = decodeURIComponent(url.pathname);
+        } catch {
+          return next();
+        }
+        const top = path.split('/')[1] ?? '';
+        const isMount = MOUNTS.includes(top);
+        const isPublicPage = top !== '' && !isMount && existsSync(join(pub, top, 'index.html'));
+        if (!isMount && !isPublicPage) return next();
+        if (path === `/${top}`) {
+          res.writeHead(301, { Location: `/${top}/${url.search}` });
+          return res.end();
+        }
+        if (isPublicPage) {
+          if (path.endsWith('/') && fileIn(join(pub, top), path.slice(top.length + 2))) {
+            req.url = `${path}index.html${url.search}`;
+          }
+          return next();
+        }
+        const base = join(dist, top);
+        const file = fileIn(base, path.slice(top.length + 2));
+        if (file) {
+          res.writeHead(200, { 'Content-Type': MIME[extname(file).toLowerCase()] ?? 'application/octet-stream', 'Cache-Control': 'no-cache' });
+          return void createReadStream(file).pipe(res);
+        }
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end(
+          existsSync(base)
+            ? `${path} is not in dist/${top}/.\n`
+            : `/${top}/ is a sub-project (projects/), built only by the full site build.\n` +
+                `Run ./scripts/build.sh once; the dev server then serves it from dist/${top}/.\n`,
+        );
+      });
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [prebuiltRoom(), bakeCodeHash()],
+  plugins: [prebuiltRoom(), bakeCodeHash(), devSiteMounts()],
   // the repo root also holds the sub-project submodules (projects/) and the stitched site (dist/):
   // keep Vite's dependency scan and file watcher out of them
   optimizeDeps: { entries: ['index.html'] },
