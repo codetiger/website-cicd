@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- a lit doorway, door swung open: "come in, look around" -->
+  <rect width="64" height="64" rx="14" fill="#0b0d10"/>
+  <path d="M19 56 L45 56 L52 61 L12 61 Z" fill="#f0b65a" opacity="0.35"/>
+  <rect x="19" y="10" width="26" height="46" rx="1.5" fill="#f0b65a"/>
+  <path d="M19 10 L10 6 L10 60 L19 56 Z" fill="#5a3f1c"/>
+  <circle cx="13" cy="34" r="1.6" fill="#f0b65a"/>
+</svg>

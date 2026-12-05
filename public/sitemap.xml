@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The site's own pages. The blog's posts are in /blog/sitemap-index.xml (see robots.txt):
+     a sitemap may not list another sitemap index. Add a new mount here. -->
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://codetiger.in/</loc></url>
+  <url><loc>https://codetiger.in/projects/</loc></url>
+  <url><loc>https://codetiger.in/resume/</loc></url>
+  <url><loc>https://codetiger.in/resume/resume</loc></url>
+  <url><loc>https://codetiger.in/avarta/</loc></url>
+  <url><loc>https://codetiger.in/tamil/</loc></url>
+  <url><loc>https://codetiger.in/earth/</loc></url>
+</urlset>

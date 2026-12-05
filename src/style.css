@@ -35,11 +35,21 @@ body.locked #app canvas { cursor: none; }
 .notch {
   --ear: 9px;
   position: fixed; top: 0; left: 50%; z-index: 21; transform: translateX(-50%);
-  display: flex; flex-direction: column; align-items: center; gap: 2px;
-  padding: 7px 28px 9px; border-radius: 0 0 16px 16px;
+  display: flex; align-items: center; gap: 14px;
+  padding: 7px 14px 9px 28px; border-radius: 0 0 16px 16px;
   background: #000; color: #f4f2ee; text-align: center; white-space: nowrap;
   pointer-events: none; user-select: none; -webkit-user-select: none;
 }
+.notch-text { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+/* GitHub and LinkedIn, right of the name: the only part of the notch that takes the pointer */
+.notch-links { display: flex; align-items: center; gap: 2px; padding-left: 12px; border-left: 1px solid rgb(255 255 255 / 0.14); }
+.notch-links a {
+  display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px;
+  color: var(--muted); pointer-events: auto; transition: color 0.15s, background 0.15s;
+}
+.notch-links a:hover { color: #fff; background: rgb(255 255 255 / 0.1); }
+.notch-links a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.notch-links svg { width: 16px; height: 16px; fill: currentColor; }
 .notch::before, .notch::after {
   content: ''; position: absolute; top: 0; width: var(--ear); height: var(--ear);
 }
@@ -49,10 +59,43 @@ body.locked #app canvas { cursor: none; }
 .notch-site { margin: 0; font-size: 10.5px; line-height: 1.2; letter-spacing: 0.08em; color: var(--muted); }
 body.plan .notch { display: none; }
 @media (max-width: 640px) {
-  .notch { padding: 6px 20px 8px; }
+  .notch { padding: 6px 10px 8px 20px; gap: 10px; }
   .notch-name { font-size: 12px; }
   .notch-site { font-size: 10px; }
+  .notch-links { padding-left: 8px; }
 }
+@media (pointer: coarse) { .notch-links a { width: 34px; height: 34px; } }
+
+/* "Just the links": the room's links as plain HTML, top right. Without a room (no WebGL,
+   a failed load: body.no-room; no JavaScript: the <noscript> style) it opens in the middle. */
+.quick { top: calc(14px + var(--safe-t)); right: calc(14px + var(--safe-r)); z-index: 8; padding: 4px; border-radius: 12px; max-width: calc(100vw - 28px); }
+@media (max-width: 640px) { .quick { top: calc(54px + var(--safe-t)); } }
+/* the menu icon alone; "Just the links" is its tooltip and accessible name */
+.quick-toggle {
+  display: grid; place-items: center; margin-left: auto; width: 34px; height: 34px; padding: 0;
+  color: var(--muted); background: transparent; cursor: pointer;
+  border: 1px solid transparent; border-radius: 9px; transition: color 0.15s, background 0.15s, border-color 0.15s;
+}
+@media (pointer: coarse) { .quick-toggle { width: 44px; height: 44px; } }
+.quick-toggle:hover, .quick-toggle[aria-expanded='true'] { color: var(--text); background: rgb(255 255 255 / 0.06); border-color: var(--line); }
+.quick-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.quick-body { width: min(340px, calc(100vw - 36px)); padding: 6px 8px 6px; }
+.quick-body[hidden], .quick-fail[hidden] { display: none; }
+.quick-fail { margin: 0 0 8px; color: var(--accent); line-height: 1.45; }
+.quick-bio { margin: 0 0 10px; color: var(--muted); line-height: 1.5; }
+.quick-links { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.quick-links a {
+  display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 9px;
+  color: var(--text); font-weight: 600; text-decoration: none;
+  background: rgb(255 255 255 / 0.04); border: 1px solid transparent; transition: background 0.15s, border-color 0.15s;
+}
+.quick-links a span { color: var(--muted); font-size: 11.5px; font-weight: 400; }
+.quick-links a:hover { background: rgb(255 255 255 / 0.08); border-color: var(--line); }
+.quick-links a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+body.plan .quick { display: none; }
+body.no-room .loading, body.no-room .hud, body.no-room .time, body.no-room .crosshair, body.no-room .quick-toggle { display: none !important; }
+body.no-room .quick { top: 50%; left: 50%; right: auto; transform: translate(-50%, -50%); width: min(420px, calc(100vw - 28px)); }
+body.no-room .quick-body { width: auto; }
 
 .hud { top: calc(14px + var(--safe-t)); left: calc(14px + var(--safe-l)); padding: 6px; border-radius: 12px; transition: opacity 0.3s; }
 body.locked .hud { opacity: 0.35; }
@@ -102,6 +145,7 @@ body.touch .hud, body.touch .only-mouse, body:not(.touch) .only-touch { display:
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 .time { left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 10px; border-radius: 12px; }
+.time[hidden] { display: none; }
 .time label { color: var(--accent); }
 .time input { width: min(46vw, 320px); accent-color: var(--accent); }
 .time output { font-variant-numeric: tabular-nums; min-width: 3em; }

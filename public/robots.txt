@@ -1,0 +1,6 @@
+# Everything is public. The blog keeps its own sitemap (Astro builds it).
+User-agent: *
+Allow: /
+
+Sitemap: https://codetiger.in/sitemap.xml
+Sitemap: https://codetiger.in/blog/sitemap-index.xml

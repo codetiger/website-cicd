@@ -525,7 +525,7 @@ scene:
         at: [-0.115, "$deskH + 2.4mm", -0.405]
         rot: [0, -94, 0]
         link:
-          href: /resume/resume.html
+          href: /resume/resume
           title: Résumé
           text: Roll a cube across a 3D board through 21 years of building large-scale systems, or read the plain version.
           cta: Open my résumé

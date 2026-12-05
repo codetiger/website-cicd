@@ -20,6 +20,8 @@ public/                             copied into dist/ by Vite:
   screens/                            what the monitors and the paper show (blog/projects/résumé images)
   room-bake.bin                       pre-baked lighting
   _headers                            Cloudflare headers (year-long cache for /assets/*)
+  404.html, robots.txt, sitemap.xml   site-wide SEO files (see below)
+  og.jpg, favicon.svg, *.png          link-preview image and icons, shared by the other pages
 scripts/                            build.sh + minify.mjs (site); *.ts (room tooling, run with tsx)
 projects/                           submodules: blog, avarta, resume, tamil, vishwakarma
 ```
@@ -67,6 +69,16 @@ params: `?view=plan`, `?cam=x,y,z&look=x,y,z`, `?hide=id,id` (forces a live bake
   must be set or every label 404s. Pages limits: 20,000 files, 25 MiB per file.
 - `public/design-system/` is the one visual source of truth for every page. `build.sh` exports
   `DESIGN_SYSTEM_DIR` so the sub-projects' dev servers can serve it.
+- **SEO files in `public/`:** `404.html` must exist, or Pages answers every unknown path
+  (`robots.txt`, `favicon.ico` included) with the room and a 200. `sitemap.xml` lists the
+  top-level pages: add a new mount there. `robots.txt` points to it and to the blog's own
+  `/blog/sitemap-index.xml` (a sitemap may not list another sitemap index). `og.jpg` (1200×630)
+  is a hand-captured frame of the room's start view with the UI hidden, so it goes stale like
+  `screens/`.
+- The room page's `index.html` carries the plain-HTML version of the room's links ("Just the
+  links", `#quick`): it is what crawlers and screen readers see, and `main.ts` opens it in the
+  middle when the room can't start (`body.no-room`; `<noscript>` without JavaScript). Keep its
+  links in step with the room's `link:` nodes.
 - `_headers` caches `/assets/*` for a year: only Vite's hashed files may live there, never add
   `public/assets/`.
 
@@ -83,7 +95,7 @@ added to its repo and its private key appended to one of these secrets. Other se
 ## The room
 
 - **Links:** the left monitor → `/blog/`, the right → `/projects/`, the paper on the desk →
-  `/resume/resume.html`, as `link:` nodes. Clicking one opens a plain-DOM popover
+  `/resume/resume`, as `link:` nodes. Clicking one opens a plain-DOM popover
   (`src/interaction/linkPopover.ts`) whose button opens a new tab. `public/screens/*.jpg` are
   captured by hand from the live pages, so they go stale.
 - **Phones and tablets** (`HANDHELD` in `src/viewer/device.ts`: a coarse pointer or a mobile

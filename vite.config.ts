@@ -121,22 +121,24 @@ const MIME: Record<string, string> = {
 
 /**
  * The rest of the site in the dev server. Vite answers every unknown path with the
- * room's index.html, so the room's links (/blog/, /projects/, /resume/resume.html)
+ * room's index.html, so the room's links (/blog/, /projects/, /resume/resume)
  * opened the room again. In dev:
  *
  * - /projects/ and other public/<dir>/ pages: their index.html (Vite serves public
  *   files, but not a directory's index).
  * - /blog/, /resume/ and the other sub-project mounts: served from dist/<mount>/
- *   as scripts/build.sh left it, or a 404 saying to run it.
+ *   as scripts/build.sh left it, or a 404 saying to run it. Like Cloudflare Pages,
+ *   /resume/resume serves resume.html.
  */
 function devSiteMounts(): Plugin {
   const pub = join(root, 'public');
   const dist = join(root, 'dist');
-  /** A file under `dir` (a directory means its index.html), or null; never outside `dir`. */
+  /** A file under `dir` (a directory means its index.html; no extension also tries .html), or null; never outside `dir`. */
   const fileIn = (dir: string, rel: string) => {
     let p = normalize(join(dir, rel));
     if (p !== dir && !p.startsWith(dir + sep)) return null;
     if (existsSync(p) && statSync(p).isDirectory()) p = join(p, 'index.html');
+    else if (!existsSync(p) && extname(p) === '') p += '.html';
     return existsSync(p) && statSync(p).isFile() ? p : null;
   };
   return {

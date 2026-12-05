@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>Not found — Harishankar Narayanan (codetiger)</title>
+        <!-- Cloudflare Pages serves this, with a 404, for any path nothing else matches.
+             Without it Pages answers every unknown path with the room (200), robots.txt
+             and favicon.ico included. -->
+        <meta name="robots" content="noindex" />
+        <meta name="theme-color" content="#0b0d10" />
+        <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+        <link rel="icon" href="/favicon-48.png" type="image/png" sizes="48x48" />
+
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+        <link
+            rel="stylesheet"
+            href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"
+        />
+        <link rel="stylesheet" href="/design-system/design-system.css" />
+
+        <style>
+            /* Page layout only: identity and components come from the design system. */
+            body {
+                min-height: 100vh;
+                display: flex;
+                flex-direction: column;
+            }
+            .hero {
+                flex: 1;
+            }
+            .cards {
+                max-width: 760px;
+                width: 100%;
+                margin-inline: auto;
+                display: grid;
+                gap: var(--space-5);
+                grid-template-columns: 1fr;
+            }
+            @media (min-width: 560px) {
+                .cards {
+                    grid-template-columns: 1fr 1fr;
+                }
+            }
+        </style>
+    </head>
+    <body class="brand-backdrop">
+        <main class="hero">
+            <h1>This page isn't in the room</h1>
+            <p class="tagline">
+                The link may be old, or mistyped. Everything that is here starts from one of these.
+            </p>
+            <div class="cards">
+                <a class="card" href="/">
+                    <h3>The room →</h3>
+                    <p>Walk through my room in 3D. The monitors and the paper on the desk lead everywhere else.</p>
+                </a>
+                <a class="card" href="/blog/">
+                    <h3>Blog →</h3>
+                    <p>Side projects and tinkering, the odd personal update, and the ideas I keep coming back to.</p>
+                </a>
+                <a class="card" href="/projects/">
+                    <h3>Projects &amp; Experiments →</h3>
+                    <p>Simulations, a Tamil-prosody analyzer, a voxel Earth, a hacked robot vacuum, and more.</p>
+                </a>
+                <a class="card" href="/resume/">
+                    <h3>Résumé →</h3>
+                    <p>Roll a cube across a 3D board through 21 years of building large-scale systems.</p>
+                </a>
+            </div>
+        </main>
+        <footer class="site-footer">
+            © <span id="y"></span> Harishankar Narayanan ·
+            <a href="https://github.com/codetiger">GitHub</a> ·
+            <a href="https://www.linkedin.com/in/code42tiger/">LinkedIn</a>
+        </footer>
+        <script>
+            document.getElementById("y").textContent = new Date().getFullYear();
+        </script>
+    </body>
+</html>

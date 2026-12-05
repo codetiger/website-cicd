@@ -12,7 +12,29 @@ import { HANDHELD, TOUCH } from './viewer/device';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
-const viewer = new Viewer($('app'));
+/** "Just the links" (top right): the room's links as plain HTML. */
+const quickToggle = $('quick-toggle');
+function setQuickOpen(open: boolean) {
+  $('quick-body').hidden = !open;
+  quickToggle.setAttribute('aria-expanded', String(open));
+}
+quickToggle.onclick = () => setQuickOpen(quickToggle.getAttribute('aria-expanded') !== 'true');
+
+/** No room in this browser (no WebGL 2, or the first load failed): the links, open in the middle. */
+function showNoRoom(err: unknown) {
+  console.error('[room] the room could not start:', err);
+  document.body.classList.add('no-room');
+  $('quick-fail').hidden = false;
+  setQuickOpen(true);
+}
+
+let viewer: Viewer;
+try {
+  viewer = new Viewer($('app'));
+} catch (err) {
+  showNoRoom(err);
+  throw err; // nothing below can run without a renderer
+}
 const interactions = new Interactions(viewer, $('app'));
 // handy from the dev tools console: viewer.camera, interactions.state.toggle('tvBoard/main/socket23Sw')
 if (import.meta.env.DEV) Object.assign(window, { viewer, interactions });
@@ -73,7 +95,6 @@ async function apply(source: RoomSource) {
       room.root.traverse((o) => { if (o.name === id) o.visible = false; });
     }
 
-    document.title = room.def.name ?? 'Room';
     document.body.classList.toggle('fly', room.camera.mode === 'fly');
 
     const sun = room.def.environment?.sun;
@@ -113,6 +134,7 @@ async function apply(source: RoomSource) {
     firstLoad = false;
   } catch (err) {
     console.error('[room] failed to load room:', err);
+    if (firstLoad && current()) showNoRoom(err);
   } finally {
     if (current()) loadingEl.classList.add('done');
   }

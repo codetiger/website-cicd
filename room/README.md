@@ -224,7 +224,7 @@ Everything is driven from the room files; `src/interaction/` has no room ids in 
   like the boards) and on the monitors on the arm (found through their colliders): a click on a
   monitor opens its link and a drag still moves it. On the site, the left monitor links to `/blog/`,
   the right one to `/projects/` (their `device.image` is a screenshot of each page) and the printed
-  résumé on the desk (F33) to the static résumé page `/resume/resume.html` (not the game at `/resume/`).
+  résumé on the desk (F33) to the static résumé page `/resume/resume` (not the game at `/resume/`).
 - **Drawer**: `interact: { action: drawer, travel }` on the drawer slides its `movable`
   children back by `travel` (a number `movable` follows that share, e.g. 0.5 for a middle
   slide member), with a spring and a bump at the end stops.

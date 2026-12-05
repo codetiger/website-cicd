@@ -3,16 +3,104 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>Room</title>
+    <title>Harishankar Narayanan (codetiger) — Come In, Look Around</title>
+    <meta name="description" content="I'm Harishankar Narayanan (codetiger), an engineer who builds things out of curiosity. Walk through my room in 3D to find my blog, projects and résumé." />
+    <link rel="canonical" href="https://codetiger.in/" />
+    <meta name="theme-color" content="#0b0d10" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon-48.png" type="image/png" sizes="48x48" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+
+    <!-- link previews (Slack, WhatsApp, LinkedIn, X) -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="codetiger" />
+    <meta property="og:url" content="https://codetiger.in/" />
+    <meta property="og:title" content="Harishankar Narayanan (codetiger) — Come In, Look Around" />
+    <meta property="og:description" content="Walk through my room in 3D: the monitors open my blog and projects, and the paper on the desk is my résumé." />
+    <meta property="og:image" content="https://codetiger.in/og.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="A 3D model of my room: a desk with two monitors in front of a TV unit." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:site" content="@codetiger" />
+    <meta name="twitter:creator" content="@codetiger" />
+
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "Person",
+            "@id": "https://codetiger.in/#person",
+            "name": "Harishankar Narayanan",
+            "alternateName": "codetiger",
+            "url": "https://codetiger.in/",
+            "jobTitle": "Engineering Leader",
+            "description": "An engineer who builds things out of curiosity: hardware, software, electronics and everything in between.",
+            "sameAs": [
+              "https://github.com/codetiger",
+              "https://www.linkedin.com/in/code42tiger/",
+              "https://x.com/codetiger"
+            ]
+          },
+          {
+            "@type": "WebSite",
+            "@id": "https://codetiger.in/#website",
+            "url": "https://codetiger.in/",
+            "name": "codetiger",
+            "author": { "@id": "https://codetiger.in/#person" }
+          }
+        ]
+      }
+    </script>
+
+    <!-- no JavaScript: no room, so the plain links instead of a loading screen that never ends -->
+    <!-- (body-prefixed: the built stylesheet's link comes after this, and plain .quick there would win) -->
+    <noscript>
+      <style>
+        .loading, .hud, .time, .quick-toggle { display: none !important; }
+        body .quick { top: 50%; left: 50%; right: auto; transform: translate(-50%, -50%); width: min(420px, calc(100vw - 28px)); }
+        body .quick-body { width: auto; }
+        .quick-body[hidden], .quick-fail[hidden] { display: block !important; }
+      </style>
+    </noscript>
   </head>
   <body>
     <div id="app"></div>
 
     <!-- the name, in a notch at the top of the view like a MacBook's camera housing -->
     <header class="notch">
-      <h1 class="notch-name">Harishankar Narayanan</h1>
-      <p class="notch-site">codetiger.in</p>
+      <div class="notch-text">
+        <h1 class="notch-name">Harishankar Narayanan</h1>
+        <p class="notch-site">codetiger.in</p>
+      </div>
+      <nav class="notch-links" aria-label="Me elsewhere">
+        <a href="https://github.com/codetiger" target="_blank" rel="me noopener" title="GitHub" aria-label="GitHub">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z" /></svg>
+        </a>
+        <a href="https://www.linkedin.com/in/code42tiger/" target="_blank" rel="me noopener" title="LinkedIn" aria-label="LinkedIn">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.45 20.45h-3.55v-5.57c0-1.33-.03-3.04-1.85-3.04-1.85 0-2.14 1.45-2.14 2.94v5.67H9.35V9h3.41v1.56h.05c.48-.9 1.64-1.85 3.37-1.85 3.6 0 4.27 2.37 4.27 5.46v6.28zM5.34 7.43a2.06 2.06 0 1 1 0-4.13 2.06 2.06 0 0 1 0 4.13zM7.12 20.45H3.56V9h3.56v11.45zM22.22 0H1.77C.79 0 0 .77 0 1.73v20.54C0 23.23.79 24 1.77 24h20.45c.98 0 1.78-.77 1.78-1.73V1.73C24 .77 23.2 0 22.22 0z" /></svg>
+        </a>
+      </nav>
     </header>
+
+    <!-- the room's links as plain HTML: for search engines, screen readers, browsers that
+         can't run the room (main.ts opens it in the middle then) and anyone who'd rather not walk -->
+    <nav class="panel quick" id="quick" aria-label="Site">
+      <button id="quick-toggle" class="quick-toggle" type="button" title="Just the links" aria-label="Just the links" aria-expanded="false" aria-controls="quick-body">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+      </button>
+      <div class="quick-body" id="quick-body" hidden>
+        <p class="quick-fail" id="quick-fail" hidden>The 3D room can't start in this browser. Everything it links to is here.</p>
+        <p class="quick-bio">I'm Harishankar Narayanan (codetiger), an engineer who builds things out of curiosity: hardware, software, electronics and everything in between.</p>
+        <ul class="quick-links">
+          <li><a href="/blog/">Blog<span>Side projects, tinkering and the odd personal update</span></a></li>
+          <li><a href="/projects/">Projects<span>Simulations, a voxel Earth, a Tamil-prosody analyzer and more</span></a></li>
+          <li><a href="/resume/">Résumé, the game<span>Roll a cube through 21 years of building systems</span></a></li>
+          <li><a href="/resume/resume">Résumé, the plain version<span>The same, as a page to read or print</span></a></li>
+        </ul>
+      </div>
+    </nav>
 
     <div id="loading" class="loading" role="status" aria-live="polite">
       <div class="loading-box">
