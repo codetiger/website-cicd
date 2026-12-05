@@ -126,7 +126,7 @@ export class Viewer {
   private statsClock = 0;
   private statsDraws = 0;
   private gpuTimer: GpuTimer;
-  /** Pixel ratio (and MSAA) while the camera moves; see renderScale.ts. */
+  /** MSAA while the camera moves (the pixel ratio stays); see renderScale.ts. */
   private scale = new AdaptiveScale(Math.min(window.devicePixelRatio, 1.5));
   private needsRender = true;
   private lastRenderAt = 0;
@@ -894,7 +894,7 @@ export class Viewer {
   }
 
   /**
-   * Adaptive resolution while the camera moves (on by default). Off draws every
+   * Adaptive MSAA while the camera moves (on by default). Off draws every
    * frame at full quality, for screenshots and like-for-like measurements (`?fullres`).
    */
   setAdaptiveResolution(on: boolean) {

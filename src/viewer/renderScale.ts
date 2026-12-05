@@ -1,18 +1,18 @@
 /**
- * Adaptive resolution while the camera moves. The room is fill-bound (cost
- * scales with pixels: on an M2 Pro at 2880×1360 it moves at ~32 fps, ~53 fps
- * at pixel ratio 1), so while walking or looking around the viewer steps the
- * pixel ratio (and MSAA 4× → 2×) down until frames come in under SLOW_MS.
- * Render on demand means still views are always drawn at full quality: once
- * the camera has been still for SETTLE_MS the full level comes back with one
- * redraw.
+ * Adaptive MSAA while the camera moves. The room is fill-bound (cost scales with
+ * pixels: on an M2 Pro at 2880×1360 it moves at ~32 fps, ~53 fps at pixel ratio 1),
+ * so while walking or looking around the viewer steps MSAA down (4× → 2×) when
+ * frames come in over SLOW_MS. The resolution never changes: a lower pixel ratio
+ * blurred the whole view while moving. Render on demand means still views are
+ * always drawn at full quality: once the camera has been still for SETTLE_MS the
+ * full level comes back with one redraw.
  *
  * - Decisions use the median frame interval over WINDOW camera-moving frames, so
  *   one-off hitches (shader compiles, GC, physics loading) don't count.
  * - A step that doesn't cut the median by at least 10% is undone and becomes the
- *   floor: the frame is CPU-bound or vsync-bound and fewer pixels only cost quality.
+ *   floor: the frame is CPU-bound or vsync-bound and less MSAA only costs quality.
  * - The level reached is remembered for the next move (until the window is resized),
- *   so later moves start at the right resolution.
+ *   so later moves start at the right level.
  * - Only camera motion counts: an animation alone (a spinning fan) keeps full quality.
  */
 export interface ScaleLevel {
@@ -20,14 +20,15 @@ export interface ScaleLevel {
   samples: number;
 }
 
-/** Full quality first, then the reduced levels below `base`. */
+/** Full quality first, then less MSAA at the same pixel ratio. */
 export function scaleLevels(base: number): ScaleLevel[] {
-  const levels: ScaleLevel[] = [{ pixelRatio: base, samples: 4 }];
-  for (const r of [1.25, 1, 0.75]) if (r < base - 0.01) levels.push({ pixelRatio: r, samples: 2 });
-  return levels;
+  return [
+    { pixelRatio: base, samples: 4 },
+    { pixelRatio: base, samples: 2 },
+  ];
 }
 
-/** Median frame interval above this (below ~50 fps) steps down a level. */
+/** Median frame interval above this (below ~50 fps) steps down to less MSAA. */
 const SLOW_MS = 20;
 /** Frame intervals per decision. */
 const WINDOW = 8;
