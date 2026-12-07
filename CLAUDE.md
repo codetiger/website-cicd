@@ -19,11 +19,14 @@ public/                             copied into dist/ by Vite:
   design-system/                      /design-system/ tokens.css + design-system.css, linked by every page
   screens/                            what the monitors and the paper show (blog/projects/résumé images)
   room-bake.bin                       pre-baked lighting
+  humans/buddy.glb                    the character (built by human/, committed: CI has no Python)
+  humans/buddy.motions.json           its Mixamo clips as ragdoll joint targets (`npm run motions`)
   _headers                            Cloudflare headers (year-long cache for /assets/*)
   404.html, robots.txt, sitemap.xml   site-wide SEO files (see below)
   og.jpg, favicon.svg, *.png          link-preview image and icons, shared by the other pages
 scripts/                            build.sh + minify.mjs (site); *.ts (room tooling, run with tsx)
 projects/                           submodules: blog, avarta, resume, tamil, vishwakarma
+human/                              Python: parametric rigged humans (YAML -> .glb), not in the site build yet
 ```
 
 ## Commands
@@ -35,6 +38,7 @@ npm run typecheck  # tsc --noEmit (src/ and scripts/)
 npm run build      # room only -> dist/ (validates the room in Node, ships it as JSON)
 npm run bake       # raytraced lighting -> public/room-bake.bin (~16 s). -- --threads 1 --out f
 npm run schema     # regenerate room/*.schema.json after changing src/room/schema.ts
+npm run motions    # Mixamo clips in human/clips/ (git-ignored) -> public/humans/buddy.motions.json
 
 ./scripts/build.sh                    # whole site -> dist/ (needs rust + wasm-pack); MINIFY=0 skips minify
 python3 -m http.server 8000 -d dist   # serve it at the root so /blog/ etc. resolve
@@ -45,7 +49,28 @@ git -C projects/blog pull && git add projects/blog       # bump one sub-project,
 
 There is no test suite: `npm run check` and `npm run typecheck` are the checks. Room URL
 params: `?view=plan`, `?cam=x,y,z&look=x,y,z`, `?hide=id,id` (forces a live bake), `?time=18:30`,
-`?bounds`, `?stats`, `?fullres`.
+`?bounds`, `?stats`, `?fullres`. Dev only: `?character` stands the ragdoll character in front
+of you (`src/character/character.ts`; C stands it there again). It stands on motors and
+puppet strings (`src/character/controller.ts`), playing the Mixamo clips;
+`?character=procedural` uses the hand-made poses in `pose.ts`, `?character=limp` none.
+Held while standing it is tugged (a soft pull; only the held limb gives) until it is pulled
+over or lifted off its feet; knocked down, it gets up by following a get-up clip. It looks
+at you when it can see you (eyes, head, spine, then a turn clip), and has a face (the mesh's
+ARKit morphs, `face.ts`) and a synthesized Web Audio voice (`voice.ts`, no sound files),
+both driven by `personality.ts`. Click the floor and it walks there, or as near as it can get;
+click furniture and it walks to the floor beside it (`walk.ts`: a 10 cm grid of `canStand`
+cells searched from where it stands, then the walk clip followed along the path, its last
+step landing with both feet down).
+
+`human/` is separate from the npm build: a Python 3.12 venv on the Anny body model (Apache-2.0
+code, CC0 MakeHuman assets; never use its non-commercial SMPL converters). See `human/README.md`.
+
+```sh
+cd human && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/python -m humangen build people/example.yaml   # -> out/example.glb + report
+.venv/bin/python -m humangen check                       # its tests; `catalog` after bumping anny
+.venv/bin/python -m humangen build people/buddy.yaml -o ../public/humans/buddy.glb   # the character
+```
 
 ## The site
 

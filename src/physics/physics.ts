@@ -6,10 +6,12 @@ import type { BodyMover } from '../viewer/controls';
 import type { Viewer } from '../viewer/viewer';
 import { ArmDrive, type ArmSide } from './arm';
 import type { JoltApi } from './jolt';
+import { RagdollRig, type RagdollData } from './ragdoll';
+import type { CharacterBody, Controller } from '../character/controller';
 import { collectShapes, frameOf, type BodyPart, type BoxShape, type LooseObject, type RoomShapes, type Shape } from './shapes';
 
 /** Collision groups (membership bits). Two things collide when each one's group is in the other's mask. */
-const G = { STATIC: 0x1, FLOOR: 0x2, FOLLOW: 0x4, LOOSE: 0x8, CHAIR: 0x10, PLAYER: 0x20, MONITOR: 0x40 } as const;
+const G = { STATIC: 0x1, FLOOR: 0x2, FOLLOW: 0x4, LOOSE: 0x8, CHAIR: 0x10, PLAYER: 0x20, MONITOR: 0x40, CHARACTER: 0x80, HAND: 0x100 } as const;
 const ALL = 0xffff;
 
 const STEP = 1 / 60;
@@ -28,12 +30,44 @@ const COLLISION_STEPS = 2;
 const SLEEP_SPEED = 0.01;
 /** Gap the monitor keeps from what it slides along. */
 const MONITOR_SKIN = 0.004;
+/**
+ * Holding the character: the hand moves at most this fast (m/s) and accelerates at most this
+ * much (m/s²), so a throw tops out at about 9 m/s and a flick of the mouse doesn't tear an arm.
+ */
+const HAND_SPEED = 9;
+const HAND_ACCEL = 40;
+/** The grip: a spring this stiff for the whole body (Hz, damping ratio), pulling at most this many body weights. */
+const GRIP_HZ = 2.5;
+const GRIP_DAMPING = 0.9;
+const GRIP_MAX_WEIGHTS = 3;
+/**
+ * Tugging the character while it stands (the controller asks for it, `setGrip('tug')`): a
+ * soft spring at the held point that stiffens as it stretches, F = k x (1 + (x/x0)²) (N/m, m),
+ * so a gentle drag moves the arm and a long one pulls it over. Up and down it is `TUG_LIFT`
+ * times stiffer, so a firm pull up lifts it off its feet (its weight is more than any
+ * sideways pull it resists). Damping in N·s/m; past `TUG_REACH` metres it lets go.
+ */
+const TUG_K = 300;
+const TUG_LIFT = 4;
+const TUG_X0 = 0.35;
+const TUG_DAMPING = 80;
+const TUG_REACH = 1.2;
 
 /** Something in the room you can point at that the physics knows about. */
 export type Thing =
   | { kind: 'loose'; loose: Loose; part: number; hint: string; action: string }
   | { kind: 'monitor'; arm: ArmDrive; side: ArmSide; object: THREE.Object3D; hint: string; action: string }
+  | { kind: 'character'; rig: RagdollRig; part: number; hint: string; action: string }
   | { kind: 'follower'; object: THREE.Object3D };
+
+/** A character to add to the world as a ragdoll: its parts, and where it stands (its frame: feet on y, facing +z). */
+export interface CharacterSpec {
+  data: RagdollData;
+  spawn: THREE.Matrix4;
+  hint: string;
+  /** What moves it (every physics step); without one it is a limp ragdoll. */
+  controller?: Controller;
+}
 
 export interface PhysicsHit {
   thing: Thing | null; // null: something that doesn't move (wall, furniture)
@@ -148,6 +182,10 @@ function loadEngine(): Promise<JoltApi> {
  *   furniture and pushes loose things; a kinematic body inside it lets them hit it.
  * - The monitor arm is posed by its own solver; the monitors' boxes stop it
  *   against the wall, the desk, the cupboard and each other.
+ * - The character (`setCharacter`) is a ragdoll. It is held by a force-limited spring from
+ *   a kinematic hand that collides with nothing, and thrown with the hand's speed; or,
+ *   while it stands, tugged by a soft pull at the held point (`setGrip`). Its
+ *   spec's `Controller` runs before each step on a `CharacterBody` (motors, forces, sleep).
  *
  * Contacts combine friction and restitution as averages of the two bodies'.
  * Positions of loose objects and monitors persist in localStorage.
@@ -170,6 +208,21 @@ export class Physics {
   private monitorBodies = new Map<ArmSide, MonitorBody>();
   private player: Player | null = null;
   private grab: Grab | null = null;
+  private characterSpec: CharacterSpec | null = null;
+  private rig: RagdollRig | null = null;
+  private rigAwake = false;
+  /** The ragdoll as its controller senses and moves it. */
+  private body: CharacterBody | null = null;
+  private rayIgnoreCharacter = false;
+  private rigSound = 0;
+  /** Holding the character: a kinematic body at the hand, and a force-limited spring from it to the part held. */
+  private hand: Jolt.Body | null = null;
+  private handVel = new THREE.Vector3();
+  private grip: Jolt.SixDOFConstraint | null = null;
+  /** Hold: the grip's stiff spring from the hand (it dangles). Tug: a soft pull at the held point (it stands). */
+  private gripMode: 'hold' | 'tug' = 'hold';
+  /** Pokes the character has had (the controller notices a new one). */
+  private knocks = 0;
   /** New contacts whose bodies were still closing in after the last step ("a:b"): Jolt finds contacts a step early. */
   private closing = new Map<string, { a: Jolt.Body; b: Jolt.Body; n: THREE.Vector3; gone: boolean }>();
   private rayOnlyThings = false;
@@ -182,7 +235,9 @@ export class Physics {
   private time = 0;
   /** Something moved this frame (loose objects awake, an arm dragged). */
   moving = false;
-  onImpact?: (at: THREE.Vector3, strength: number, kind: 'ball' | 'chair') => void;
+  onImpact?: (at: THREE.Vector3, strength: number, kind: 'ball' | 'chair' | 'body') => void;
+  /** The character's ragdoll moved this frame (its pose is in `characterPose`). */
+  onCharacterMoved?: () => void;
 
   constructor(private viewer: Viewer) {
     window.addEventListener('pagehide', () => this.save());
@@ -220,6 +275,7 @@ export class Physics {
     const J = this.J;
     if (J && this.jolt) {
       if (this.player) J.destroy(this.player.character);
+      this.rig?.destroy(); // before the world: it removes its bodies from it
       for (const mb of this.monitorBodies.values()) mb.shape.Release();
       J.destroy(this.jolt); // the physics system and every body in it
       const s = this.s;
@@ -238,6 +294,11 @@ export class Physics {
     this.arms = [];
     this.monitorBodies.clear();
     this.player = null;
+    this.rig = null;
+    this.body = null;
+    this.hand = null;
+    this.grip = null;
+    this.rigAwake = false;
     this.closing.clear();
     this.debugShapes = [];
     this.debugLines?.removeFromParent();
@@ -298,11 +359,15 @@ export class Physics {
     const idOfPtr = (ptr: number) => J.wrapPointer(ptr, J.BodyID).GetIndexAndSequenceNumber();
     const idOfBodyPtr = (ptr: number) => J.wrapPointer(ptr, J.Body).GetID().GetIndexAndSequenceNumber();
     // rays: never the walker; with `rayOnlyThings`, only bodies that belong to something that moves
-    const rayAccepts = (id: number) => id !== this.playerId() && (!this.rayOnlyThings || this.owners.has(id));
+    const rayAccepts = (id: number) => id !== this.playerId() && id !== this.handId() && (!this.rayOnlyThings || this.owners.has(id)) &&
+      !(this.rayIgnoreCharacter && this.owners.get(id)?.kind === 'character');
     s.rayFilter.ShouldCollide = (ptr: number) => rayAccepts(idOfPtr(ptr));
     s.rayFilter.ShouldCollideLocked = (ptr: number) => rayAccepts(idOfBodyPtr(ptr));
-    s.castFilter.ShouldCollide = (ptr: number) => idOfPtr(ptr) !== this.castIgnore;
-    s.castFilter.ShouldCollideLocked = (ptr: number) => idOfBodyPtr(ptr) !== this.castIgnore;
+    // casts: never `castIgnore`; with `rayIgnoreCharacter`, not the character or its hand either
+    const castAccepts = (id: number) => id !== this.castIgnore &&
+      !(this.rayIgnoreCharacter && (id === this.handId() || this.owners.get(id)?.kind === 'character'));
+    s.castFilter.ShouldCollide = (ptr: number) => castAccepts(idOfPtr(ptr));
+    s.castFilter.ShouldCollideLocked = (ptr: number) => castAccepts(idOfBodyPtr(ptr));
 
     // contacts: friction and restitution average the two bodies' (as before), new contacts may make a sound
     const combine = (b1: number, b2: number, settingsPtr: number) => {
@@ -382,8 +447,9 @@ export class Physics {
     // loose objects
     for (const src of shapes.loose) this.loose.push(this.makeLoose(J, src));
 
-    // the walker
+    // the walker, and the character if there is one
     this.makePlayer(J, room);
+    if (this.characterSpec) this.makeCharacter(J, this.characterSpec);
 
     sys.OptimizeBroadPhase();
     this.restKey = this.signature();
@@ -615,6 +681,117 @@ export class Physics {
     return this.player ? this.player.inner.GetIndexAndSequenceNumber() : -1;
   }
 
+  private handId() {
+    return this.hand ? idOf(this.hand) : -1;
+  }
+
+  /**
+   * The character as a ragdoll (its parts collide with everything but each other's
+   * neighbours), and the hand that holds it: a kinematic body that collides with nothing.
+   */
+  private makeCharacter(J: JoltApi, spec: CharacterSpec) {
+    const rig = new RagdollRig(J, this.sys!, spec.data, this.layer(G.CHARACTER, ALL), spec.spawn);
+    this.rig = rig;
+    rig.bodies.forEach((body, part) => {
+      this.owners.set(rig.ids[part], { kind: 'character', rig, part, hint: spec.hint, action: 'Drag to pick up and throw, click to poke' });
+      this.debugShapes.push({ body, segments: rig.wires[part], color: [0.95, 0.45, 0.55] });
+    });
+    const at = new THREE.Vector3().setFromMatrixPosition(spec.spawn);
+    this.hand = this.addBody(this.made(new J.SphereShapeSettings(0.01))!, at, new THREE.Quaternion(), J.EMotionType_Kinematic,
+      this.layer(G.HAND, 0), { friction: 0, restitution: 0, activate: false });
+    this.rigAwake = true;
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
+    const physics = this;
+    this.body = {
+      data: spec.data,
+      get held() {
+        return physics.grab?.thing.kind === 'character';
+      },
+      get awake() {
+        return rig.awake;
+      },
+      get heldPart() {
+        const g = physics.grab;
+        return g?.thing.kind === 'character' ? g.thing.part : -1;
+      },
+      get knocks() {
+        return physics.knocks;
+      },
+      setGrip: (mode) => this.setGripMode(mode),
+      canStand: (at) => this.canStand(at),
+      track: (i, p, q, dt) => rig.track(i, p, q, dt),
+      pose: (i, p, q) => rig.pose(i, p, q),
+      velocity: (i, lin, ang) => rig.velocity(i, lin, ang),
+      ground: (at, depth) => {
+        this.rayIgnoreCharacter = true;
+        const hit = this.raycast(at, new THREE.Vector3(0, -1, 0), depth);
+        this.rayIgnoreCharacter = false;
+        return hit ? at.y - hit.dist : null;
+      },
+      setStrength: (k) => rig.setStrength(k),
+      drive: (targets) => rig.drive(targets),
+      addForce: (i, f, p) => rig.addForce(i, f, p),
+      addTorque: (i, t) => rig.addTorque(i, t),
+      sleep: () => rig.sleep(),
+      wake: () => rig.ragdoll.Activate(),
+    };
+    spec.controller?.reset();
+  }
+
+  /** Adds the character, or stands it somewhere else. It stays through room reloads. */
+  setCharacter(spec: CharacterSpec) {
+    this.characterSpec = spec;
+    if (!this.J || !this.sys) return; // made with the world
+    if (!this.rig) {
+      this.makeCharacter(this.J, spec);
+      return;
+    }
+    this.releaseCharacter();
+    if (this.grab?.thing.kind === 'character') this.grab = null;
+    this.rig.place(spec.spawn);
+    spec.controller?.reset();
+    this.rigAwake = true;
+  }
+
+  /**
+   * Whether a person could stand at `at` (on the floor): something still under it, and
+   * nothing but the floor (and the walker) within 25 cm of the line from there up to 1.7 m.
+   */
+  canStand(at: THREE.Vector3): boolean {
+    const J = this.J, s = this.s, sys = this.sys;
+    if (!J || !s || !sys) return false;
+    const ball = this.made(new J.SphereShapeSettings(0.25))!;
+    const from = J.RMat44.prototype.sRotationTranslation(this.quat(new THREE.Quaternion()), this.rvec({ x: at.x, y: at.y + 1.7, z: at.z }));
+    const cast = new J.RShapeCast(ball, this.vec2({ x: 1, y: 1, z: 1 }), from, this.vec({ x: 0, y: -1.4, z: 0 })); // down to 5 cm off the floor
+    s.castHit.Reset();
+    this.castIgnore = this.playerId();
+    this.rayIgnoreCharacter = true; // where it lies itself is free
+    sys.GetNarrowPhaseQuery().CastShape(cast, s.cast, s.rZero, s.castHit, s.playerBp, s.playerOl, s.castFilter, s.shapeAll);
+    this.castIgnore = -1;
+    J.destroy(cast);
+    ball.Release();
+    if (s.castHit.HadHit()) {
+      this.rayIgnoreCharacter = false;
+      return false;
+    }
+    // and something to stand on (not outside the room through a doorway)
+    const ground = this.raycast(new THREE.Vector3(at.x, at.y + 0.3, at.z), new THREE.Vector3(0, -1, 0), 0.6);
+    this.rayIgnoreCharacter = false;
+    return !!ground && !ground.thing;
+  }
+
+  /** The character is awake (moving, or about to). */
+  get characterAwake() {
+    return this.rig?.awake ?? false;
+  }
+
+  /** A part of the character: its body's position and rotation (see `RagdollRig`). False if there is none. */
+  characterPose(part: number, p: THREE.Vector3, q: THREE.Quaternion): boolean {
+    if (!this.rig) return false;
+    this.rig.pose(part, p, q);
+    return true;
+  }
+
   // ------------------------------------------------------------ scratch conversions (valid until the next call)
 
   private vec(v: { x: number; y: number; z: number }) {
@@ -668,6 +845,7 @@ export class Physics {
     while (this.acc >= STEP) {
       this.acc -= STEP;
       this.applyGrab();
+      if (this.body) this.characterSpec?.controller?.step(STEP, this.body);
       this.driveKinematics();
       jolt.Step(STEP, COLLISION_STEPS);
       this.keepUpright();
@@ -675,6 +853,7 @@ export class Physics {
       this.contactsActed();
     }
     if (stepped) this.sync();
+    if (this.rig && this.characterSpec?.controller?.busy) this.moving = true; // it has something to do while asleep: keep frames (and steps) coming
     this.drawDebug();
     this.saveClock += dt;
     if (this.dirty && this.saveClock > 1.5) {
@@ -739,6 +918,16 @@ export class Physics {
       if (l.base) placeWorld(l.base.object, l.base.offset.clone().applyQuaternion(q).add(p), l.base.quat);
     }
     if (moving) this.dirty = true;
+    const rig = this.rig;
+    if (rig) {
+      // one more update after it falls asleep, for its last pose
+      const awake = rig.awake;
+      if (awake || this.rigAwake) {
+        moving = true;
+        this.onCharacterMoved?.();
+      }
+      this.rigAwake = awake;
+    }
     this.moving = moving || this.moving;
   }
 
@@ -762,6 +951,14 @@ export class Physics {
   private impact(id1: number, id2: number) {
     for (const id of [id1, id2]) {
       const thing = this.owners.get(id);
+      if (thing?.kind === 'character') {
+        const body = thing.rig.bodies[thing.part];
+        const speed = toV(body.GetLinearVelocity()).length();
+        if (speed < 0.8 || this.time - this.rigSound < 0.08) continue;
+        this.rigSound = this.time;
+        this.onImpact?.(this.pos(body), Math.min(1, speed / 5), 'body');
+        continue;
+      }
       if (thing?.kind !== 'loose') continue;
       const l = thing.loose;
       const body = l.bodies[thing.part];
@@ -815,7 +1012,104 @@ export class Physics {
       this.grab = { thing, local: new THREE.Vector3(), target: point.clone(), t0: thing.side.t.clone(), p0: point.clone() };
       return true;
     }
+    if (thing.kind === 'character' && this.hand) {
+      const body = thing.rig.bodies[thing.part];
+      const local = point.clone().sub(this.pos(body)).applyQuaternion(this.rot(body).invert());
+      this.grip = this.gripAt(thing.rig, body, point);
+      this.grab = { thing, local, target: point.clone() };
+      return true;
+    }
     return false;
+  }
+
+  /**
+   * A spring from the hand to the held point, for the whole body's mass and pulling at
+   * most a few body weights: the body dangles from it, and can't be torn apart against a wall.
+   */
+  private gripAt(rig: RagdollRig, body: Jolt.Body, point: THREE.Vector3): Jolt.SixDOFConstraint {
+    const J = this.J!, hand = this.hand!;
+    this.bi!.SetPosition(hand.GetID(), this.rvec(point), J.EActivation_Activate);
+    this.handVel.set(0, 0, 0);
+    const E = J.SixDOFConstraintSettings;
+    const move = [J.SixDOFConstraintSettings_EAxis_TranslationX, J.SixDOFConstraintSettings_EAxis_TranslationY, J.SixDOFConstraintSettings_EAxis_TranslationZ];
+    const turn = [J.SixDOFConstraintSettings_EAxis_RotationX, J.SixDOFConstraintSettings_EAxis_RotationY, J.SixDOFConstraintSettings_EAxis_RotationZ];
+    const settings = new E();
+    settings.mSpace = J.EConstraintSpace_WorldSpace;
+    settings.mPosition1 = this.rvec(point);
+    settings.mPosition2 = this.rvec(point);
+    for (const a of [...move, ...turn]) settings.MakeFreeAxis(a); // motors do the holding (in hold mode), the part turns freely
+    const grip = J.castObject(settings.Create(hand, body), J.SixDOFConstraint);
+    J.destroy(settings);
+    const m = rig.data.mass, w = 2 * Math.PI * GRIP_HZ;
+    const k = m * w * w, f = GRIP_MAX_WEIGHTS * m * 9.81;
+    for (const a of move) {
+      const ms = grip.GetMotorSettings(a);
+      const spring = ms.mSpringSettings;
+      spring.mMode = J.ESpringMode_StiffnessAndDamping; // in N/m: a frequency would be for the hand's few hundred grams
+      spring.mStiffness = k;
+      spring.mDamping = 2 * GRIP_DAMPING * Math.sqrt(k * m);
+      ms.mSpringSettings = spring;
+      ms.mMinForceLimit = -f;
+      ms.mMaxForceLimit = f;
+      grip.SetMotorState(a, this.gripMode === 'hold' ? J.EMotorState_Position : J.EMotorState_Off);
+    }
+    grip.SetTargetPositionCS(this.s!.zero);
+    this.sys!.AddConstraint(grip); // the system owns it: removing it frees it
+    rig.ragdoll.Activate();
+    return grip;
+  }
+
+  /**
+   * Tug or hold (see `gripMode`). Going to hold, the hand starts where the held point is, so
+   * the stiff spring takes over without a yank, and chases the pointer from there.
+   */
+  private setGripMode(mode: 'hold' | 'tug') {
+    if (mode === this.gripMode) return;
+    this.gripMode = mode;
+    const g = this.grab, J = this.J;
+    if (!this.grip || !J || g?.thing.kind !== 'character') return;
+    if (mode === 'hold') {
+      const body = g.thing.rig.bodies[g.thing.part];
+      const anchor = g.local.clone().applyQuaternion(this.rot(body)).add(this.pos(body));
+      this.bi!.SetPosition(this.hand!.GetID(), this.rvec(anchor), J.EActivation_Activate);
+      this.handVel.copy(toV(this.bi!.GetPointVelocity(body.GetID(), this.rvec(anchor))));
+      if (this.handVel.length() > HAND_SPEED) this.handVel.setLength(HAND_SPEED);
+    }
+    for (const a of [J.SixDOFConstraintSettings_EAxis_TranslationX, J.SixDOFConstraintSettings_EAxis_TranslationY, J.SixDOFConstraintSettings_EAxis_TranslationZ])
+      this.grip.SetMotorState(a, mode === 'hold' ? J.EMotorState_Position : J.EMotorState_Off);
+  }
+
+  /** The tug: a soft, stiffening pull from the held point towards the pointer; the hand rides along. */
+  private tug(g: Grab, thing: Extract<Thing, { kind: 'character' }>) {
+    const body = thing.rig.bodies[thing.part], id = body.GetID();
+    const anchor = g.local.clone().applyQuaternion(this.rot(body)).add(this.pos(body));
+    const x = g.target.clone().sub(anchor);
+    const d = x.length();
+    if (d > TUG_REACH) {
+      this.endGrab(); // pulled too far: lost hold of it
+      return;
+    }
+    const v = toV(this.bi!.GetPointVelocity(id, this.rvec(anchor)));
+    const f = x.multiplyScalar(TUG_K * (1 + (d / TUG_X0) ** 2)).addScaledVector(v, -TUG_DAMPING);
+    f.y *= TUG_LIFT;
+    const max = GRIP_MAX_WEIGHTS * thing.rig.data.mass * 9.81;
+    if (f.length() > max) f.setLength(max);
+    thing.rig.addForce(thing.part, f, anchor);
+    this.bi!.MoveKinematic(this.hand!.GetID(), this.rvec(anchor), this.quat(new THREE.Quaternion()), STEP);
+    this.handVel.copy(v);
+  }
+
+  /** Lets go of the character: it keeps its speed, up to a little over the hand's. */
+  private releaseCharacter() {
+    if (!this.grip || !this.sys || !this.rig) return;
+    this.sys.RemoveConstraint(this.grip);
+    this.grip = null;
+    this.handVel.set(0, 0, 0);
+    if (this.hand) this.bi!.SetLinearVelocity(this.hand.GetID(), this.s!.zero);
+    for (const b of this.rig.bodies) {
+      const v = toV(b.GetLinearVelocity());
+      if (v.length() > HAND_SPEED + 1) this.bi!.SetLinearVelocity(b.GetID(), this.vec(v.setLength(HAND_SPEED + 1))); // a whipping limb
+    }
   }
 
   /** Where the held point should go (world). */
@@ -834,6 +1128,7 @@ export class Physics {
   endGrab() {
     const g = this.grab;
     this.grab = null;
+    if (g?.thing.kind === 'character') this.releaseCharacter();
     if (g?.thing.kind === 'loose' && g.thing.loose.ball) {
       const id = g.thing.loose.bodies[g.thing.part].GetID();
       this.bi?.SetGravityFactor(id, 1);
@@ -843,6 +1138,16 @@ export class Physics {
 
   /** A click on a loose object: a kick for the ball, a nudge for the rest. */
   poke(thing: Thing, point: THREE.Vector3, dir: THREE.Vector3) {
+    if (thing.kind === 'character' && this.bi) {
+      // a shove, as much for a hand as for the chest (a hand would fly off otherwise)
+      const mass = thing.rig.data.parts[thing.part].mass;
+      const j = dir.clone().setY(0).normalize().multiplyScalar(Math.min(30, mass * 2.5));
+      j.y = j.length() * 0.25;
+      this.bi.AddImpulse(thing.rig.bodies[thing.part].GetID(), this.vec(j), this.rvec(point));
+      thing.rig.ragdoll.Activate();
+      this.knocks++;
+      return;
+    }
     if (thing.kind !== 'loose' || !this.bi) return;
     const body = thing.loose.bodies[thing.part];
     const l = thing.loose;
@@ -853,6 +1158,11 @@ export class Physics {
 
   private applyGrab() {
     const g = this.grab;
+    if (g?.thing.kind === 'character') {
+      if (this.gripMode === 'tug') this.tug(g, g.thing);
+      else this.moveHand(g, g.thing);
+      return;
+    }
     if (!g || g.thing.kind !== 'loose') return;
     const l = g.thing.loose;
     const body = l.bodies[g.thing.part];
@@ -880,6 +1190,28 @@ export class Physics {
     const maxF = 25 * l.mass;
     if (f.length() > maxF) f.setLength(maxF);
     this.bi!.AddImpulse(id, this.vec(f.multiplyScalar(STEP)), this.rvec(anchor));
+  }
+
+  /**
+   * The hand chases the pointer with a limited speed and acceleration (the throw is the
+   * speed it has when let go); the grip's spring pulls the body after it.
+   */
+  private moveHand(g: Grab, thing: Extract<Thing, { kind: 'character' }>) {
+    const id = this.hand!.GetID();
+    const at = toV(this.bi!.GetPosition(id));
+    const body = thing.rig.bodies[thing.part];
+    const anchor = g.local.clone().applyQuaternion(this.rot(body)).add(this.pos(body));
+    if (anchor.distanceTo(at) > 1) {
+      this.endGrab(); // lost hold of it (stuck behind something)
+      return;
+    }
+    const want = g.target.clone().sub(at).divideScalar(0.08);
+    if (want.length() > HAND_SPEED) want.setLength(HAND_SPEED);
+    const dv = want.sub(this.handVel);
+    if (dv.length() > HAND_ACCEL * STEP) dv.setLength(HAND_ACCEL * STEP);
+    this.handVel.add(dv);
+    this.bi!.MoveKinematic(id, this.rvec(at.addScaledVector(this.handVel, STEP)), this.quat(new THREE.Quaternion()), STEP);
+    thing.rig.ragdoll.Activate(); // held still, it would fall asleep in the air
   }
 
   private dragMonitor(g: Grab) {
@@ -953,6 +1285,14 @@ export class Physics {
       const t = this.pos(mb.body);
       out.push(new THREE.Vector4(t.x + mb.offset.x, t.y + mb.offset.y, t.z + mb.offset.z, 0.2));
     }
+    const rig = this.rig;
+    if (rig) {
+      // the trunk, and the legs round the knees
+      const at = (name: string) => this.pos(rig.bodies[Math.max(0, rig.data.parts.findIndex((p) => p.name === name))]);
+      const trunk = at('pelvis').add(at('chest')).multiplyScalar(0.5);
+      const knees = at('shin.L').add(at('shin.R')).multiplyScalar(0.5);
+      out.push(new THREE.Vector4(trunk.x, trunk.y, trunk.z, 0.28), new THREE.Vector4(knees.x, knees.y, knees.z, 0.2));
+    }
     return out;
   }
 
@@ -992,6 +1332,10 @@ export class Physics {
         if (mb) this.bi.SetPosition(mb.body.GetID(), this.rvec(arm.monitorAt(side, side.t)), this.J!.EActivation_Activate);
       }
     }
+    this.releaseCharacter();
+    this.rig?.place();
+    this.characterSpec?.controller?.reset();
+    this.rigAwake = true;
     this.grab = null;
     this.sync();
     this.moving = true;

@@ -27,7 +27,7 @@ type Target = (
   | { kind: 'board'; board: Board; dist: number }
   | { kind: 'drawer'; drawer: Drawer; dist: number }
   | { kind: 'curtain'; sim: ClothSim; dist: number; point: THREE.Vector3 }
-  | { kind: 'thing'; thing: Thing & { kind: 'loose' | 'monitor' }; dist: number; point: THREE.Vector3 }
+  | { kind: 'thing'; thing: Thing & { kind: 'loose' | 'monitor' | 'character' }; dist: number; point: THREE.Vector3 }
   | { kind: 'link'; spot: LinkSpot; dist: number }
   /** Something that only has a name (`model:`): pointing at it says what it is, a click does nothing. */
   | { kind: 'model'; dist: number }
@@ -181,7 +181,7 @@ interface Drawer {
 export class Interactions {
   readonly state: ElectricalState;
   private room: BuiltRoom | null = null;
-  private sound = new Sound();
+  readonly sound = new Sound();
   private panel: BoardPanel;
   private linkPanel: LinkPopover;
   private boards: Board[] = [];
@@ -197,6 +197,11 @@ export class Interactions {
   private clothsOpen = new Map<ClothSim, boolean>();
   private cloths: ClothSim[] = [];
   private raycaster = new THREE.Raycaster();
+  /**
+   * A click on nothing that does something (the floor, the furniture): the ray through the
+   * click. True if it was used (the character's sandbox walks it there).
+   */
+  onGroundClick?: (ray: THREE.Ray) => boolean;
   private hover: Target | null = null;
   private pointer: THREE.Vector2 | null = null; // NDC when the mouse is free
   private client: { x: number; y: number } | null = null; // the same in CSS px
@@ -257,7 +262,7 @@ export class Interactions {
     window.addEventListener('pointercancel', (e) => this.onPointerUp(e));
     canvas.addEventListener('wheel', (e) => this.onWheel(e), { passive: false });
     this.physics = new Physics(viewer);
-    this.physics.onImpact = (at, strength, kind) => (kind === 'ball' ? this.sound.bounce(at, strength) : this.sound.thud(at, strength * 0.6));
+    this.physics.onImpact = (at, strength, kind) => (kind === 'ball' ? this.sound.bounce(at, strength) : this.sound.thud(at, strength * (kind === 'body' ? 0.8 : 0.6)));
     window.addEventListener('keydown', (e) => {
       this.sound.unlock();
       if (e.code === 'Escape' && (this.panel.isOpen || this.linkPanel.isOpen)) this.closePanel();
@@ -716,6 +721,7 @@ export class Interactions {
         this.closePanel();
         return true; // a click that only closes the panel doesn't capture the mouse
       }
+      if (this.onGroundClick?.(this.raycaster.ray.clone())) return true;
       return false; // let the click capture the mouse as usual
     }
     this.act(target);
@@ -929,7 +935,7 @@ export class Interactions {
       if (!first || first.distance - ph.dist > 0.03) at = { point: ph.point, dist: ph.dist, tol: 0.005 };
       best = null;
       const th = ph.thing;
-      if (th?.kind === 'loose' || th?.kind === 'monitor') best = { kind: 'thing', thing: th, dist: ph.dist, point: ph.point };
+      if (th?.kind === 'loose' || th?.kind === 'monitor' || th?.kind === 'character') best = { kind: 'thing', thing: th, dist: ph.dist, point: ph.point };
       else if (th?.kind === 'follower') {
         const drawer = this.drawers.find((d) => d.parts.some((p) => isUnder(th.object, p.obj)) || isUnder(th.object, d.root));
         if (drawer) best = { kind: 'drawer', drawer, dist: ph.dist };
@@ -959,7 +965,7 @@ export class Interactions {
       case 'drawer': return t.drawer.root;
       case 'curtain': return t.sim.half;
       case 'link': return t.spot.node;
-      case 'thing': return t.thing.kind === 'monitor' ? t.thing.object : t.thing.loose.src.node;
+      case 'thing': return t.thing.kind === 'monitor' ? t.thing.object : t.thing.kind === 'loose' ? t.thing.loose.src.node : null;
       case 'model': return null;
     }
   }

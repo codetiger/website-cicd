@@ -266,6 +266,11 @@ $('reset-touch').onclick = () => resetAll();
 
 void apply(roomSource);
 
+// dev sandbox: ?character stands the ragdoll character in front of you (src/character/character.ts)
+if (import.meta.env.DEV && params.has('character')) {
+  void import('./character/character').then((m) => m.startSandbox(viewer, interactions)).catch((e) => console.error('[room] character:', e));
+}
+
 // Live reload: editing room/room.yaml or a component file rebuilds the scene and keeps the camera where it is.
 if (import.meta.hot) {
   import.meta.hot.accept('./room/source', (mod) => {

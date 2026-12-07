@@ -68,6 +68,15 @@ export class Sound {
     return p;
   }
 
+  /**
+   * For sounds made elsewhere (the character's voice): the context, an output at `at` in
+   * the room, and two seconds of noise. Null until audio is unlocked.
+   */
+  voiceOut(at: THREE.Vector3): { ctx: AudioContext; out: AudioNode; noise: AudioBuffer } | null {
+    const out = this.out(at);
+    return out && this.ctx && this.noise ? { ctx: this.ctx, out, noise: this.noise } : null;
+  }
+
   private burst(at: THREE.Vector3, opts: { dur: number; type: BiquadFilterType; freq: number; q?: number; gain: number; freqTo?: number; attack?: number; delay?: number }) {
     const ctx = this.ctx, dest = this.out(at);
     if (!ctx || !dest || !this.noise) return;

@@ -188,8 +188,9 @@ function devSiteMounts(): Plugin {
 
 export default defineConfig({
   plugins: [prebuiltRoom(), bakeCodeHash(), devSiteMounts()],
-  // the repo root also holds the sub-project submodules (projects/) and the stitched site (dist/):
+  // the repo root also holds the sub-project submodules (projects/), the stitched site (dist/)
+  // and the Python human generator with its virtualenv (human/):
   // keep Vite's dependency scan and file watcher out of them
   optimizeDeps: { entries: ['index.html'] },
-  server: { watch: { ignored: ['**/projects/**', '**/dist/**'] } },
+  server: { watch: { ignored: ['**/projects/**', '**/dist/**', '**/human/**'] } },
 });

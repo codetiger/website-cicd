@@ -536,6 +536,17 @@ export class Viewer {
     return !!this.plan;
   }
 
+  /**
+   * Adds something that isn't in the room file (the character): shaded like the room's
+   * moving things (reflections, the baked light and AO volumes), casting and taking shadows.
+   * It stays through room reloads.
+   */
+  addDynamic(obj: THREE.Object3D) {
+    patchRoomMaterials(obj, this.roomUniforms);
+    this.scene.add(obj);
+    this.invalidateShadows();
+  }
+
   /** Re-render the sun's shadow map on the next frame (something moved). */
   invalidateShadows() {
     this.renderer.shadowMap.needsUpdate = true;
