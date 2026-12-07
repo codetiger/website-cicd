@@ -1,24 +1,33 @@
 import * as THREE from 'three';
-import type RAPIER_NS from '@dimforge/rapier3d-compat';
+import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js';
+import type Jolt from 'jolt-physics/wasm';
 import type { BuiltRoom } from '../builder/build';
 import type { BodyMover } from '../viewer/controls';
 import type { Viewer } from '../viewer/viewer';
 import { ArmDrive, type ArmSide } from './arm';
+import type { JoltApi } from './jolt';
 import { collectShapes, frameOf, type BodyPart, type BoxShape, type LooseObject, type RoomShapes, type Shape } from './shapes';
 
-type Rapier = typeof RAPIER_NS;
-type World = RAPIER_NS.World;
-type Body = RAPIER_NS.RigidBody;
-type Collider = RAPIER_NS.Collider;
-
-/** Collision groups (membership bits). */
+/** Collision groups (membership bits). Two things collide when each one's group is in the other's mask. */
 const G = { STATIC: 0x1, FLOOR: 0x2, FOLLOW: 0x4, LOOSE: 0x8, CHAIR: 0x10, PLAYER: 0x20, MONITOR: 0x40 } as const;
 const ALL = 0xffff;
-const groups = (member: number, filter: number) => (member << 16) | filter;
 
 const STEP = 1 / 60;
 const MAX_STEPS = 4;
 const SAVE_KEY = 'voxelroom:physics:v1';
+/** Rounding of box, cylinder and hull corners (Jolt's default 5 cm would round off thin panels). */
+const CONVEX_RADIUS = 0.002;
+/** How far things may sink into each other before they are pushed apart (Jolt's default 2 cm: the ball would sit in the floor). */
+const PENETRATION_SLOP = 0.0005;
+/**
+ * Collision passes per step. Jolt bounces a fast ball off a contact it predicts within the
+ * step, a few cm short of the floor; two passes halve that (bounces as high as Rapier's were).
+ */
+const COLLISION_STEPS = 2;
+/** Speed under which a body may fall asleep (Jolt's default 3 cm/s stops a rolling chair visibly early). */
+const SLEEP_SPEED = 0.01;
+/** Gap the monitor keeps from what it slides along. */
+const MONITOR_SKIN = 0.004;
 
 /** Something in the room you can point at that the physics knows about. */
 export type Thing =
@@ -41,7 +50,7 @@ export interface Toucher {
 
 interface Loose {
   src: LooseObject;
-  bodies: Body[];
+  bodies: Jolt.Body[];
   rest: { p: THREE.Vector3; q: THREE.Quaternion }[];
   mass: number;
   ball: boolean;
@@ -53,8 +62,26 @@ interface Loose {
 
 interface FollowerBody {
   object: THREE.Object3D;
-  body: Body;
+  body: Jolt.Body;
   last: THREE.Matrix4;
+  target: { p: THREE.Vector3; q: THREE.Quaternion };
+  /** Steps left to drive the body to its target: one to get there, one more to stop it. */
+  drive: number;
+}
+
+interface MonitorBody {
+  body: Jolt.Body;
+  /** A box round the whole monitor (with its webcam / speaker) in the body's frame, for sliding it. */
+  shape: Jolt.Shape;
+  offset: THREE.Vector3;
+}
+
+interface Player {
+  character: Jolt.CharacterVirtual;
+  inner: Jolt.BodyID;
+  centerY: number;
+  half: number;
+  r: number;
 }
 
 interface Grab {
@@ -67,19 +94,47 @@ interface Grab {
   p0?: THREE.Vector3;
 }
 
-let rapierPromise: Promise<Rapier> | null = null;
+/** Wireframe of one collider for the debug view, in its body's frame (or the world's, `body` null). */
+interface DebugShape {
+  body: Jolt.Body | null;
+  segments: Float32Array;
+  color: [number, number, number];
+}
+
+/** Query filters and scratch objects that live as long as the world. */
+interface Scratch {
+  v: Jolt.Vec3;
+  v2: Jolt.Vec3;
+  r: Jolt.RVec3;
+  q: Jolt.Quat;
+  zero: Jolt.Vec3;
+  rZero: Jolt.RVec3;
+  bpAll: Jolt.BroadPhaseLayerFilter;
+  olAll: Jolt.ObjectLayerFilter;
+  shapeAll: Jolt.ShapeFilter;
+  bodyAll: Jolt.BodyFilter;
+  ray: Jolt.RayCastSettings;
+  rayHit: Jolt.CastRayClosestHitCollisionCollector;
+  rayFilter: Jolt.BodyFilterJS;
+  cast: Jolt.ShapeCastSettings;
+  castHit: Jolt.CastShapeClosestHitCollisionCollector;
+  castFilter: Jolt.BodyFilterJS;
+  monitorBp: Jolt.DefaultBroadPhaseLayerFilter;
+  monitorOl: Jolt.DefaultObjectLayerFilter;
+  playerBp: Jolt.DefaultBroadPhaseLayerFilter;
+  playerOl: Jolt.DefaultObjectLayerFilter;
+  contacts: Jolt.ContactListenerJS;
+}
+
+let joltPromise: Promise<JoltApi> | null = null;
 /** Loads the physics engine (a WebAssembly module, ~2 MB) once, after the room is on screen. */
-function loadRapier(): Promise<Rapier> {
-  rapierPromise ??= import('@dimforge/rapier3d-compat').then(async (m) => {
-    const R = (m.default ?? m) as Rapier;
-    await R.init();
-    return R;
-  });
-  return rapierPromise;
+function loadEngine(): Promise<JoltApi> {
+  joltPromise ??= import('./jolt').then((m) => m.loadJolt());
+  return joltPromise;
 }
 
 /**
- * The room's rigid-body physics (Rapier):
+ * The room's rigid-body physics (Jolt):
  *
  * - Every static mesh is a box collider in its own frame (or one box / hull /
  *   trimesh for a subtree marked `collider:`); the floor is its own group so
@@ -89,29 +144,37 @@ function loadRapier(): Promise<Rapier> {
  * - Loose objects (`physics:` in the YAML: the chair, the basketball) are
  *   dynamic bodies; a `swivel` chair is one upright body whose base keeps its heading
  *   while the seat turns (the casters don't follow the seat).
- * - The walker is a capsule moved by a character controller: it slides along
- *   walls and furniture and pushes loose things.
+ * - The walker is a virtual character (a capsule): it slides along walls and
+ *   furniture and pushes loose things; a kinematic body inside it lets them hit it.
  * - The monitor arm is posed by its own solver; the monitors' boxes stop it
  *   against the wall, the desk, the cupboard and each other.
  *
+ * Contacts combine friction and restitution as averages of the two bodies'.
  * Positions of loose objects and monitors persist in localStorage.
  */
 export class Physics {
-  private R: Rapier | null = null;
-  private world: World | null = null;
+  private J: JoltApi | null = null;
+  private jolt: Jolt.JoltInterface | null = null;
+  private sys: Jolt.PhysicsSystem | null = null;
+  private bi: Jolt.BodyInterface | null = null;
+  private s: Scratch | null = null;
   private shapes: RoomShapes | null = null;
   private room: BuiltRoom | null = null;
   private generation = 0;
   private acc = 0;
-  private events: RAPIER_NS.EventQueue | null = null;
+  private lastDt = STEP;
   private owners = new Map<number, Thing>();
   private loose: Loose[] = [];
   private followers: FollowerBody[] = [];
   private arms: ArmDrive[] = [];
-  private monitorBodies = new Map<ArmSide, { body: Body; collider: Collider; offset: THREE.Vector3 }>();
-  private monitorCtl: RAPIER_NS.KinematicCharacterController | null = null;
-  private player: { body: Body; collider: Collider; ctl: RAPIER_NS.KinematicCharacterController; centerY: number; half: number; r: number } | null = null;
+  private monitorBodies = new Map<ArmSide, MonitorBody>();
+  private player: Player | null = null;
   private grab: Grab | null = null;
+  /** New contacts whose bodies were still closing in after the last step ("a:b"): Jolt finds contacts a step early. */
+  private closing = new Map<string, { a: Jolt.Body; b: Jolt.Body; n: THREE.Vector3; gone: boolean }>();
+  private rayOnlyThings = false;
+  private castIgnore = -1;
+  private debugShapes: DebugShape[] = [];
   private debugLines: THREE.LineSegments | null = null;
   private saveClock = 0;
   private dirty = false;
@@ -126,7 +189,7 @@ export class Physics {
   }
 
   get ready() {
-    return !!this.world;
+    return !!this.sys;
   }
 
   /** Reads a freshly built room (before the viewer merges its meshes). */
@@ -136,17 +199,17 @@ export class Physics {
     this.shapes = collectShapes(room);
   }
 
-  /** Builds the world once the engine has loaded (after the first frame). */
-  async start() {
+  /** Builds the world once the engine has loaded (after the first frame). `engine`: for Node scripts. */
+  async start(engine?: Promise<JoltApi>) {
     const gen = ++this.generation;
-    const R = await loadRapier().catch((e) => {
+    const J = await (engine ?? loadEngine()).catch((e) => {
       console.warn('[room] physics unavailable', e);
       return null;
     });
-    if (!R || gen !== this.generation || !this.shapes || !this.room) return;
-    this.R = R;
+    if (!J || gen !== this.generation || !this.shapes || !this.room) return;
+    this.J = J;
     const t0 = performance.now();
-    this.build(R, this.shapes, this.room);
+    this.build(J, this.shapes, this.room);
     console.info(`[room] physics: ${this.shapes.statics.length} static colliders, ${this.followers.length} followers, ` +
       `${this.loose.length} loose objects in ${(performance.now() - t0).toFixed(0)} ms`);
   }
@@ -154,17 +217,29 @@ export class Physics {
   private teardown() {
     this.generation++;
     this.grab = null;
-    this.world?.free();
-    this.events?.free();
-    this.world = null;
-    this.events = null;
+    const J = this.J;
+    if (J && this.jolt) {
+      if (this.player) J.destroy(this.player.character);
+      for (const mb of this.monitorBodies.values()) mb.shape.Release();
+      J.destroy(this.jolt); // the physics system and every body in it
+      const s = this.s;
+      if (s) {
+        for (const o of [s.v, s.v2, s.r, s.q, s.zero, s.rZero, s.bpAll, s.olAll, s.shapeAll, s.bodyAll, s.ray, s.rayHit,
+          s.rayFilter, s.cast, s.castHit, s.castFilter, s.monitorBp, s.monitorOl, s.playerBp, s.playerOl, s.contacts]) J.destroy(o);
+      }
+    }
+    this.jolt = null;
+    this.sys = null;
+    this.bi = null;
+    this.s = null;
     this.owners.clear();
     this.loose = [];
     this.followers = [];
     this.arms = [];
     this.monitorBodies.clear();
-    this.monitorCtl = null;
     this.player = null;
+    this.closing.clear();
+    this.debugShapes = [];
     this.debugLines?.removeFromParent();
     this.debugLines?.geometry.dispose();
     this.debugLines = null;
@@ -173,19 +248,95 @@ export class Physics {
 
   // ------------------------------------------------------------ building
 
-  private build(R: Rapier, shapes: RoomShapes, room: BuiltRoom) {
-    const world = new R.World({ x: 0, y: -9.81, z: 0 });
-    world.timestep = STEP;
-    this.world = world;
-    this.events = new R.EventQueue(true);
+  private layer(group: number, mask: number): number {
+    return this.J!.ObjectLayerPairFilterMask.prototype.sGetObjectLayer(group, mask);
+  }
 
-    // statics: one fixed body
-    const fixed = world.createRigidBody(R.RigidBodyDesc.fixed());
+  private build(J: JoltApi, shapes: RoomShapes, room: BuiltRoom) {
+    // Layers by group and mask: statics and the floor in one broad-phase tree, everything else in another.
+    const settings = new J.JoltSettings();
+    const bp = new J.BroadPhaseLayerInterfaceMask(2);
+    const still = new J.BroadPhaseLayer(0), moving = new J.BroadPhaseLayer(1);
+    bp.ConfigureLayer(still, G.STATIC | G.FLOOR, 0);
+    bp.ConfigureLayer(moving, ALL, G.STATIC | G.FLOOR);
+    J.destroy(still);
+    J.destroy(moving);
+    settings.mObjectLayerPairFilter = new J.ObjectLayerPairFilterMask();
+    settings.mBroadPhaseLayerInterface = bp;
+    settings.mObjectVsBroadPhaseLayerFilter = new J.ObjectVsBroadPhaseLayerFilterMask(bp);
+    // sized for the room (the defaults reserve tens of MB of Jolt's fixed 128 MB heap)
+    settings.mMaxBodies = shapes.statics.length + shapes.followers.length + 256;
+    settings.mMaxBodyPairs = 4096;
+    settings.mMaxContactConstraints = 2048;
+    settings.mMaxWorkerThreads = 0;
+    const jolt = new J.JoltInterface(settings);
+    J.destroy(settings);
+    this.jolt = jolt;
+    const sys = jolt.GetPhysicsSystem();
+    this.sys = sys;
+    this.bi = sys.GetBodyInterface();
+    const ps = sys.GetPhysicsSettings();
+    ps.mPenetrationSlop = PENETRATION_SLOP;
+    ps.mPointVelocitySleepThreshold = SLEEP_SPEED;
+    sys.SetPhysicsSettings(ps);
+
+    const monitorLayer = this.layer(G.MONITOR, G.STATIC | G.FLOOR | G.FOLLOW | G.MONITOR);
+    const playerLayer = this.layer(G.PLAYER, ALL & ~G.FLOOR);
+    const s: Scratch = {
+      v: new J.Vec3(), v2: new J.Vec3(), r: new J.RVec3(), q: new J.Quat(), zero: new J.Vec3(0, 0, 0), rZero: new J.RVec3(0, 0, 0),
+      bpAll: new J.BroadPhaseLayerFilter(), olAll: new J.ObjectLayerFilter(), shapeAll: new J.ShapeFilter(), bodyAll: new J.BodyFilter(),
+      ray: new J.RayCastSettings(), rayHit: new J.CastRayClosestHitCollisionCollector(), rayFilter: new J.BodyFilterJS(),
+      cast: new J.ShapeCastSettings(), castHit: new J.CastShapeClosestHitCollisionCollector(), castFilter: new J.BodyFilterJS(),
+      monitorBp: new J.DefaultBroadPhaseLayerFilter(jolt.GetObjectVsBroadPhaseLayerFilter(), monitorLayer),
+      monitorOl: new J.DefaultObjectLayerFilter(jolt.GetObjectLayerPairFilter(), monitorLayer),
+      playerBp: new J.DefaultBroadPhaseLayerFilter(jolt.GetObjectVsBroadPhaseLayerFilter(), playerLayer),
+      playerOl: new J.DefaultObjectLayerFilter(jolt.GetObjectLayerPairFilter(), playerLayer),
+      contacts: new J.ContactListenerJS(),
+    };
+    this.s = s;
+    s.ray.SetBackFaceMode(J.EBackFaceMode_CollideWithBackFaces);
+    const idOfPtr = (ptr: number) => J.wrapPointer(ptr, J.BodyID).GetIndexAndSequenceNumber();
+    const idOfBodyPtr = (ptr: number) => J.wrapPointer(ptr, J.Body).GetID().GetIndexAndSequenceNumber();
+    // rays: never the walker; with `rayOnlyThings`, only bodies that belong to something that moves
+    const rayAccepts = (id: number) => id !== this.playerId() && (!this.rayOnlyThings || this.owners.has(id));
+    s.rayFilter.ShouldCollide = (ptr: number) => rayAccepts(idOfPtr(ptr));
+    s.rayFilter.ShouldCollideLocked = (ptr: number) => rayAccepts(idOfBodyPtr(ptr));
+    s.castFilter.ShouldCollide = (ptr: number) => idOfPtr(ptr) !== this.castIgnore;
+    s.castFilter.ShouldCollideLocked = (ptr: number) => idOfBodyPtr(ptr) !== this.castIgnore;
+
+    // contacts: friction and restitution average the two bodies' (as before), new contacts may make a sound
+    const combine = (b1: number, b2: number, settingsPtr: number) => {
+      const a = J.wrapPointer(b1, J.Body), b = J.wrapPointer(b2, J.Body);
+      const cs = J.wrapPointer(settingsPtr, J.ContactSettings);
+      cs.mCombinedFriction = (a.GetFriction() + b.GetFriction()) / 2;
+      cs.mCombinedRestitution = (a.GetRestitution() + b.GetRestitution()) / 2;
+    };
+    s.contacts.OnContactValidate = () => J.ValidateResult_AcceptAllContactsForThisBodyPair;
+    // new contacts may make a sound once they have acted (see `contactsActed`)
+    s.contacts.OnContactAdded = (b1: number, b2: number, m: number, cs: number) => {
+      combine(b1, b2, cs);
+      const a = J.wrapPointer(b1, J.Body), b = J.wrapPointer(b2, J.Body);
+      const key = `${idOf(a)}:${idOf(b)}`;
+      const c = this.closing.get(key);
+      if (c) c.gone = false;
+      else this.closing.set(key, { a, b, n: toV(J.wrapPointer(m, J.ContactManifold).mWorldSpaceNormal), gone: false });
+    };
+    s.contacts.OnContactPersisted = (b1: number, b2: number, _m: number, cs: number) => combine(b1, b2, cs);
+    s.contacts.OnContactRemoved = (pair: number) => {
+      // ended, maybe within the same step (Jolt looks for contacts twice per step): judged after the step
+      const p = J.wrapPointer(pair, J.SubShapeIDPair);
+      const c = this.closing.get(`${p.GetBody1ID().GetIndexAndSequenceNumber()}:${p.GetBody2ID().GetIndexAndSequenceNumber()}`);
+      if (c) c.gone = true;
+    };
+    sys.SetContactListener(s.contacts);
+
+    // statics: a body each, so each keeps its group
     for (const { shape, floor } of shapes.statics) {
-      const desc = this.shapeDesc(R, shape);
-      if (!desc) continue;
-      desc.setFriction(0.6).setCollisionGroups(floor ? groups(G.FLOOR, ALL & ~G.CHAIR) : groups(G.STATIC, ALL));
-      world.createCollider(desc, fixed);
+      const made = this.staticShape(J, shape);
+      if (!made) continue;
+      const body = this.addBody(made.shape, made.p, made.q, J.EMotionType_Static,
+        floor ? this.layer(G.FLOOR, ALL & ~G.CHAIR) : this.layer(G.STATIC, ALL), { friction: 0.6, restitution: 0, activate: false });
+      this.debugShapes.push({ body, segments: wireOf(shape, made.p, made.q), color: floor ? [0.35, 0.6, 0.35] : [0.55, 0.55, 0.55] });
     }
 
     // arms: drives for the monitors (their followers are made below)
@@ -198,21 +349,18 @@ export class Physics {
 
     // followers: kinematic bodies on things that move by themselves
     for (const f of shapes.followers) {
+      if (!f.boxes.length) continue;
       const { m } = frameOf(f.object);
       const p = new THREE.Vector3(), q = new THREE.Quaternion();
       m.decompose(p, q, new THREE.Vector3());
-      const body = world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(p.x, p.y, p.z).setRotation(q));
       const mon = monitorSide.get(f.object);
       const thing: Thing = mon
         ? { kind: 'monitor', arm: mon.arm, side: mon.side, object: f.object, hint: monitorHint(f.object), action: 'Drag to move it on its arm' }
         : { kind: 'follower', object: f.object };
-      for (const b of f.boxes) {
-        const c = world.createCollider(
-          this.shapeDesc(R, b)!.setFriction(0.5).setCollisionGroups(groups(mon ? G.MONITOR : G.FOLLOW, ALL)),
-          body,
-        );
-        this.owners.set(c.handle, thing);
-      }
+      const shape = this.compound(J, f.boxes.map((b) => ({ box: b, density: 1000 })));
+      const body = this.addBody(shape, p, q, J.EMotionType_Kinematic, this.layer(mon ? G.MONITOR : G.FOLLOW, ALL), { friction: 0.5, restitution: 0, activate: false });
+      this.owners.set(idOf(body), thing);
+      this.debugShapes.push({ body, segments: concat(f.boxes.map((b) => wireOf(b))), color: [0.35, 0.55, 0.95] });
       if (mon) {
         // one box round the whole monitor (with its webcam / speaker) for the arm's collisions
         const box = new THREE.Box3();
@@ -224,49 +372,123 @@ export class Physics {
         }
         const half = box.getSize(new THREE.Vector3()).multiplyScalar(0.5);
         const offset = box.getCenter(new THREE.Vector3());
-        const whole = world.createCollider(
-          R.ColliderDesc.cuboid(half.x, half.y, half.z).setTranslation(offset.x, offset.y, offset.z).setSensor(true)
-            .setCollisionGroups(groups(G.MONITOR, ALL)),
-          body,
-        );
-        this.owners.set(whole.handle, thing);
-        this.monitorBodies.set(mon.side, { body, collider: whole, offset });
+        const whole = this.made(new J.BoxShapeSettings(this.vec(half), radiusFor(half)))!;
+        this.monitorBodies.set(mon.side, { body, shape: whole, offset });
       } else {
-        this.followers.push({ object: f.object, body, last: f.object.matrixWorld.clone() });
+        this.followers.push({ object: f.object, body, last: f.object.matrixWorld.clone(), target: { p, q }, drive: 0 });
       }
-    }
-    if (this.monitorBodies.size) {
-      const ctl = world.createCharacterController(0.004);
-      ctl.setSlideEnabled(true);
-      ctl.setMaxSlopeClimbAngle(0);
-      ctl.setMinSlopeSlideAngle(Math.PI / 2);
-      ctl.setUp({ x: 0, y: 1, z: 0 });
-      this.monitorCtl = ctl;
     }
 
     // loose objects
-    for (const src of shapes.loose) this.loose.push(this.makeLoose(R, world, src));
+    for (const src of shapes.loose) this.loose.push(this.makeLoose(J, src));
 
     // the walker
-    this.makePlayer(R, world, room);
+    this.makePlayer(J, room);
 
+    sys.OptimizeBroadPhase();
     this.restKey = this.signature();
     this.load();
-    world.step(this.events); // settle contacts and the query structures
+    jolt.Step(STEP, 1); // settle contacts
+    this.closing.clear();
     this.sync();
   }
 
-  private shapeDesc(R: Rapier, s: Shape): RAPIER_NS.ColliderDesc | null {
+  /** A shape and the body pose to put it at, for a static collider. */
+  private staticShape(J: JoltApi, s: Shape): { shape: Jolt.Shape; p: THREE.Vector3; q: THREE.Quaternion } | null {
     if (s.kind === 'box') {
-      return R.ColliderDesc.cuboid(s.half.x, s.half.y, s.half.z)
-        .setTranslation(s.center.x, s.center.y, s.center.z)
-        .setRotation(s.quat);
+      const shape = this.made(new J.BoxShapeSettings(this.vec(clampHalf(s.half)), radiusFor(s.half)));
+      return shape && { shape, p: s.center.clone(), q: s.quat.clone() };
     }
-    if (s.kind === 'hull') return R.ColliderDesc.convexHull(s.points);
-    return R.ColliderDesc.trimesh(s.vertices, s.indices);
+    const shape = s.kind === 'hull' ? this.hull(J, s.points) : this.mesh(J, s.vertices, s.indices);
+    return shape && { shape, p: new THREE.Vector3(), q: new THREE.Quaternion() };
   }
 
-  private makeLoose(R: Rapier, world: World, src: LooseObject): Loose {
+  /** Creates a shape from its settings (and frees them); null with a warning if Jolt refuses it. */
+  private made(settings: Jolt.ShapeSettings): Jolt.Shape | null {
+    const J = this.J!;
+    const res = settings.Create();
+    if (res.HasError()) {
+      console.warn('[room] physics: skipped a collider:', res.GetError().c_str());
+      J.destroy(settings);
+      return null;
+    }
+    const shape = res.Get();
+    shape.AddRef(); // ours until a body holds it
+    J.destroy(settings);
+    return shape;
+  }
+
+  private hull(J: JoltApi, points: Float32Array): Jolt.Shape | null {
+    const hs = new J.ConvexHullShapeSettings();
+    const v = this.s!.v;
+    for (let i = 0; i < points.length; i += 3) {
+      v.Set(points[i], points[i + 1], points[i + 2]);
+      hs.mPoints.push_back(v);
+    }
+    hs.mMaxConvexRadius = CONVEX_RADIUS;
+    return this.made(hs);
+  }
+
+  private mesh(J: JoltApi, vertices: Float32Array, indices: Uint32Array): Jolt.Shape | null {
+    const verts = new J.VertexList(), tris = new J.IndexedTriangleList(), mats = new J.PhysicsMaterialList();
+    const f = new J.Float3(0, 0, 0);
+    for (let i = 0; i < vertices.length; i += 3) {
+      f.x = vertices[i];
+      f.y = vertices[i + 1];
+      f.z = vertices[i + 2];
+      verts.push_back(f);
+    }
+    for (let i = 0; i < indices.length; i += 3) {
+      const t = new J.IndexedTriangle(indices[i], indices[i + 1], indices[i + 2], 0);
+      tris.push_back(t);
+      J.destroy(t);
+    }
+    const ms = new J.MeshShapeSettings(verts, tris, mats);
+    ms.Sanitize();
+    for (const o of [f, verts, tris, mats]) J.destroy(o);
+    return this.made(ms);
+  }
+
+  /** Boxes (in a body's frame), each with its own density, as one shape. */
+  private compound(J: JoltApi, parts: { box?: BoxShape; settings?: Jolt.ConvexShapeSettings; at?: THREE.Vector3; density: number }[]): Jolt.Shape {
+    const cs = new J.StaticCompoundShapeSettings();
+    for (const part of parts) {
+      let sub = part.settings;
+      let at = part.at ?? new THREE.Vector3();
+      let rot = new THREE.Quaternion();
+      if (part.box) {
+        sub = new J.BoxShapeSettings(this.vec(clampHalf(part.box.half)), radiusFor(part.box.half));
+        at = part.box.center;
+        rot = part.box.quat;
+      }
+      sub!.mDensity = part.density;
+      cs.AddShape(this.vec(at), this.quat(rot), sub!, 0); // the compound keeps the sub-settings
+    }
+    return this.made(cs)!;
+  }
+
+  private addBody(shape: Jolt.Shape, p: THREE.Vector3, q: THREE.Quaternion, motion: Jolt.EMotionType, layer: number,
+    o: { friction: number; restitution: number; activate: boolean; linearDamping?: number; angularDamping?: number; dofs?: number; ccd?: boolean }) {
+    const J = this.J!;
+    const bcs = new J.BodyCreationSettings(shape, this.rvec(p), this.quat(q), motion, layer);
+    bcs.mFriction = o.friction;
+    bcs.mRestitution = o.restitution;
+    if (o.linearDamping !== undefined) bcs.mLinearDamping = o.linearDamping;
+    if (o.angularDamping !== undefined) bcs.mAngularDamping = o.angularDamping;
+    if (o.dofs !== undefined) bcs.mAllowedDOFs = o.dofs;
+    if (o.ccd) {
+      bcs.mMotionQuality = J.EMotionQuality_LinearCast;
+      // Jolt caps spin at ~47 rad/s (against long things tunnelling as they turn); a kicked ball spins faster
+      bcs.mMaxAngularVelocity = 500;
+    }
+    const body = this.bi!.CreateBody(bcs);
+    J.destroy(bcs);
+    shape.Release(); // the body holds it now
+    this.bi!.AddBody(body.GetID(), o.activate ? J.EActivation_Activate : J.EActivation_DontActivate);
+    return body;
+  }
+
+  private makeLoose(J: JoltApi, src: LooseObject): Loose {
     const def = src.def;
     const ball = def.shape === 'sphere';
     const planar = !!def.planar;
@@ -280,27 +502,10 @@ export class Physics {
     const p = new THREE.Vector3(), q = new THREE.Quaternion();
     m.decompose(p, q, new THREE.Vector3());
     loose.rest.push({ p: p.clone(), q: q.clone() });
-    const desc = R.RigidBodyDesc.dynamic()
-      .setTranslation(p.x, p.y, p.z)
-      .setRotation(q)
-      .setLinearDamping(def.damping ?? (planar ? 2.5 : 0.05))
-      .setAngularDamping(def.angularDamping ?? (planar ? 1.2 : 0.1))
-      .setCcdEnabled(ball);
-    if (planar) desc.enabledTranslations(true, false, true).enabledRotations(false, true, false);
-    const body = world.createRigidBody(desc);
-    loose.bodies.push(body);
-    const group = planar ? groups(G.CHAIR, ALL & ~G.FLOOR) : groups(G.LOOSE, ALL);
-    const thing: Thing = { kind: 'loose', loose, part: 0, hint, action };
-    // each collider gets its share of the mass
-    const add = (d: RAPIER_NS.ColliderDesc, mass: number) => {
-      d.setFriction(def.friction ?? 0.6)
-        .setRestitution(def.restitution ?? 0.1)
-        .setMass(Math.max(mass, 1e-4))
-        .setCollisionGroups(group)
-        .setActiveEvents(R.ActiveEvents.COLLISION_EVENTS);
-      const c = world.createCollider(d, body);
-      this.owners.set(c.handle, thing);
-    };
+
+    // each collider gets its share of the mass, through its density
+    const parts: Parameters<Physics['compound']>[1] = [];
+    const wires: Float32Array[] = [];
     const vol = (bx: BoxShape) => 8 * bx.half.x * bx.half.y * bx.half.z;
     const addBoxes = (part: BodyPart, mass: number) => {
       const b = part.bounds;
@@ -308,14 +513,19 @@ export class Physics {
         ? part.boxes
         : [{ kind: 'box', center: b.getCenter(new THREE.Vector3()), quat: new THREE.Quaternion(), half: b.getSize(new THREE.Vector3()).multiplyScalar(0.5) } as BoxShape];
       const total = boxes.reduce((a, bx) => a + vol(bx), 0);
-      for (const bx of boxes) add(this.shapeDesc(R, bx)!, (mass * vol(bx)) / Math.max(total, 1e-9));
+      for (const bx of boxes) {
+        const share = Math.max((mass * vol(bx)) / Math.max(total, 1e-9), 1e-4);
+        parts.push({ box: bx, density: share / Math.max(vol(bx), 1e-9) });
+        wires.push(wireOf(bx));
+      }
     };
     if (ball) {
       const b = main.bounds;
       const size = b.getSize(new THREE.Vector3()), center = b.getCenter(new THREE.Vector3());
       const r = Math.max(size.x, size.y, size.z) / 2;
       loose.radius = r;
-      add(R.ColliderDesc.ball(r).setTranslation(center.x, center.y, center.z), def.mass);
+      parts.push({ settings: new J.SphereShapeSettings(r), at: center, density: def.mass / ((4 / 3) * Math.PI * r ** 3) });
+      wires.push(wireOf({ kind: 'sphere', r, at: center }));
     } else if (swivel) {
       // the five-star base as a disc (round, so its heading doesn't matter to the physics)
       const base = src.parts[0];
@@ -323,7 +533,9 @@ export class Physics {
       const rel = new THREE.Matrix4().multiplyMatrices(inv, baseM);
       const size = base.bounds.getSize(new THREE.Vector3());
       const c = base.bounds.getCenter(new THREE.Vector3()).applyMatrix4(rel);
-      add(R.ColliderDesc.cylinder(size.y / 2, Math.max(size.x, size.z) / 2).setTranslation(c.x, c.y, c.z), def.mass * 0.3);
+      const hh = size.y / 2, r = Math.max(size.x, size.z) / 2;
+      parts.push({ settings: new J.CylinderShapeSettings(hh, r, Math.min(CONVEX_RADIUS, hh, r)), at: c, density: (def.mass * 0.3) / (Math.PI * r * r * 2 * hh) });
+      wires.push(wireOf({ kind: 'cylinder', r, hh, at: c }));
       addBoxes(main, def.mass * 0.7);
       const bp = new THREE.Vector3(), bq = new THREE.Quaternion();
       baseM.decompose(bp, bq, new THREE.Vector3());
@@ -331,75 +543,136 @@ export class Physics {
     } else {
       addBoxes(main, def.mass);
     }
+
+    const shape = this.compound(J, parts);
+    const body = this.addBody(shape, p, q, J.EMotionType_Dynamic, planar ? this.layer(G.CHAIR, ALL & ~G.FLOOR) : this.layer(G.LOOSE, ALL), {
+      friction: def.friction ?? 0.6,
+      restitution: def.restitution ?? 0.1,
+      linearDamping: def.damping ?? (planar ? 2.5 : 0.05),
+      angularDamping: def.angularDamping ?? (planar ? 1.2 : 0.1),
+      dofs: planar ? J.EAllowedDOFs_TranslationX | J.EAllowedDOFs_TranslationZ | J.EAllowedDOFs_RotationY : undefined,
+      ccd: ball,
+      activate: true,
+    });
+    loose.bodies.push(body);
+    this.owners.set(idOf(body), { kind: 'loose', loose, part: 0, hint, action });
+    this.debugShapes.push({ body, segments: concat(wires), color: [0.95, 0.6, 0.25] });
     return loose;
   }
 
-  private makePlayer(R: Rapier, world: World, room: BuiltRoom) {
+  private makePlayer(J: JoltApi, room: BuiltRoom) {
     const cam = room.camera;
     const r = cam.radius;
     const bottom = 0.06, top = cam.eyeHeight + 0.1;
     const half = Math.max(0.05, (top - bottom) / 2 - r);
     const centerY = (top + bottom) / 2;
     const p = this.viewer.camera.position;
-    const body = world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(p.x, p.y - cam.eyeHeight + centerY, p.z));
-    const collider = world.createCollider(
-      R.ColliderDesc.capsule(half, r).setCollisionGroups(groups(G.PLAYER, ALL & ~G.FLOOR)).setFriction(0.3),
-      body,
-    );
-    const ctl = world.createCharacterController(0.01);
-    ctl.setSlideEnabled(true);
-    ctl.setMaxSlopeClimbAngle(0);
-    ctl.setApplyImpulsesToDynamicBodies(true);
-    ctl.setCharacterMass(70);
-    ctl.setUp({ x: 0, y: 1, z: 0 });
-    this.player = { body, collider, ctl, centerY, half, r };
+    const capsule = this.made(new J.CapsuleShapeSettings(half, r))!;
+    const cs = new J.CharacterVirtualSettings();
+    cs.mShape = capsule;
+    cs.mInnerBodyShape = capsule; // a kinematic body inside, so loose things hit the walker
+    cs.mInnerBodyLayer = this.layer(G.PLAYER, ALL & ~G.FLOOR);
+    cs.mCharacterPadding = 0.01;
+    cs.mMass = 70;
+    cs.mMaxStrength = 1000;
+    cs.mMaxSlopeAngle = 0;
+    const character = new J.CharacterVirtual(cs, this.rvec(new THREE.Vector3(p.x, p.y - cam.eyeHeight + centerY, p.z)), this.quat(new THREE.Quaternion()), this.sys!);
+    J.destroy(cs);
+    capsule.Release();
+    const inner = character.GetInnerBodyID();
+    this.bi!.SetFriction(inner, 0.3);
+    this.player = { character, inner, centerY, half, r };
+    this.debugShapes.push({ body: null, segments: wireOf({ kind: 'capsule', r, hh: half, at: new THREE.Vector3() }), color: [0.9, 0.4, 0.9] });
 
     const eye = cam.eyeHeight;
     const mover: BodyMover = {
       move: (from, delta) => {
         const pl = this.player;
         if (!pl) return from.clone().add(delta);
-        const cur = pl.body.translation();
+        const cur = toV(pl.character.GetPosition());
         const want = new THREE.Vector3(from.x, cam.mode === 'walk' ? centerY : from.y - eye + centerY, from.z);
         // the camera was moved some other way (bounds, a teleport): follow it
-        if (Math.abs(cur.x - want.x) + Math.abs(cur.y - want.y) + Math.abs(cur.z - want.z) > 0.05) {
-          pl.body.setTranslation(want, true);
-        }
-        pl.ctl.computeColliderMovement(pl.collider, delta, R.QueryFilterFlags.EXCLUDE_SENSORS, groups(G.PLAYER, ALL & ~G.FLOOR));
-        const mv = pl.ctl.computedMovement();
-        const next = new THREE.Vector3(want.x + mv.x, want.y + mv.y, want.z + mv.z);
-        pl.body.setNextKinematicTranslation(next);
+        if (Math.abs(cur.x - want.x) + Math.abs(cur.y - want.y) + Math.abs(cur.z - want.z) > 0.05) pl.character.SetPosition(this.rvec(want));
+        // the character moves by its velocity over a time step: this frame's, so pushes have the right speed
+        const h = this.lastDt;
+        pl.character.SetLinearVelocity(this.vec(delta.clone().divideScalar(h)));
+        pl.character.Update(h, this.s!.zero, this.s!.playerBp, this.s!.playerOl, this.s!.bodyAll, this.s!.shapeAll, this.jolt!.GetTempAllocator());
+        const next = toV(pl.character.GetPosition());
         return new THREE.Vector3(next.x, next.y - centerY + eye, next.z);
       },
-      place: (p) => {
+      place: (at) => {
         const pl = this.player;
         if (!pl) return;
-        const at = { x: p.x, y: p.y - eye + centerY, z: p.z };
-        pl.body.setTranslation(at, true);
-        pl.body.setNextKinematicTranslation(at);
+        const c = new THREE.Vector3(at.x, at.y - eye + centerY, at.z);
+        pl.character.SetPosition(this.rvec(c));
+        this.bi!.SetPosition(pl.inner, this.rvec(c), J.EActivation_DontActivate);
       },
     };
     this.viewer.controls.mover = mover;
   }
 
+  private playerId() {
+    return this.player ? this.player.inner.GetIndexAndSequenceNumber() : -1;
+  }
+
+  // ------------------------------------------------------------ scratch conversions (valid until the next call)
+
+  private vec(v: { x: number; y: number; z: number }) {
+    this.s!.v.Set(v.x, v.y, v.z);
+    return this.s!.v;
+  }
+
+  private vec2(v: { x: number; y: number; z: number }) {
+    this.s!.v2.Set(v.x, v.y, v.z);
+    return this.s!.v2;
+  }
+
+  private rvec(v: { x: number; y: number; z: number }) {
+    this.s!.r.Set(v.x, v.y, v.z);
+    return this.s!.r;
+  }
+
+  private quat(q: THREE.Quaternion) {
+    this.s!.q.Set(q.x, q.y, q.z, q.w);
+    return this.s!.q;
+  }
+
+  private pos(body: Jolt.Body) {
+    return toV(this.bi!.GetPosition(body.GetID()));
+  }
+
+  private rot(body: Jolt.Body) {
+    const r = this.bi!.GetRotation(body.GetID());
+    return new THREE.Quaternion(r.GetX(), r.GetY(), r.GetZ(), r.GetW());
+  }
+
+  private setPose(body: Jolt.Body, p: THREE.Vector3, q: THREE.Quaternion, activate = true) {
+    this.bi!.SetPositionAndRotation(body.GetID(), this.rvec(p), this.quat(q), activate ? this.J!.EActivation_Activate : this.J!.EActivation_DontActivate);
+  }
+
+  private setVelocities(body: Jolt.Body, lin: { x: number; y: number; z: number }, ang: { x: number; y: number; z: number }) {
+    this.bi!.SetLinearVelocity(body.GetID(), this.vec(lin));
+    this.bi!.SetAngularVelocity(body.GetID(), this.vec(ang));
+  }
+
   // ------------------------------------------------------------ per frame
 
   step(dt: number) {
-    const world = this.world;
-    if (!world || !this.R) return;
+    const jolt = this.jolt;
+    if (!jolt || !this.sys) return;
     this.time += dt;
+    this.lastDt = THREE.MathUtils.clamp(dt, 1 / 240, 1 / 15);
     this.syncFollowers();
     this.acc = Math.min(this.acc + dt, STEP * MAX_STEPS);
     let stepped = false;
     while (this.acc >= STEP) {
       this.acc -= STEP;
       this.applyGrab();
-      world.step(this.events!);
+      this.driveKinematics();
+      jolt.Step(STEP, COLLISION_STEPS);
       this.keepUpright();
       stepped = true;
-      this.events!.drainCollisionEvents((h1, h2, started) => {
-        if (started) this.impact(h1, h2);
-      });
+      this.contactsActed();
     }
     if (stepped) this.sync();
     this.drawDebug();
@@ -411,39 +684,47 @@ export class Physics {
   }
 
   /**
-   * Planar objects stay upright on the floor. Rapier's axis locks leak when a
-   * body with a skewed inertia (a chair of many boxes) spins, so the pose is
-   * also projected back after every step.
+   * Planar objects stay upright on the floor. Jolt locks the other degrees of
+   * freedom itself; this only puts the pose back if round-off ever leaks.
    */
   private keepUpright() {
     for (const l of this.loose) {
       if (!l.src.def.planar) continue;
       const b = l.bodies[0];
-      if (b.isSleeping()) continue;
-      const r = b.rotation(), w = b.angvel(), t = b.translation();
-      if (Math.abs(r.x) + Math.abs(r.z) + Math.abs(w.x) + Math.abs(w.z) < 1e-6 && Math.abs(t.y - l.rest[0].p.y) < 1e-6) continue;
+      if (!b.IsActive()) continue;
+      const q = this.rot(b), t = this.pos(b);
+      if (Math.abs(q.x) + Math.abs(q.z) < 1e-6 && Math.abs(t.y - l.rest[0].p.y) < 1e-6) continue;
       // heading of the body's x axis, flattened
-      const ax = new THREE.Vector3(1, 0, 0).applyQuaternion(new THREE.Quaternion(r.x, r.y, r.z, r.w));
+      const ax = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
       const yaw = Math.atan2(-ax.z, ax.x);
-      b.setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }, false);
-      b.setTranslation({ x: t.x, y: l.rest[0].p.y, z: t.z }, false);
-      b.setAngvel({ x: 0, y: w.y, z: 0 }, false);
-      const v = b.linvel();
-      b.setLinvel({ x: v.x, y: 0, z: v.z }, false);
+      this.setPose(b, new THREE.Vector3(t.x, l.rest[0].p.y, t.z), new THREE.Quaternion(0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)), false);
+      const w = b.GetAngularVelocity(), w_y = w.GetY();
+      const v = b.GetLinearVelocity(), vx = v.GetX(), vz = v.GetZ();
+      this.setVelocities(b, { x: vx, y: 0, z: vz }, { x: 0, y: w_y, z: 0 });
     }
   }
 
-  /** Followers take their objects' current pose. */
+  /** Followers take their objects' current pose (they get there over the next step). */
   private syncFollowers() {
     for (const f of this.followers) {
       const mw = f.object.matrixWorld;
       if (mw.equals(f.last)) continue;
       f.last.copy(mw);
-      const p = new THREE.Vector3(), q = new THREE.Quaternion();
-      mw.decompose(p, q, new THREE.Vector3());
-      f.body.setNextKinematicTranslation(p);
-      f.body.setNextKinematicRotation(q);
+      mw.decompose(f.target.p, f.target.q, new THREE.Vector3());
+      f.drive = 2;
     }
+  }
+
+  /** Kinematic bodies move by velocity, so they push what they touch; a second step at the target stops them. */
+  private driveKinematics() {
+    const bi = this.bi!;
+    for (const f of this.followers) {
+      if (f.drive <= 0) continue;
+      f.drive--;
+      bi.MoveKinematic(f.body.GetID(), this.rvec(f.target.p), this.quat(f.target.q), STEP);
+    }
+    const pl = this.player;
+    if (pl) bi.MoveKinematic(pl.inner, pl.character.GetPosition(), this.quat(new THREE.Quaternion()), STEP);
   }
 
   /** Loose objects' poses into the scene. */
@@ -451,10 +732,9 @@ export class Physics {
     let moving = false;
     for (const l of this.loose) {
       const body = l.bodies[0];
-      if (body.isSleeping()) continue;
+      if (!body.IsActive()) continue;
       moving = true;
-      const t = body.translation(), r = body.rotation();
-      const p = new THREE.Vector3(t.x, t.y, t.z), q = new THREE.Quaternion(r.x, r.y, r.z, r.w);
+      const p = this.pos(body), q = this.rot(body);
       placeWorld(l.src.parts[l.src.parts.length - 1].object, p, q);
       if (l.base) placeWorld(l.base.object, l.base.offset.clone().applyQuaternion(q).add(p), l.base.quat);
     }
@@ -462,18 +742,34 @@ export class Physics {
     this.moving = moving || this.moving;
   }
 
-  private impact(h1: number, h2: number) {
-    for (const h of [h1, h2]) {
-      const thing = this.owners.get(h);
+  /**
+   * New contacts that have acted: the bodies stopped closing in along the normal (a bounce,
+   * a stop, a slide). Jolt reports contacts it predicts within the step, before they touch;
+   * the sound waits for the step that resolves them and uses the speeds after it, as
+   * the Rapier version's contact-started events did.
+   */
+  private contactsActed() {
+    for (const [key, c] of this.closing) {
+      const va = c.a.GetLinearVelocity(), ax = va.GetX(), ay = va.GetY(), az = va.GetZ();
+      const vb = c.b.GetLinearVelocity();
+      const closing = (vb.GetX() - ax) * c.n.x + (vb.GetY() - ay) * c.n.y + (vb.GetZ() - az) * c.n.z < -0.05;
+      if (closing && !c.gone) continue;
+      this.closing.delete(key);
+      if (!closing) this.impact(idOf(c.a), idOf(c.b)); // still closing in when it ended: a near miss
+    }
+  }
+
+  private impact(id1: number, id2: number) {
+    for (const id of [id1, id2]) {
+      const thing = this.owners.get(id);
       if (thing?.kind !== 'loose') continue;
       const l = thing.loose;
       const body = l.bodies[thing.part];
-      const v = body.linvel();
-      const speed = Math.hypot(v.x, v.y, v.z);
+      const v = body.GetLinearVelocity();
+      const speed = Math.hypot(v.GetX(), v.GetY(), v.GetZ());
       if (speed < (l.ball ? 0.5 : 0.35) || this.time - l.lastSound < 0.06) continue;
       l.lastSound = this.time;
-      const t = body.translation();
-      this.onImpact?.(new THREE.Vector3(t.x, t.y, t.z), Math.min(1, speed / (l.ball ? 7 : 2)), l.ball ? 'ball' : 'chair');
+      this.onImpact?.(this.pos(body), Math.min(1, speed / (l.ball ? 7 : 2)), l.ball ? 'ball' : 'chair');
     }
   }
 
@@ -486,18 +782,19 @@ export class Physics {
 
   /** The nearest collider along a ray (not the walker); `onlyThings`: only things that move. */
   raycast(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, onlyThings = false): PhysicsHit | null {
-    const world = this.world, R = this.R;
-    if (!world || !R) return null;
-    const hit = world.castRay(
-      new R.Ray(origin, dir), maxDist, true,
-      R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, this.player?.body,
-      onlyThings ? (c) => this.owners.has(c.handle) : undefined,
-    );
-    if (!hit) return null;
+    const J = this.J, sys = this.sys, s = this.s;
+    if (!J || !sys || !s) return null;
+    const ray = new J.RRayCast(this.rvec(origin), this.vec(dir.clone().multiplyScalar(maxDist)));
+    s.rayHit.Reset();
+    this.rayOnlyThings = onlyThings;
+    sys.GetNarrowPhaseQuery().CastRay(ray, s.ray, s.rayHit, s.bpAll, s.olAll, s.rayFilter, s.shapeAll);
+    J.destroy(ray);
+    if (!s.rayHit.HadHit()) return null;
+    const dist = s.rayHit.mHit.mFraction * maxDist;
     return {
-      thing: this.owners.get(hit.collider.handle) ?? null,
-      dist: hit.timeOfImpact,
-      point: origin.clone().addScaledVector(dir, hit.timeOfImpact),
+      thing: this.owners.get(s.rayHit.mHit.mBodyID.GetIndexAndSequenceNumber()) ?? null,
+      dist,
+      point: origin.clone().addScaledVector(dir, dist),
     };
   }
 
@@ -505,15 +802,13 @@ export class Physics {
   startGrab(thing: Thing, point: THREE.Vector3): boolean {
     if (thing.kind === 'loose') {
       const body = thing.loose.bodies[thing.part];
-      const t = body.translation(), r = body.rotation();
-      const q = new THREE.Quaternion(r.x, r.y, r.z, r.w).invert();
-      const local = point.clone().sub(new THREE.Vector3(t.x, t.y, t.z)).applyQuaternion(q);
+      const local = point.clone().sub(this.pos(body)).applyQuaternion(this.rot(body).invert());
       if (thing.loose.ball) {
         local.set(0, 0, 0); // hold a ball by its centre
-        body.setGravityScale(0, true);
+        this.bi!.SetGravityFactor(body.GetID(), 0);
       }
       this.grab = { thing, local, target: point.clone() };
-      body.wakeUp();
+      this.bi!.ActivateBody(body.GetID());
       return true;
     }
     if (thing.kind === 'monitor') {
@@ -539,17 +834,21 @@ export class Physics {
   endGrab() {
     const g = this.grab;
     this.grab = null;
-    if (g?.thing.kind === 'loose' && g.thing.loose.ball) g.thing.loose.bodies[g.thing.part].setGravityScale(1, true);
+    if (g?.thing.kind === 'loose' && g.thing.loose.ball) {
+      const id = g.thing.loose.bodies[g.thing.part].GetID();
+      this.bi?.SetGravityFactor(id, 1);
+      this.bi?.ActivateBody(id);
+    }
   }
 
   /** A click on a loose object: a kick for the ball, a nudge for the rest. */
   poke(thing: Thing, point: THREE.Vector3, dir: THREE.Vector3) {
-    if (thing.kind !== 'loose') return;
+    if (thing.kind !== 'loose' || !this.bi) return;
     const body = thing.loose.bodies[thing.part];
     const l = thing.loose;
     const j = dir.clone().setY(0).normalize().multiplyScalar(l.ball ? 2.2 : 0.06 * l.mass);
     if (l.ball) j.y = 1.6;
-    body.applyImpulseAtPoint(j, point, true);
+    this.bi.AddImpulse(body.GetID(), this.vec(j), this.rvec(point));
   }
 
   private applyGrab() {
@@ -557,8 +856,8 @@ export class Physics {
     if (!g || g.thing.kind !== 'loose') return;
     const l = g.thing.loose;
     const body = l.bodies[g.thing.part];
-    const t = body.translation(), r = body.rotation();
-    const anchor = g.local.clone().applyQuaternion(new THREE.Quaternion(r.x, r.y, r.z, r.w)).add(new THREE.Vector3(t.x, t.y, t.z));
+    const id = body.GetID();
+    const anchor = g.local.clone().applyQuaternion(this.rot(body)).add(this.pos(body));
     const x = g.target.clone().sub(anchor);
     if (x.length() > 1.6) {
       this.endGrab(); // lost hold of it
@@ -568,19 +867,19 @@ export class Physics {
       // follow the hand closely; the speed it has when let go is the throw
       const v = x.multiplyScalar(14);
       if (v.length() > 9) v.setLength(9);
-      body.setLinvel(v, true);
-      const w = body.angvel();
-      body.setAngvel({ x: w.x * 0.9, y: w.y * 0.9, z: w.z * 0.9 }, true);
+      const w = body.GetAngularVelocity();
+      this.setVelocities(body, v, { x: w.GetX() * 0.9, y: w.GetY() * 0.9, z: w.GetZ() * 0.9 });
+      this.bi!.ActivateBody(id);
       return;
     }
     // a spring on the grab point, horizontal (the chair rolls and turns)
     x.y = 0;
-    const vp = body.velocityAtPoint(anchor);
+    const vp = toV(this.bi!.GetPointVelocity(id, this.rvec(anchor)));
     const k = 60, c = 2 * Math.sqrt(k);
     const f = new THREE.Vector3(x.x * k - vp.x * c, 0, x.z * k - vp.z * c).multiplyScalar(l.mass);
     const maxF = 25 * l.mass;
     if (f.length() > maxF) f.setLength(maxF);
-    body.applyImpulseAtPoint(f.multiplyScalar(STEP), anchor, true);
+    this.bi!.AddImpulse(id, this.vec(f.multiplyScalar(STEP)), this.rvec(anchor));
   }
 
   private dragMonitor(g: Grab) {
@@ -590,26 +889,50 @@ export class Physics {
     // ease towards the hand: it feels like a gas spring arm, not a cursor
     const step = want.sub(side.t).multiplyScalar(0.35).add(side.t);
     const mb = this.monitorBodies.get(side);
-    const moved = arm.move(side, step, mb && this.monitorCtl ? (d) => this.slideMonitor(mb.collider, d) : undefined);
+    const moved = arm.move(side, step, mb ? (d) => this.slideMonitor(mb, d) : undefined);
     if (moved && mb) {
-      const p = arm.monitorAt(side, side.t);
-      mb.body.setTranslation(p, true);
+      this.bi!.SetPosition(mb.body.GetID(), this.rvec(arm.monitorAt(side, side.t)), this.J!.EActivation_Activate);
       this.dirty = true;
       this.moving = true;
     }
   }
 
-  private slideMonitor(collider: Collider, delta: THREE.Vector3): THREE.Vector3 {
-    const R = this.R!;
-    const own = collider.parent()?.handle;
-    // against the room and the other monitor; it pushes balls and chairs aside
-    this.monitorCtl!.computeColliderMovement(
-      collider, delta, R.QueryFilterFlags.EXCLUDE_SENSORS,
-      groups(G.MONITOR, G.STATIC | G.FLOOR | G.FOLLOW | G.MONITOR),
-      (c) => c.parent()?.handle !== own,
-    );
-    const m = this.monitorCtl!.computedMovement();
-    return new THREE.Vector3(m.x, m.y, m.z);
+  /**
+   * How far the monitor's box can go along `delta` (world): against the room and
+   * the other monitor, sliding along what it meets (it pushes balls and chairs aside).
+   */
+  private slideMonitor(mb: MonitorBody, delta: THREE.Vector3): THREE.Vector3 {
+    const J = this.J!, s = this.s!;
+    const q = this.rot(mb.body);
+    const start = this.pos(mb.body).add(mb.offset.clone().applyQuaternion(q));
+    const at = start.clone();
+    let rest = delta.clone();
+    this.castIgnore = idOf(mb.body);
+    const query = this.sys!.GetNarrowPhaseQuery();
+    for (let i = 0; i < 4 && rest.lengthSq() > 1e-12; i++) {
+      const from = J.RMat44.prototype.sRotationTranslation(this.quat(q), this.rvec(at));
+      const cast = new J.RShapeCast(mb.shape, this.vec2({ x: 1, y: 1, z: 1 }), from, this.vec(rest));
+      s.castHit.Reset();
+      query.CastShape(cast, s.cast, s.rZero, s.castHit, s.monitorBp, s.monitorOl, s.castFilter, s.shapeAll);
+      J.destroy(cast);
+      if (!s.castHit.HadHit()) {
+        at.add(rest);
+        break;
+      }
+      const hit = s.castHit.mHit;
+      const axis = hit.mPenetrationAxis;
+      const n = new THREE.Vector3(-axis.GetX(), -axis.GetY(), -axis.GetZ()).normalize(); // out of what was hit
+      const len = rest.length();
+      const dir = rest.clone().divideScalar(len);
+      const into = -dir.dot(n);
+      const travel = Math.max(0, hit.mFraction * len - (into > 1e-3 ? MONITOR_SKIN / into : 0));
+      at.addScaledVector(dir, travel);
+      rest = dir.multiplyScalar(len - travel);
+      const dn = rest.dot(n);
+      if (dn < 0) rest.addScaledVector(n, -dn); // keep only the part along the surface
+    }
+    this.castIgnore = -1;
+    return at.sub(start);
   }
 
   // ------------------------------------------------------------ for the rest of the viewer
@@ -627,7 +950,7 @@ export class Physics {
       }
     }
     for (const mb of this.monitorBodies.values()) {
-      const t = mb.body.translation();
+      const t = this.pos(mb.body);
       out.push(new THREE.Vector4(t.x + mb.offset.x, t.y + mb.offset.y, t.z + mb.offset.z, 0.2));
     }
     return out;
@@ -638,7 +961,7 @@ export class Physics {
     const out: Toucher[] = [];
     const pl = this.player;
     if (pl) {
-      const t = pl.body.translation();
+      const t = toV(pl.character.GetPosition());
       out.push({ a: new THREE.Vector3(t.x, t.y - pl.half, t.z), b: new THREE.Vector3(t.x, t.y + pl.half, t.z), r: pl.r });
     }
     for (const l of this.loose) {
@@ -656,16 +979,18 @@ export class Physics {
 
   /** Puts every loose object and monitor back where the room file has them. */
   reset() {
+    if (!this.bi) return;
     for (const l of this.loose) {
       const b = l.bodies[0];
-      b.setTranslation(l.rest[0].p, true);
-      b.setRotation(l.rest[0].q, true);
-      b.setLinvel({ x: 0, y: 0, z: 0 }, true);
-      b.setAngvel({ x: 0, y: 0, z: 0 }, true);
+      this.setPose(b, l.rest[0].p, l.rest[0].q);
+      this.setVelocities(b, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 });
     }
     for (const arm of this.arms) {
       arm.reset();
-      for (const side of arm.sides) this.monitorBodies.get(side)?.body.setTranslation(arm.monitorAt(side, side.t), true);
+      for (const side of arm.sides) {
+        const mb = this.monitorBodies.get(side);
+        if (mb) this.bi.SetPosition(mb.body.GetID(), this.rvec(arm.monitorAt(side, side.t)), this.J!.EActivation_Activate);
+      }
     }
     this.grab = null;
     this.sync();
@@ -689,12 +1014,12 @@ export class Physics {
   }
 
   private save() {
-    if (!this.world || !this.dirty) return;
+    if (!this.sys || !this.dirty) return;
     this.dirty = false;
     const data: { rest: string; loose: Record<string, number[][]>; arms: Record<string, number[][]> } = { rest: this.restKey, loose: {}, arms: {} };
     for (const l of this.loose) {
       data.loose[l.src.path] = l.bodies.map((b) => {
-        const t = b.translation(), q = b.rotation();
+        const t = this.pos(b), q = this.rot(b);
         return [t.x, t.y, t.z, q.x, q.y, q.z, q.w].map((v) => Math.round(v * 1e5) / 1e5);
       });
     }
@@ -719,8 +1044,7 @@ export class Physics {
       if (!saved || saved.length !== l.bodies.length) continue;
       l.bodies.forEach((b, i) => {
         const [x, y, z, qx, qy, qz, qw] = saved[i];
-        b.setTranslation({ x, y, z }, true);
-        b.setRotation({ x: qx, y: qy, z: qz, w: qw }, true);
+        this.setPose(b, new THREE.Vector3(x, y, z), new THREE.Quaternion(qx, qy, qz, qw));
       });
     }
     for (const a of this.arms) {
@@ -732,7 +1056,8 @@ export class Physics {
         s.t.set(v[0], v[1], v[2]);
         s.E.set(v[3], 0, v[4]);
         a.pose(s);
-        this.monitorBodies.get(s)?.body.setTranslation(a.monitorAt(s, s.t), true);
+        const mb = this.monitorBodies.get(s);
+        if (mb) this.bi!.SetPosition(mb.body.GetID(), this.rvec(a.monitorAt(s, s.t)), this.J!.EActivation_Activate);
       });
     }
     // the monitors moved: so did their followers' matrices
@@ -744,7 +1069,7 @@ export class Physics {
   /** With the helpers on (B key): the colliders as wireframes. */
   private drawDebug() {
     const helpers = this.viewer.helpers;
-    if (!helpers.visible || !this.world) {
+    if (!helpers.visible || !this.sys) {
       if (this.debugLines) this.debugLines.visible = false;
       return;
     }
@@ -755,11 +1080,100 @@ export class Physics {
     }
     if (this.debugLines.parent !== helpers) helpers.add(this.debugLines);
     this.debugLines.visible = true;
-    const { vertices, colors } = this.world.debugRender();
+    let n = 0;
+    for (const d of this.debugShapes) n += d.segments.length;
+    const pos = new Float32Array(n), col = new Float32Array(n);
+    const m = new THREE.Matrix4(), v = new THREE.Vector3();
+    let o = 0;
+    for (const d of this.debugShapes) {
+      if (d.body) m.compose(this.pos(d.body), this.rot(d.body), new THREE.Vector3(1, 1, 1));
+      else if (this.player) m.makeTranslation(toV(this.player.character.GetPosition()));
+      else m.identity();
+      const still = d.body?.IsStatic();
+      for (let i = 0; i < d.segments.length; i += 3, o += 3) {
+        v.set(d.segments[i], d.segments[i + 1], d.segments[i + 2]);
+        if (!still) v.applyMatrix4(m);
+        pos[o] = v.x;
+        pos[o + 1] = v.y;
+        pos[o + 2] = v.z;
+        col[o] = d.color[0];
+        col[o + 1] = d.color[1];
+        col[o + 2] = d.color[2];
+      }
+    }
     const geo = this.debugLines.geometry;
-    geo.setAttribute('position', new THREE.BufferAttribute(vertices, 3));
-    geo.setAttribute('color', new THREE.BufferAttribute(colors, 4));
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
   }
+}
+
+function idOf(body: Jolt.Body) {
+  return body.GetID().GetIndexAndSequenceNumber();
+}
+
+function toV(v: { GetX(): number; GetY(): number; GetZ(): number }) {
+  return new THREE.Vector3(v.GetX(), v.GetY(), v.GetZ());
+}
+
+/** Jolt wants box half extents at least as large as the corner rounding. */
+function clampHalf(h: THREE.Vector3) {
+  return new THREE.Vector3(Math.max(h.x, 1e-4), Math.max(h.y, 1e-4), Math.max(h.z, 1e-4));
+}
+
+function radiusFor(h: THREE.Vector3) {
+  return Math.min(CONVEX_RADIUS, 0.5 * Math.max(Math.min(h.x, h.y, h.z), 1e-4));
+}
+
+type WireSource =
+  | Shape
+  | { kind: 'sphere'; r: number; at: THREE.Vector3 }
+  | { kind: 'cylinder'; r: number; hh: number; at: THREE.Vector3 }
+  | { kind: 'capsule'; r: number; hh: number; at: THREE.Vector3 };
+
+/**
+ * Line segments (x, y, z pairs) outlining a collider in its body's frame. Statics
+ * are built at the body pose they get, so theirs are in world space.
+ */
+function wireOf(s: WireSource, p?: THREE.Vector3, q?: THREE.Quaternion): Float32Array {
+  let geo: THREE.BufferGeometry;
+  const m = new THREE.Matrix4();
+  if (s.kind === 'box') {
+    geo = new THREE.EdgesGeometry(new THREE.BoxGeometry(s.half.x * 2, s.half.y * 2, s.half.z * 2));
+    m.compose(s.center, s.quat, new THREE.Vector3(1, 1, 1)); // the box's own frame inside its body
+    if (p) m.identity().compose(p, q!, new THREE.Vector3(1, 1, 1)); // a static: its body sits at the box
+  } else if (s.kind === 'hull') {
+    const pts: THREE.Vector3[] = [];
+    for (let i = 0; i < s.points.length; i += 3) pts.push(new THREE.Vector3(s.points[i], s.points[i + 1], s.points[i + 2]));
+    geo = new THREE.EdgesGeometry(new ConvexGeometry(pts));
+  } else if (s.kind === 'mesh') {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(s.vertices, 3));
+    g.setIndex(new THREE.BufferAttribute(s.indices, 1));
+    geo = new THREE.WireframeGeometry(g);
+  } else if (s.kind === 'sphere') {
+    geo = new THREE.WireframeGeometry(new THREE.SphereGeometry(s.r, 12, 8));
+    m.makeTranslation(s.at);
+  } else if (s.kind === 'cylinder') {
+    geo = new THREE.EdgesGeometry(new THREE.CylinderGeometry(s.r, s.r, s.hh * 2, 16));
+    m.makeTranslation(s.at);
+  } else {
+    geo = new THREE.WireframeGeometry(new THREE.CapsuleGeometry(s.r, s.hh * 2, 3, 10));
+    m.makeTranslation(s.at);
+  }
+  geo.applyMatrix4(m);
+  const out = new Float32Array(geo.getAttribute('position').array);
+  geo.dispose();
+  return out;
+}
+
+function concat(parts: Float32Array[]) {
+  const out = new Float32Array(parts.reduce((a, p) => a + p.length, 0));
+  let o = 0;
+  for (const p of parts) {
+    out.set(p, o);
+    o += p.length;
+  }
+  return out;
 }
 
 function ballCentre(l: Loose) {

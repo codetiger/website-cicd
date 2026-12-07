@@ -233,18 +233,20 @@ Everything is driven from the room files; `src/interaction/` has no room ids in 
   swings, and it settles into the generator's folds), colliding with the wall and the boxes of
   the objects in `cloth.colliders` (on the half or an ancestor). Closing curtains dims the
   baked skylight.
-- **Physics** (`src/physics/`, [Rapier](https://rapier.rs), loaded after the first frame):
+- **Physics** (`src/physics/`, [Jolt Physics](https://github.com/jrouwe/JoltPhysics) as
+  [jolt-physics](https://github.com/jrouwe/JoltPhysics.js) WebAssembly, loaded after the first frame):
   - Every static mesh is a box collider in its own frame; `collider:` on a node replaces its
     subtree with one `box`, a convex `hull` or a triangle `mesh`, or `none` (cords). The node
-    `floor` is its own group, so a chair's casters roll on it without friction.
+    `floor` is its own group, so a chair's casters roll on it without friction. Each static
+    collider is its own body, filtered by group and mask (Jolt's object layers).
   - Things that move by themselves (drawer, fan rotor, AC vane, rockers, monitors) are
     kinematic bodies that follow them, so they push loose things.
   - `physics: { body: dynamic, mass, ... }` makes a loose object: a ball (`shape: sphere`) or a
     box per mesh (`parts`). `planar` keeps it upright on the floor, turning about the vertical
     only (a chair on casters); with `swivel` the generator's `base` child keeps its heading
     while the `swivel` child (the seat) turns with the body. `damping` is its rolling resistance.
-  - The walker is a capsule moved by a character controller: it slides along walls and
-    furniture and pushes loose things. Curtains give way to the walker and to loose objects.
+  - The walker is a capsule moved by a virtual character (`CharacterVirtual`): it slides
+    along walls and furniture and pushes loose things. Curtains give way to the walker and to loose objects.
   - Holding: press and drag a loose object, a monitor or a curtain (or hold the button / finger
     still for a moment). A loose object is pulled by a spring at the point you hold (a chair
     follows the pointer across the floor); a ball is carried and keeps its speed when you let

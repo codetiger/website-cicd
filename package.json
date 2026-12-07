@@ -16,7 +16,7 @@
     "site": "./scripts/build.sh"
   },
   "dependencies": {
-    "@dimforge/rapier3d-compat": "^0.21.0",
+    "jolt-physics": "^1.1.2",
     "suncalc": "^2.1.4",
     "three": "^0.187.0",
     "three-bvh-csg": "^0.0.19",
