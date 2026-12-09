@@ -10,3 +10,7 @@ node_modules/
 # Local renders, OS
 .renders/
 .DS_Store
+
+# Raw clothing sources (too large / unlicensed for the repo); fit scripts write tshirt/ and jeans/
+human/assets/clothes/Male_Tshirt/
+human/assets/clothes/t-shirt-jeans/

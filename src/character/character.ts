@@ -98,11 +98,13 @@ export class CharacterView {
   }
 }
 
+const DEFAULT_CHARACTER = 'harishankar';
+
 /** The character's clips (made by `npm run motions`); none if the file is missing or stale. */
-async function loadMotions(data: RagdollData): Promise<BehaviourMotions> {
+async function loadMotions(name: string, data: RagdollData): Promise<BehaviourMotions> {
   try {
-    const res = await fetch(`${import.meta.env.BASE_URL}humans/buddy.motions.json`);
-    if (!res.ok) throw new Error(`humans/buddy.motions.json: ${res.status}`);
+    const res = await fetch(`${import.meta.env.BASE_URL}humans/${name}.motions.json`);
+    if (!res.ok) throw new Error(`humans/${name}.motions.json: ${res.status}`);
     const m = motionsFor((await res.json()) as MotionsFile, data);
     return m as BehaviourMotions; // by name: idle, flail, getupBack, getupFront, turnLeft, turnRight, walk
   } catch (e) {
@@ -156,12 +158,12 @@ export function standInFront(camera: THREE.Camera, canStand: (at: THREE.Vector3)
  */
 export async function startSandbox(viewer: Viewer, interactions: Interactions) {
   const { physics, sound } = interactions;
-  const view = await loadCharacter(`${import.meta.env.BASE_URL}humans/buddy.glb`);
+  const view = await loadCharacter(`${import.meta.env.BASE_URL}humans/${DEFAULT_CHARACTER}.glb`);
   viewer.addDynamic(view.root);
   physics.onCharacterMoved = () => view.update(physics);
   while (!physics.ready) await new Promise((r) => setTimeout(r, 100));
   const mode = new URLSearchParams(location.search).get('character');
-  const controller = mode === 'limp' ? undefined : new BehaviourController(mode === 'procedural' ? {} : await loadMotions(view.data));
+  const controller = mode === 'limp' ? undefined : new BehaviourController(mode === 'procedural' ? {} : await loadMotions(DEFAULT_CHARACTER, view.data));
   if (controller) {
     controller.eyeOffset.copy(view.eyeOffset);
     const face = new Face(view.root);
@@ -207,7 +209,7 @@ export async function startSandbox(viewer: Viewer, interactions: Interactions) {
       return true;
     };
   }
-  const spawn = () => physics.setCharacter({ data: view.data, spawn: standInFront(viewer.camera, (at) => physics.canStand(at)), hint: 'Buddy', controller });
+  const spawn = () => physics.setCharacter({ data: view.data, spawn: standInFront(viewer.camera, (at) => physics.canStand(at)), hint: 'Harishankar', controller });
   spawn();
   viewer.requestRender();
   window.addEventListener('keydown', (e) => {

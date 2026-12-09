@@ -116,14 +116,38 @@ def write_glb(r: Rigged, path: str | Path, name: str = "human") -> int:
     ibm = b.accessor(np.transpose(r.inverse_bind, (0, 2, 1)).reshape(-1, 16), FLOAT, "MAT4")  # column-major
     nodes.append({"name": name, "mesh": 0, "skin": 0})
 
-    materials = [
-        {"name": m, "pbrMetallicRoughness": {
-            "baseColorFactor": [*r.materials[m]["color"], 1.0],
-            "metallicFactor": r.materials[m]["metal"],
-            "roughnessFactor": r.materials[m]["rough"]}}
-        for m in material_names
-    ]
-    gltf = {
+    images: list[dict] = []
+    textures: list[dict] = []
+
+    def add_texture(raw: bytes, mime: str = "image/png") -> int:
+        bv = b.view(raw)
+        img_idx = len(images)
+        images.append({"bufferView": bv, "mimeType": mime})
+        tex_idx = len(textures)
+        textures.append({"sampler": 0, "source": img_idx})
+        return tex_idx
+
+    materials = []
+    for m in material_names:
+        md = r.materials[m]
+        pbr: dict = {
+            "baseColorFactor": [*md["color"], 1.0],
+            "metallicFactor": md["metal"],
+            "roughnessFactor": md["rough"],
+        }
+        if md.get("base_color_img"):
+            pbr["baseColorTexture"] = {"index": add_texture(md["base_color_img"], md.get("base_color_mime", "image/png"))}
+        mat: dict = {"name": m, "pbrMetallicRoughness": pbr}
+        if md.get("normal_img"):
+            mat["normalTexture"] = {
+                "index": add_texture(md["normal_img"], md.get("normal_mime", "image/png")),
+                "scale": float(md.get("normal_scale", 1.0)),
+            }
+        if md.get("double_sided"):
+            mat["doubleSided"] = True
+        materials.append(mat)
+
+    gltf: dict = {
         "asset": {"version": "2.0", "generator": "humangen", "extras": r.extras},
         "scene": 0,
         "scenes": [{"name": name, "nodes": [root, len(nodes) - 1]}],
@@ -135,6 +159,10 @@ def write_glb(r: Rigged, path: str | Path, name: str = "human") -> int:
         "bufferViews": b.views,
         "buffers": [{"byteLength": len(b.data)}],
     }
+    if textures:
+        gltf["samplers"] = [{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497}]
+        gltf["images"] = images
+        gltf["textures"] = textures
 
     js = json.dumps(gltf, separators=(",", ":")).encode()
     js += b" " * (-len(js) % 4)

@@ -157,3 +157,6 @@ export:
   skin: "#8c6452"       # white-balanced medium brown from close-up photos
   eyes: "#1e140e"       # very dark brown irises
   ragdoll: true
+outfit:
+  tshirt: "#4a3222"     # dark brown crew-neck T-shirt
+  pants: "#2b4263"      # classic indigo denim jeans

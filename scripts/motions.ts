@@ -18,15 +18,17 @@
 // A `cycle` clip (walking) moves forward as it plays: its pelvis track keeps only the bob and
 // sway (the travel taken out), and the file has its speed, for the walker to move it along a path.
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import { ragdollOf, type RagdollData } from '../src/physics/ragdoll';
 import { worldPose } from '../src/character/motion';
 
-const ROOT = resolve(import.meta.dirname, '..');
-const GLB = resolve(ROOT, 'public/humans/buddy.glb');
-const OUT = resolve(ROOT, 'public/humans/buddy.motions.json');
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const NAME = process.argv[2] ?? 'harishankar';
+const GLB = resolve(ROOT, `public/humans/${NAME}.glb`);
+const OUT = resolve(ROOT, `public/humans/${NAME}.motions.json`);
 
 /**
  * name in the output: Mixamo file in human/clips/ (the clip's name and description on

@@ -195,15 +195,59 @@ def build(person: Person) -> Rigged:
     }
     if ragdoll:
         extras["ragdoll"] = ragdoll
+
+    positions = v_rest[src]
+    uvs = np.stack([uv[uv_src, 0], 1 - uv[uv_src, 1]], 1)
+    j_out = joints[src]
+    w_out = weights[src]
+    ref_out = points(posed_vertices)[src]
+    v_src = src
+
+    if person.outfit.tshirt or person.outfit.pants:
+        from .clothing import build_outfit
+
+        garments, culled = build_outfit(
+            v_rest,
+            w_all,
+            i_all,
+            len(model.bone_labels),
+            model.base_mesh_vertex_indices.cpu().numpy(),
+            k,
+            tshirt_color=person.outfit.tshirt,
+            pants_color=person.outfit.pants,
+        )
+        extras["licence"] += "; clothes: fitted from assets/clothes/t-shirt-jeans"
+        # Cull covered interior skin triangles so body skin never pokes through garments
+        if "skin" in primitives and culled.any():
+            skin_tri = primitives["skin"]
+            keep = ~culled[src[skin_tri]].all(axis=1)
+            primitives["skin"] = skin_tri[keep]
+
+        # Append each garment's vertices, skin weights, and primitive indices
+        for g in garments:
+            base_idx = len(positions)
+            positions = np.vstack([positions, g.positions])
+            normals = np.vstack([normals, g.normals])
+            uvs = np.vstack([uvs, g.uvs])
+            colors = np.vstack([colors, g.colors])
+            j_out = np.vstack([j_out, g.joints])
+            w_out = np.vstack([w_out, g.weights])
+            primitives[g.name] = g.faces + np.uint32(base_idx)
+            materials[g.name] = g.material
+            if len(deltas):
+                deltas = np.concatenate([deltas, np.zeros((len(deltas), len(g.positions), 3), dtype=deltas.dtype)], axis=1)
+            v_src = np.concatenate([v_src, np.full(len(g.positions), -1, dtype=v_src.dtype)])
+            ref_out = np.vstack([ref_out, g.positions])
+
     return Rigged(
-        positions=v_rest[src],
+        positions=positions,
         normals=normals,
-        uvs=np.stack([uv[uv_src, 0], 1 - uv[uv_src, 1]], 1),
+        uvs=uvs,
         colors=colors,
         primitives=primitives,
         materials={m: materials[m] for m in primitives},
-        joints=joints[src],
-        weights=weights[src],
+        joints=j_out,
+        weights=w_out,
         bones=list(model.bone_labels),
         parents=parents,
         local=local,
@@ -212,8 +256,8 @@ def build(person: Person) -> Rigged:
         morph_names=names,
         morphs=deltas,
         morph_weights=mw,
-        vertex_source=src,
-        reference=points(posed_vertices)[src],
+        vertex_source=v_src,
+        reference=ref_out,
         extras=extras,
     )
 

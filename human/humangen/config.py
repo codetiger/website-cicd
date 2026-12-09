@@ -36,6 +36,12 @@ class Export:
     ragdoll: bool = False  # add a Jolt ragdoll (parts, masses, joint limits from ragdoll.yaml) to the .glb; rig mixamo
 
 
+@dataclasses.dataclass
+class Outfit:
+    tshirt: str | None = None  # crew-neck short-sleeve T-shirt hex colour (omit for none)
+    pants: str | None = None  # full-length pants hex colour (omit for none)
+
+
 EXPORT_CHOICES = {"expressions": ("morphs", "bake"), "influences": (4, 8)}
 
 
@@ -46,6 +52,7 @@ class Person:
     values: dict[str, dict]  # sparse, config units
     export: Export
     seed_text: str  # the file, for the output hash
+    outfit: Outfit = dataclasses.field(default_factory=Outfit)
 
 
 @dataclasses.dataclass
@@ -100,7 +107,7 @@ def validate(path: str | Path, text: str, data: dict, lines: dict, space: ParamS
 
     if not isinstance(data, dict):
         raise ConfigError([Issue("error", "expected a mapping at the top level", str(path))])
-    known_top = {"version", "rig", "export", *SECTIONS}
+    known_top = {"version", "rig", "export", "outfit", *SECTIONS}
     for k in data:
         if k not in known_top:
             error(f"unknown key {k!r}{_hint(k, known_top)}", k)
@@ -151,13 +158,26 @@ def validate(path: str | Path, text: str, data: dict, lines: dict, space: ParamS
         else:
             setattr(exp, k, v)
 
+    outfit = Outfit()
+    raw_outfit = data.get("outfit") or {}
+    if not isinstance(raw_outfit, dict):
+        error("outfit must be a mapping", "outfit")
+        raw_outfit = {}
+    for k, v in raw_outfit.items():
+        if not hasattr(outfit, k):
+            error(f"unknown outfit option {k!r}{_hint(k, Outfit.__dataclass_fields__)}", "outfit", k)
+        elif v is not None and not (isinstance(v, str) and HEX.match(v)):
+            error(f'outfit.{k} must be a colour like "#b58246"', "outfit", k)
+        else:
+            setattr(outfit, k, v)
+
     ph = values.get("phenotype", {})
     if any(k in ph for k in ("african", "asian", "caucasian")) and sum(
         ph.get(k, 0.5) for k in ("african", "asian", "caucasian")
     ) == 0:
         warn("african, asian and caucasian are all 0: Anny treats that as an even mix", "phenotype")
 
-    return Person(path, rig, values, exp, text), issues
+    return Person(path, rig, values, exp, text, outfit), issues
 
 
 def load(path: str | Path) -> Person:

@@ -90,6 +90,28 @@ def run() -> int:
         ok(magic == b"glTF" and version == 2 and total == size == len(raw) and views_fit, f"header, chunks and views fit ({size / 1e6:.1f} MB)")
         ok(len(doc["skins"][0]["joints"]) == len(model.bone_labels), f"{len(doc['nodes']) - 1} bone nodes + mesh node")
 
+        clothed = build(load(HERE / "people" / "harishankar.yaml"))
+        cpath = Path(d) / "clothed.glb"
+        csize = write_glb(clothed, cpath)
+        craw = cpath.read_bytes()
+        cmagic, cver, ctot = struct.unpack("<4sII", craw[:12])
+        cjlen, _ = struct.unpack("<I4s", craw[12:20])
+        cdoc = json.loads(craw[20 : 20 + cjlen])
+        cblen, _ = struct.unpack("<I4s", craw[20 + cjlen : 28 + cjlen])
+        cviews_fit = all(v["byteOffset"] + v["byteLength"] <= cblen for v in cdoc["bufferViews"])
+        mats = {m["name"] for m in cdoc["materials"]}
+        pants_v = clothed.positions[np.unique(clothed.primitives["pants"])]
+        tshirt_v = clothed.positions[np.unique(clothed.primitives["tshirt"])]
+        bounds_ok = (
+            pants_v[:, 1].min() < 0.15 and pants_v[:, 1].max() > 0.95
+            and tshirt_v[:, 1].min() < 1.08 and tshirt_v[:, 1].max() > 1.45
+        )
+        ok(
+            cmagic == b"glTF" and cver == 2 and ctot == csize == len(craw) and cviews_fit
+            and {"tshirt", "pants"} <= mats and len(cdoc.get("textures", [])) >= 4 and bounds_ok,
+            f"clothed glb valid ({csize / 1e6:.1f} MB, {len(cdoc.get('textures', []))} textures, mats={sorted(mats)})",
+        )
+
     print("ragdoll")
     import math
 

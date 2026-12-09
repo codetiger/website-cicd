@@ -106,6 +106,10 @@ def cmd_catalog(args) -> int:
                 "eyes": {"type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "description": "iris colour"},
                 "ragdoll": {"type": "boolean", "description": "add a Jolt ragdoll from ragdoll.yaml (rig mixamo)"},
             }},
+            "outfit": {"type": "object", "additionalProperties": False, "properties": {
+                "tshirt": {"type": ["string", "null"], "pattern": "^#[0-9a-fA-F]{6}$", "description": "crew-neck short-sleeve T-shirt colour"},
+                "pants": {"type": ["string", "null"], "pattern": "^#[0-9a-fA-F]{6}$", "description": "full-length pants colour"},
+            }},
         },
     }
     (HERE / "params.schema.json").write_text(json.dumps(schema, indent=1) + "\n")

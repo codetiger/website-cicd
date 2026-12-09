@@ -3450,6 +3450,28 @@
      "description": "add a Jolt ragdoll from ragdoll.yaml (rig mixamo)"
     }
    }
+  },
+  "outfit": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "tshirt": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "pattern": "^#[0-9a-fA-F]{6}$",
+     "description": "crew-neck short-sleeve T-shirt colour"
+    },
+    "pants": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "pattern": "^#[0-9a-fA-F]{6}$",
+     "description": "full-length pants colour"
+    }
+   }
   }
  }
 }
