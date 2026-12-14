@@ -191,6 +191,57 @@ function replaceOnce(src: string, from: string, to: string): string {
  * own back-side test sits inside LTC_Evaluate, after the LTC table lookups, and saves
  * almost nothing.
  */
+/**
+ * Roughness from which a material counts as matte (ROOM_MATTE): its direct light from
+ * the spots and strips is worked out without the specular lobe's shape. At this
+ * roughness the lobe is wide and weak (a dielectric reflects ~4%), so it is taken as
+ * a Lambertian layer of the same strength: the light is the same, only its slight lean
+ * towards grazing views is lost. Saves GGX for each spot and, for each strip, the LTC
+ * specular (two texture reads and a polygon integral); the diffuse integral is kept,
+ * so the strips still light as long lines.
+ */
+const MATTE_ROUGHNESS = 0.7;
+
+/** Whether a material can take ROOM_MATTE: rough, dielectric, a single layer. */
+function isMatte(mat: THREE.MeshStandardMaterial): boolean {
+  const pm = mat as THREE.MeshPhysicalMaterial;
+  return (
+    mat.roughness >= MATTE_ROUGHNESS &&
+    mat.metalness <= 0.05 &&
+    !mat.roughnessMap &&
+    !mat.metalnessMap &&
+    !mat.userData.glass &&
+    !(pm.clearcoat > 0) &&
+    !(pm.sheen > 0) &&
+    !(pm.transmission > 0) &&
+    !(pm.iridescence > 0) &&
+    !(pm.anisotropy > 0)
+  );
+}
+
+const MATTE_GLSL = /* glsl */ `
+#ifdef ROOM_MATTE
+// A light's irradiance on a matte surface: the base takes what the coat doesn't reflect.
+void roomMatteDirect( vec3 irradiance, const in PhysicalMaterial material, inout ReflectedLight reflectedLight ) {
+  reflectedLight.directDiffuse += irradiance * BRDF_Lambert( material.diffuseContribution * ( 1.0 - material.specularColor ) );
+  reflectedLight.directSpecular += irradiance * BRDF_Lambert( material.specularColor );
+}
+#if NUM_RECT_AREA_LIGHTS > 0
+// A strip on a matte surface: its exact form factor, as three's diffuse term.
+void roomMatteRect( const in RectAreaLight light, vec3 p, vec3 n, vec3 v, const in PhysicalMaterial material, inout ReflectedLight reflectedLight ) {
+  vec3 q[ 4 ];
+  q[ 0 ] = light.position + light.halfWidth - light.halfHeight;
+  q[ 1 ] = light.position - light.halfWidth - light.halfHeight;
+  q[ 2 ] = light.position - light.halfWidth + light.halfHeight;
+  q[ 3 ] = light.position + light.halfWidth + light.halfHeight;
+  vec3 e = light.color * LTC_Evaluate( n, v, p, mat3( 1.0 ), q );
+  reflectedLight.directDiffuse += e * material.diffuseContribution;
+  reflectedLight.directSpecular += e * material.specularColor;
+}
+#endif
+#endif
+`;
+
 function patchLightLoops(): string {
   // the loose things' shadows on this pixel are worked out here: a static surface off the
   // atlas (on it they are in the occlusion map; moving things don't take them). Here the
@@ -215,8 +266,13 @@ float roomCastersDown = roomCastersHere
 #ifdef ROOM_CASTERS
 \t\tdirectLight.color *= roomCastersDown;
 #endif
+#ifdef ROOM_MATTE
+\t\tif ( directLight.visible ) roomMatteDirect( directLight.color * saturate( dot( geometryNormal, directLight.direction ) ), material, reflectedLight );
+#else
 \t\tif ( directLight.visible ) ` +
-    chunk.slice(spotCall);
+    direct +
+    '\n#endif' +
+    chunk.slice(spotCall + direct.length);
   const rectCall = 'RE_Direct_RectArea( rectAreaLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );';
   return replaceOnce(
     chunk,
@@ -224,7 +280,11 @@ float roomCastersDown = roomCastersHere
     `rectAreaLight.color *= sampleRoomShadowMask( uRectShadowChan[ i ] );
 \t\tif ( any( greaterThan( rectAreaLight.color, vec3( 0.0 ) ) ) && roomRectReaches( rectAreaLight.position,
 \t\t\trectAreaLight.halfWidth, rectAreaLight.halfHeight, geometryPosition, geometryNormal, geometryClearcoatNormal ) ) {
+#ifdef ROOM_MATTE
+\t\t\troomMatteRect( rectAreaLight, geometryPosition, geometryNormal, geometryViewDir, material, reflectedLight );
+#else
 \t\t\t${rectCall}
+#endif
 \t\t}`,
   );
 }
@@ -252,6 +312,8 @@ float roomCastersDown = roomCastersHere
  *     hold them: on static surfaces outside the atlas (the mattress, the cushions), from
  *     the downlights as one light overhead. Only the materials drawn on such surfaces
  *     get that code (ROOM_CASTERS).
+ *  9. Matte materials (walls, ceiling, curtains, rubber, paper): cheaper direct light
+ *     from the spots and strips, their specular taken as Lambertian (ROOM_MATTE).
  */
 export function patchRoomMaterials(root: THREE.Object3D, uniforms: RoomShaderUniforms) {
   const giGroups = Math.max(0, Math.min(MAX_GI_GROUPS, Math.round(uniforms.uRoomGiGroupCount.value)));
@@ -293,7 +355,8 @@ export function patchRoomMaterials(root: THREE.Object3D, uniforms: RoomShaderUni
       const detail = !(mat as THREE.MeshStandardMaterial).map && !mat.userData.glass;
       const bevel = bevelled.has(mat);
       const casters = outsideAtlas.has(mat);
-      const defines = `${detail ? '#define ROOM_DETAIL\n' : ''}${bevel ? '#define ROOM_BEVEL\n' : ''}${casters ? '#define ROOM_CASTERS\n' : ''}`;
+      const matte = isMatte(mat as THREE.MeshStandardMaterial);
+      const defines = `${detail ? '#define ROOM_DETAIL\n' : ''}${bevel ? '#define ROOM_BEVEL\n' : ''}${casters ? '#define ROOM_CASTERS\n' : ''}${matte ? '#define ROOM_MATTE\n' : ''}`;
       const prevCompile = mat.onBeforeCompile;
       mat.onBeforeCompile = (shader, renderer) => {
         prevCompile?.call(mat, shader, renderer);
@@ -565,6 +628,8 @@ if ( uRoomBoxEnabled > 0.5 ) {
           )
           // 2. Inject per-circuit baked shadowmasks into SpotLight & RectAreaLight loops.
           .replace('#include <lights_fragment_begin>', patchedLightsBegin)
+          // 9. Matte materials: the direct light's specular as a second, Lambertian layer
+          .replace('#include <lights_physical_pars_fragment>', `#include <lights_physical_pars_fragment>\n${MATTE_GLSL}`)
           // 3. The probe keeps supplying specular; the baked GI replaces its diffuse term.
           .replace(
             'iblIrradiance += getIBLIrradiance( geometryNormal );',
@@ -680,7 +745,7 @@ if ( roomAtlasGi ) {
 }`,
           );
       };
-      mat.customProgramCacheKey = () => `room-box-env-surf-ao-sm-gi-occ-bevel-giatlas-occmap-v11-${giGroups}-${detail ? 'detail' : 'plain'}-${bevel ? 'bevel' : 'sharp'}${casters ? '-casters' : ''}`;
+      mat.customProgramCacheKey = () => `room-box-env-surf-ao-sm-gi-occ-bevel-giatlas-occmap-v11-${giGroups}-${detail ? 'detail' : 'plain'}-${bevel ? 'bevel' : 'sharp'}${casters ? '-casters' : ''}${matte ? '-matte' : ''}`;
       mat.needsUpdate = true;
     }
   });

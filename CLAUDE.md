@@ -205,6 +205,9 @@ added to its repo and its private key appended to one of these secrets. Other se
   $schema=../component.schema.json`, has `component:` matching its listed name, and a `note:`
   with the item's ID (D1, W1, F1…). Inside a component, use its `params`, not room `vars`.
   Reuse the two laminate materials (`#AB9B91`, `#F5F4F0`) instead of adding near-duplicates.
+  A material with `rough` ≥ 0.7 and no metal, clearcoat or sheen is matte (`ROOM_MATTE` in
+  `roomShaders.ts`): its direct light skips the specular lobe's shape, which is cheaper. Cupboard
+  insides and the inner sides of doors and drawer fronts are matte white (`cupboardWhite`, `deskInner`).
 - In dev, `window.viewer` and `window.interactions` are exposed for the console. Switch
   state and moved objects persist in localStorage (`voxelroom:electrical:v1`,
   `voxelroom:physics:v1`).

@@ -62,7 +62,7 @@ params:
   rodDrop: "2.5in"  # hanging rod centre under the top board (assumed)
 materials:
   laminate:      { base: "#AB9B91", rough: 0.55, clearcoat: 0.1 }   # F9 / F1.6 same laminate as the desk
-  cupboardWhite: { base: "#f5f4f0", rough: 0.45, clearcoat: 0.15 }  # white laminate inside (assumed, as F10, F11)
+  cupboardWhite: { base: "#f5f4f0", rough: 0.8 }                    # matte white laminate: inside, and the doors' and drawer fronts' inner sides
   mica:          { base: "#f5f4f0", rough: 0.06, clearcoat: 1, clearcoatRough: 0.04 } # glossy white mica: drawer and door fronts (as F1.8)
   bandMetal:     { base: "#d2b990", metal: 0.92, rough: 0.6 }       # frosted metallic, halfway between gold and a darker laminate shade
   goldHandle:    { base: "#d6ad5c", metal: 1, rough: 0.28 }         # metallic gold fin handles and drawer handles (drawer handle colour assumed)
@@ -168,6 +168,7 @@ children:
                 geo: { box: { size: ["$a - 2 * $packer - $extraL - 6mm", $drawerH, $ply] } }
                 at: [0, "$drawerH / 2", "-$ply / 2"]
                 mat: mica
+                faces: { back: cupboardWhite }
               - id: pull
                 note: fold-down flush handle, centred on the front; the flap lies flat in its frame (lift it from the bottom edge)
                 at: [0, "$drawerH / 2", 0]
@@ -275,6 +276,7 @@ children:
                 id: panel
                 geo: { box: { size: [$dw, "$y1 - $y0", $doorT] } }   # flat box: bakes like the frame (a rounded edge would take the curved-surface bake path)
                 mat: laminate
+                faces: { back: cupboardWhite }
               - &patch
                 id: patch
                 geo: { box: { size: [$dw, $patch, "0.6mm"] } }

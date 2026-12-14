@@ -34,7 +34,7 @@ params:
   swingLast: 90     # how far the last (rightmost) door opens
 materials:
   laminate:      { base: "#AB9B91", rough: 0.55, clearcoat: 0.1 }   # F10 / F1.6 same laminate as the desk
-  cupboardWhite: { base: "#f5f4f0", rough: 0.45, clearcoat: 0.15 }  # white laminate inside (assumed, as F11)
+  cupboardWhite: { base: "#f5f4f0", rough: 0.8 }                    # matte white laminate: inside, and the doors' inner sides
 children:
   - id: bottom
     geo: { box: { size: [$length, $ply, "$depth - $doorT"] } }
@@ -74,3 +74,4 @@ children:
             geo: { box: { size: [$dw, "$height - $seam", $doorT] } }   # flat box so it bakes like the other laminate
             at: ["$hs * $dw / 2", "($height - $seam) / 2", "-$doorT / 2"]
             mat: laminate
+            faces: { back: cupboardWhite }

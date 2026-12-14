@@ -28,7 +28,7 @@ params:
   height: "$ply + $seam + $frontH"
 materials:
   laminate:      { base: "#AB9B91", rough: 0.55, clearcoat: 0.1 }   # F13 / F1.6 same laminate as the desk
-  cupboardWhite: { base: "#f5f4f0", rough: 0.45, clearcoat: 0.15 }  # matte white laminate: the drawer box
+  cupboardWhite: { base: "#f5f4f0", rough: 0.8 }                    # matte white laminate: the drawer box, and the fronts' inner sides
   mica:          { base: "#f5f4f0", rough: 0.06, clearcoat: 1, clearcoatRough: 0.04 } # glossy white mica: drawer and door fronts (as F1.8)
 components:
   drawerKnob: drawerKnob.yaml
@@ -81,6 +81,7 @@ children:
             geo: { box: { size: [$fw, $frontH, $frontT] } }
             at: [0, "$frontH / 2", "-$frontT / 2"]
             mat: mica
+            faces: { back: cupboardWhite }
             children:
               - id: knob
                 use: drawerKnob

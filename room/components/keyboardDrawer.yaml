@@ -30,7 +30,7 @@ params:
   slideH: "27mm"    # slide height (assumed)
   pull: "0in"       # how far the drawer is pulled out
 materials:
-  deskInner: { base: "#f5f4f0", rough: 0.45, clearcoat: 0.15 }   # F1.7 white, same as the desk inside
+  deskInner: { base: "#f5f4f0", rough: 0.8 }                     # F1.7 matte white, same as the desk inside
   slideZinc: { base: "#b9bcc0", metal: 0.9, rough: 0.35 }    # zinc-plated slides
 children:
   # ---- fixed: outer slide members on the desk sides

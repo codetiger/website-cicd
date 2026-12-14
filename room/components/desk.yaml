@@ -19,7 +19,7 @@ params:
   frontT: "0.75in"  # drawer front thickness
 materials:
   laminate:  { base: "#AB9B91", rough: 0.55, clearcoat: 0.1 }                      # F1.6 outer surfaces (same as F9, F10)
-  deskInner: { base: "#f5f4f0", rough: 0.45, clearcoat: 0.15 }                       # F1.7 inside / underside: the room's white laminate
+  deskInner: { base: "#f5f4f0", rough: 0.8 }                                         # F1.7 inside / underside, the fronts' inner sides: the room's matte white laminate
   mica:      { base: "#f5f4f0", rough: 0.06, clearcoat: 1, clearcoatRough: 0.04 } # F1.8 drawer fronts
 components:
   drawerKnob: drawerKnob.yaml
@@ -84,6 +84,7 @@ children:
             geo: { box: { size: ["$drawerW - 0.25in", $fh, $frontT] } }
             at: [0, "$fh / 2", "-$frontT / 2"]
             mat: mica
+            faces: { back: deskInner }
             children:
               - id: handle
                 note: F1.10 one gold knob per drawer, centred, near the top edge
