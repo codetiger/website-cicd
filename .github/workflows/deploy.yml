@@ -57,6 +57,13 @@ jobs:
           # Same, for the place-name label pyramid (manifest.json + base.bin + tileindex.bin + tiles/).
           # Also a repo VARIABLE — empty/unset falls back to build.sh's live-R2 default.
           VISHWAKARMA_LABELS_BASE: ${{ vars.VISHWAKARMA_LABELS_BASE }}
+          # The room's ragdoll character (?character): '1' ships it, anything else leaves its
+          # code and public/humans/ out of the site. Off until it is ready; to turn it on, set
+          # the repo VARIABLE VITE_CHARACTER to 1 (or change the default here).
+          VITE_CHARACTER: ${{ vars.VITE_CHARACTER || '0' }}
+          # Google Tag Manager container added to every page of the site, sub-projects included
+          # (scripts/analytics.mjs). Override with the repo VARIABLE GTM_ID; set it to "off" for none.
+          GTM_ID: ${{ vars.GTM_ID || 'GTM-PX3GQ92P' }}
         run: ./scripts/build.sh
 
       # Bootstrap: create the Direct Upload Pages project on first deploy, then

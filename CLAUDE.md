@@ -49,7 +49,8 @@ git -C projects/blog pull && git add projects/blog       # bump one sub-project,
 
 There is no test suite: `npm run check` and `npm run typecheck` are the checks. Room URL
 params: `?view=plan`, `?cam=x,y,z&look=x,y,z`, `?hide=id,id` (forces a live bake), `?time=18:30`,
-`?bounds`, `?stats`, `?fullres`. Dev only: `?character` stands the ragdoll character in front
+`?bounds`, `?stats`, `?fullres`. Dev only (a build needs `VITE_CHARACTER=1`, which the deploy leaves
+off, so its code and `public/humans/` stay out of the site): `?character` stands the ragdoll character in front
 of you (`src/character/character.ts`; C stands it there again). It stands on motors and
 puppet strings (`src/character/controller.ts`), playing the Mixamo clips;
 `?character=procedural` uses the hand-made poses in `pose.ts`, `?character=limp` none.
@@ -94,6 +95,10 @@ cd human && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
   `VITE_TILE_BASE` / `VITE_LABELS_BASE`, set from `VISHWAKARMA_TILE_BASE` /
   `VISHWAKARMA_LABELS_BASE` (repo variables in CI; defaults in `build.sh`). `VITE_LABELS_BASE`
   must be set or every label 404s. Pages limits: 20,000 files, 25 MiB per file.
+- **Analytics:** `build.sh` runs `scripts/analytics.mjs` on the stitched `dist/`, which adds the
+  Google Tag Manager container `GTM_ID` (set in `deploy.yml`) to every page, sub-projects
+  included. Never put the tag in a page or a sub-project. Cloudflare Web Analytics is also on,
+  injected by Cloudflare itself.
 - `public/design-system/` is the one visual source of truth for every page. `build.sh` exports
   `DESIGN_SYSTEM_DIR` so the sub-projects' dev servers can serve it.
 - **SEO files in `public/`:** `404.html` must exist, or Pages answers every unknown path

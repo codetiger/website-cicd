@@ -9,6 +9,8 @@
 #   /earth/          projects/vishwakarma  Vite viewer, tiles + labels streamed from R2
 #
 # Needs node + npm, rust + wasm-pack. MINIFY=0 skips the minify pass.
+# GTM_ID=GTM-XXXXXXX adds that Google Tag Manager container to every page (scripts/analytics.mjs);
+# unset (the default outside the deploy) adds none.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -77,6 +79,9 @@ echo "==> earth (Vite) -> /earth/"
 )
 mkdir -p "$DIST/earth"
 cp -R projects/vishwakarma/web/dist/. "$DIST/earth/"
+
+echo "==> Analytics"
+node scripts/analytics.mjs
 
 if [ "${MINIFY:-1}" != "0" ]; then
   echo "==> Minifying"

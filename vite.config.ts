@@ -3,7 +3,7 @@ import { createReadStream, existsSync, mkdtempSync, readdirSync, readFileSync, r
 import { tmpdir } from 'node:os';
 import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { BAKE_CODE_FILES, hashBakeCode } from './src/viewer/lighting/bakeCache';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
@@ -109,6 +109,25 @@ function bakeCodeHash(): Plugin {
   };
 }
 
+/**
+ * A build without the character (VITE_CHARACTER unset or not '1', the deploy's default)
+ * leaves its code out of the bundle (main.ts) and its models and clips (public/humans/,
+ * ~10 MB) out of dist/.
+ */
+function characterFiles(enabled: boolean): Plugin {
+  let outDir = '';
+  return {
+    name: 'character-files',
+    apply: 'build',
+    configResolved(config) {
+      outDir = config.build.outDir;
+    },
+    closeBundle() {
+      if (!enabled) rmSync(join(outDir, 'humans'), { recursive: true, force: true });
+    },
+  };
+}
+
 /** Sub-project mounts: built with their own toolchains and copied into dist/ by scripts/build.sh. */
 const MOUNTS = ['blog', 'avarta', 'resume', 'tamil', 'earth'];
 const MIME: Record<string, string> = {
@@ -186,11 +205,11 @@ function devSiteMounts(): Plugin {
   };
 }
 
-export default defineConfig({
-  plugins: [prebuiltRoom(), bakeCodeHash(), devSiteMounts()],
+export default defineConfig(({ mode }) => ({
+  plugins: [prebuiltRoom(), bakeCodeHash(), devSiteMounts(), characterFiles(loadEnv(mode, root, 'VITE_').VITE_CHARACTER === '1')],
   // the repo root also holds the sub-project submodules (projects/), the stitched site (dist/)
   // and the Python human generator with its virtualenv (human/):
   // keep Vite's dependency scan and file watcher out of them
   optimizeDeps: { entries: ['index.html'] },
   server: { watch: { ignored: ['**/projects/**', '**/dist/**', '**/human/**'] } },
-});
+}));

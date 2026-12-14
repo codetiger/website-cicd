@@ -266,8 +266,10 @@ $('reset-touch').onclick = () => resetAll();
 
 void apply(roomSource);
 
-// dev sandbox: ?character stands the ragdoll character in front of you (src/character/character.ts)
-if (import.meta.env.DEV && params.has('character')) {
+// ?character stands the ragdoll character in front of you (src/character/character.ts).
+// Always in dev; in a build only with VITE_CHARACTER=1 (off in the deploy, see deploy.yml),
+// otherwise the code is left out of the bundle and public/humans/ out of dist/.
+if ((import.meta.env.DEV || import.meta.env.VITE_CHARACTER === '1') && params.has('character')) {
   void import('./character/character').then((m) => m.startSandbox(viewer, interactions)).catch((e) => console.error('[room] character:', e));
 }
 
