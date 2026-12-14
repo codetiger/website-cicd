@@ -14,7 +14,24 @@ export interface ClothToucher {
   r: number;
 }
 
+/**
+ * A collider box in the half's frame: `m` maps the half's frame into the box's, `inv` back,
+ * `reach` is where it can be (half frame). One that moves (a cupboard door) follows its
+ * object and remembers which face each particle was last outside of (`side`, -1 none), so
+ * the cloth is pushed out on the side it came from: a thin door sweeping through a fold, or
+ * the folds pulling back against it, never pass it through.
+ */
+interface ColBox {
+  m: number[];
+  inv: number[];
+  box: THREE.Box3;
+  reach: THREE.Box3;
+  moving?: { object: THREE.Object3D; last: THREE.Matrix4; here: THREE.Box3; side: Int8Array };
+}
+
 const SUBSTEPS = 2;
+/** Round a moving collider: particles this near keep track of which side of it they are on. */
+const SIDE_MARGIN = 0.05;
 const ITERATIONS = 5;
 const THICKNESS = 0.008; // keeps the cloth this far off surfaces
 const DRAW_TIME = 2.4; // seconds to draw a half fully open or closed
@@ -34,7 +51,8 @@ const DRAG = 3; // air drag (1/s): heavy curtain fabric loses a swing in about a
  *   into the tailored folds, firm under the hooks and loose at the hem; it
  *   moves the cloth without adding speed, so it settles into neat pleats
  *   instead of springing past them.
- * - It collides with the wall behind (always) and with collider boxes.
+ * - It collides with the wall behind (always) and with collider boxes, which
+ *   may move (a cupboard door swinging into it: `followColliders`).
  * - It sleeps when still, so a curtain at rest costs nothing.
  * - Things moving through it (the walker, a thrown ball: `touch`) push it
  *   aside, and any point of it can be grabbed and pulled (`grab`); either one
@@ -61,12 +79,13 @@ export class ClothSim {
   private pull: Float32Array;
   private hang: Float32Array; // per row: fabric length from the hooks
   private gravity = new THREE.Vector3();
-  private toCol: { m: number[]; inv: number[]; box: THREE.Box3; reach: THREE.Box3 }[] = [];
+  private toCol: ColBox[] = [];
   private wallZ: number;
   private still = 0;
   private halfInv = new THREE.Matrix4();
   private touch: { a: THREE.Vector3; b: THREE.Vector3; r: number }[] = [];
   private lastTouch = new Map<number, THREE.Vector3>();
+  private cc = [0, 0, 0]; // scratch: a particle in a collider's frame
   private bounds = new THREE.Box3();
   private held = -1;
   private heldTarget = new THREE.Vector3();
@@ -134,7 +153,14 @@ export class ClothSim {
       const m = new THREE.Matrix4().copy(col.object.matrixWorld).invert().multiply(halfWorld); // half -> collider
       const inv = m.clone().invert();
       const box = col.box.clone().expandByScalar(THICKNESS);
-      this.toCol.push({ m: m.elements.slice(), inv: inv.elements.slice(), box, reach: box.clone().applyMatrix4(inv) });
+      const c: ColBox = { m: m.elements.slice(), inv: inv.elements.slice(), box, reach: box.clone().applyMatrix4(inv) };
+      let moves = false;
+      for (let a: THREE.Object3D | null = col.object; a; a = a.parent) if (a.userData.movable) moves = true;
+      if (moves) {
+        c.reach.expandByScalar(SIDE_MARGIN);
+        c.moving = { object: col.object, last: col.object.matrixWorld.clone(), here: c.reach.clone(), side: new Int8Array(cols * rows).fill(-1) };
+      }
+      this.toCol.push(c);
     }
 
     // Grid normals from neighbour differences (much cheaper than computeVertexNormals);
@@ -185,6 +211,32 @@ export class ClothSim {
       if (!prev || prev.distanceToSquared(mid) > 1e-6) this.wake();
       this.lastTouch.set(i, mid);
     });
+  }
+
+  /**
+   * Call every frame, before `update`, with the colliders' world matrices current: the
+   * colliders that move follow their objects, and one that moved near the cloth wakes it.
+   */
+  followColliders() {
+    for (const c of this.toCol) {
+      const mv = c.moving;
+      if (!mv) continue;
+      const mw = mv.object.matrixWorld;
+      if (mw.equals(mv.last)) {
+        c.reach.copy(mv.here);
+        continue;
+      }
+      mv.last.copy(mw);
+      const m = new THREE.Matrix4().copy(mw).invert().multiply(this.half.matrixWorld);
+      const inv = m.clone().invert();
+      c.m = m.elements.slice();
+      c.inv = inv.elements.slice();
+      // where it is now, and everywhere it swept through since the last frame
+      const here = c.box.clone().applyMatrix4(inv).expandByScalar(SIDE_MARGIN);
+      c.reach.copy(here).union(mv.here);
+      mv.here.copy(here);
+      if (c.reach.intersectsBox(this.bounds)) this.wake();
+    }
   }
 
   /** Takes hold of the cloth nearest to a world point; returns whether it could. */
@@ -430,24 +482,44 @@ export class ClothSim {
         const x = pos[p], y = pos[p + 1], z = pos[p + 2];
         if (x < R.min.x || x > R.max.x || y < R.min.y || y > R.max.y || z < R.min.z || z > R.max.z) continue;
         const e = col.m;
-        let cx = e[0] * x + e[4] * y + e[8] * z + e[12];
-        let cy = e[1] * x + e[5] * y + e[9] * z + e[13];
-        let cz = e[2] * x + e[6] * y + e[10] * z + e[14];
-        const b = col.box;
-        if (cx < b.min.x || cx > b.max.x || cy < b.min.y || cy > b.max.y || cz < b.min.z || cz > b.max.z) continue;
-        // push out through the nearest face
-        const d0 = cx - b.min.x, d1 = b.max.x - cx, d2 = cy - b.min.y, d3 = b.max.y - cy, d4 = cz - b.min.z, d5 = b.max.z - cz;
-        const m = Math.min(d0, d1, d2, d3, d4, d5);
-        if (m === d0) cx = b.min.x;
-        else if (m === d1) cx = b.max.x;
-        else if (m === d2) cy = b.min.y;
-        else if (m === d3) cy = b.max.y;
-        else if (m === d4) cz = b.min.z;
-        else cz = b.max.z;
+        const c = this.cc;
+        c[0] = e[0] * x + e[4] * y + e[8] * z + e[12];
+        c[1] = e[1] * x + e[5] * y + e[9] * z + e[13];
+        c[2] = e[2] * x + e[6] * y + e[10] * z + e[14];
+        const lo = col.box.min, hi = col.box.max;
+        const inside = c[0] >= lo.x && c[0] <= hi.x && c[1] >= lo.y && c[1] <= hi.y && c[2] >= lo.z && c[2] <= hi.z;
+        // a moving box: the face it was last outside of
+        const mv = col.moving;
+        let side = mv ? mv.side[p / 3] : -1;
+        if (!inside) {
+          if (!mv) continue;
+          // outside: remember the face (the axis it is furthest out along), unless it just
+          // went right through the box (a thin door in one frame): then back to where it was
+          let out = 0, now = -1;
+          for (let k = 0; k < 3; k++) {
+            const l = lo.getComponent(k), h = hi.getComponent(k);
+            if (c[k] < l && l - c[k] > out) (out = l - c[k]), (now = 2 * k);
+            if (c[k] > h && c[k] - h > out) (out = c[k] - h), (now = 2 * k + 1);
+          }
+          const k = side >> 1, a = (k + 1) % 3, b = (k + 2) % 3;
+          const through = side >= 0 && now === (side ^ 1) &&
+            c[a] >= lo.getComponent(a) && c[a] <= hi.getComponent(a) && c[b] >= lo.getComponent(b) && c[b] <= hi.getComponent(b);
+          if (!through) {
+            mv.side[p / 3] = now;
+            continue;
+          }
+        }
+        if (side < 0) {
+          // push out through the nearest face
+          const d = [c[0] - lo.x, hi.x - c[0], c[1] - lo.y, hi.y - c[1], c[2] - lo.z, hi.z - c[2]];
+          side = 0;
+          for (let k = 1; k < 6; k++) if (d[k] < d[side]) side = k;
+        }
+        c[side >> 1] = side & 1 ? hi.getComponent(side >> 1) : lo.getComponent(side >> 1);
         const v = col.inv;
-        pos[p] = v[0] * cx + v[4] * cy + v[8] * cz + v[12];
-        pos[p + 1] = v[1] * cx + v[5] * cy + v[9] * cz + v[13];
-        pos[p + 2] = v[2] * cx + v[6] * cy + v[10] * cz + v[14];
+        pos[p] = v[0] * c[0] + v[4] * c[1] + v[8] * c[2] + v[12];
+        pos[p + 1] = v[1] * c[0] + v[5] * c[1] + v[9] * c[2] + v[13];
+        pos[p + 2] = v[2] * c[0] + v[6] * c[1] + v[10] * c[2] + v[14];
         // friction: lose most of the sliding speed on contact
         prev[p] += (pos[p] - prev[p]) * 0.5;
         prev[p + 1] += (pos[p + 1] - prev[p + 1]) * 0.5;

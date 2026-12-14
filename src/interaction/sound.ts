@@ -143,6 +143,19 @@ export class Sound {
     this.burst(at, { dur: 0.06, type: 'lowpass', freq: 600, gain: 0.3 * strength });
   }
 
+  /** A cupboard door's concealed hinge letting go as it opens: a light, dry click. */
+  hinge(at: THREE.Vector3) {
+    this.burst(at, { dur: 0.025, type: 'bandpass', freq: 2400, q: 1.5, gain: 0.18 });
+    this.burst(at, { dur: 0.05, type: 'lowpass', freq: 500, gain: 0.08, delay: 0.015 });
+  }
+
+  /** A laminate door pulled shut by a soft-close hinge: a muffled thump against the carcass. */
+  doorShut(at: THREE.Vector3, strength = 1) {
+    this.tone(at, 120, 0.1, 0.22 * strength, 0, 'sine');
+    this.burst(at, { dur: 0.05, type: 'lowpass', freq: 900, gain: 0.25 * strength });
+    this.burst(at, { dur: 0.02, type: 'highpass', freq: 2500, gain: 0.08 * strength, delay: 0.01 });
+  }
+
   /** Curtain runners gliding in the rail and the fabric swishing. */
   /** A ball bouncing: a short, pitched rubber thump with a slap of air. */
   bounce(at: THREE.Vector3, strength = 1) {

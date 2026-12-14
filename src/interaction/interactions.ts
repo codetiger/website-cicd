@@ -26,6 +26,7 @@ const FAN_RPM = [0, 120, 175, 230, 285, 340];
 type Target = (
   | { kind: 'board'; board: Board; dist: number }
   | { kind: 'drawer'; drawer: Drawer; dist: number }
+  | { kind: 'door'; door: Door; dist: number }
   | { kind: 'curtain'; sim: ClothSim; dist: number; point: THREE.Vector3 }
   | { kind: 'thing'; thing: Thing & { kind: 'loose' | 'monitor' | 'character' }; dist: number; point: THREE.Vector3 }
   | { kind: 'link'; spot: LinkSpot; dist: number }
@@ -159,21 +160,34 @@ interface Device {
   vaneOpen: number;
   display?: Glow;
 }
-interface Drawer {
+/** Something on a spring between two end stops: 0 and 1, heading for `target`. */
+interface Sprung {
+  x: number;
+  v: number;
+  target: number;
+}
+interface Drawer extends Sprung {
   root: THREE.Object3D;
   hint: string;
   travel: number;
   parts: { obj: THREE.Object3D; base: THREE.Vector3; dir: THREE.Vector3; factor: number }[];
-  x: number;
-  v: number;
-  target: number;
   at: THREE.Vector3;
 }
+/** A hinged door: x = 0 closed (as modelled) .. 1 open by `swing`. */
+interface Door extends Sprung {
+  root: THREE.Object3D;
+  hint: string;
+  /** Radians about the parts' local y. */
+  swing: number;
+  parts: { obj: THREE.Object3D; base: THREE.Quaternion; factor: number }[];
+  at: THREE.Vector3;
+}
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
 
 /**
  * Everything you can point at and use in the room: switchboards (a panel
  * floating in 3D), the circuits and appliances they control, the keyboard
- * drawer and the curtains.
+ * drawer, the cupboard doors and the curtains.
  *
  * `attach(room)` must run before the viewer's static merge (it reads the
  * individual meshes and materials), `ready()` after it (picking BVHs).
@@ -193,6 +207,7 @@ export class Interactions {
   private rotating: Rotating[] = [];
   private devices: Device[] = [];
   private drawers: Drawer[] = [];
+  private doors: Door[] = [];
   /** How each curtain starts (for resetAll). */
   private clothsOpen = new Map<ClothSim, boolean>();
   private cloths: ClothSim[] = [];
@@ -295,6 +310,7 @@ export class Interactions {
     this.rotating = [];
     this.devices = [];
     this.drawers = [];
+    this.doors = [];
     this.cloths = [];
     this.clothsOpen.clear();
     this.hover = null;
@@ -384,10 +400,11 @@ export class Interactions {
     const rank = (d: Device) => (d.def.kind === 'stabiliser' || d.def.kind === 'ups' ? 0 : 1);
     this.devices.sort((a, b) => rank(a) - rank(b));
 
-    // drawers and curtains
+    // drawers, doors and curtains
     for (const [, node] of registry) {
-      const it = node.userData.interact as { action?: string; hint?: string; travel?: number } | undefined;
+      const it = node.userData.interact as { action?: string; hint?: string; travel?: number; swing?: number } | undefined;
       if (it?.action === 'drawer') this.drawers.push(this.makeDrawer(node, it.hint ?? 'Drawer', it.travel ?? 0.3));
+      if (it?.action === 'door') this.doors.push(this.makeDoor(node, it.hint ?? 'Door', (it.swing ?? 100) * DEG));
       if (it?.action === 'curtain') {
         const fabric = node.getObjectByName('fabric') as THREE.Mesh | undefined;
         const layout = fabric && curtainLayouts.get(fabric);
@@ -421,7 +438,7 @@ export class Interactions {
 
   /**
    * Everything back as the room file starts it: the chair, the ball and the monitors,
-   * the switches, drawers and curtains, and no panel open.
+   * the switches, drawers, doors and curtains, and no panel open.
    */
   resetAll() {
     this.closePanel();
@@ -429,6 +446,7 @@ export class Interactions {
     this.physics.reset();
     this.state.reset();
     for (const d of this.drawers) d.target = 1; // as modelled (makeDrawer): out
+    for (const d of this.doors) d.target = 0; // as modelled: closed
     for (const c of this.cloths) if (c.open !== this.clothsOpen.get(c)) c.setOpen(!!this.clothsOpen.get(c));
   }
 
@@ -620,19 +638,17 @@ export class Interactions {
   }
 
   private makeDrawer(root: THREE.Object3D, hint: string, travel: number): Drawer {
-    const parts: Drawer['parts'] = [];
     const zWorld = new THREE.Vector3(0, 0, 1).transformDirection(root.matrixWorld);
-    const visit = (o: THREE.Object3D) => {
-      for (const c of o.children) {
-        const mv = c.userData.movable as boolean | number | undefined;
-        if (mv) {
-          const parentRot = new THREE.Matrix4().extractRotation(c.parent!.matrixWorld).invert();
-          parts.push({ obj: c, base: c.position.clone(), dir: zWorld.clone().applyMatrix4(parentRot).normalize(), factor: typeof mv === 'number' ? mv : 1 });
-        } else visit(c);
-      }
-    };
-    visit(root);
+    const parts = movingParts(root).map(({ obj, factor }) => {
+      const parentRot = new THREE.Matrix4().extractRotation(obj.parent!.matrixWorld).invert();
+      return { obj, base: obj.position.clone(), dir: zWorld.clone().applyMatrix4(parentRot).normalize(), factor };
+    });
     return { root, hint, travel, parts, x: 1, v: 0, target: 1, at: new THREE.Box3().setFromObject(root).getCenter(new THREE.Vector3()) };
+  }
+
+  private makeDoor(root: THREE.Object3D, hint: string, swing: number): Door {
+    const parts = movingParts(root).map(({ obj, factor }) => ({ obj, base: obj.quaternion.clone(), factor }));
+    return { root, hint, swing, parts, x: 0, v: 0, target: 0, at: new THREE.Box3().setFromObject(root).getCenter(new THREE.Vector3()) };
   }
 
   /** Collider boxes for a cloth: `clothColliders` on it and its ancestors. */
@@ -734,6 +750,7 @@ export class Interactions {
     if (link) this.openLink(link);
     else if (target.kind === 'board') this.openPanel(target.board);
     else if (target.kind === 'drawer') this.toggleDrawer(target.drawer);
+    else if (target.kind === 'door') this.toggleDoor(target.door);
     else if (target.kind === 'curtain') this.toggleCurtain(target.sim);
     else if (target.kind === 'thing') this.physics.poke(target.thing, target.point, this.raycaster.ray.direction);
   }
@@ -894,6 +911,11 @@ export class Interactions {
     this.sound.slide(d.at);
   }
 
+  private toggleDoor(d: Door) {
+    d.target = d.target > 0.5 ? 0 : 1;
+    if (d.target === 1) this.sound.hinge(d.at); // the soft-close hinge lets go
+  }
+
   private toggleCurtain(sim: ClothSim) {
     sim.setOpen(!sim.open);
     this.sound.swish(sim.half.getWorldPosition(new THREE.Vector3()), 2.2);
@@ -918,6 +940,9 @@ export class Interactions {
         if (it.action === 'drawer') {
           const drawer = this.drawers.find((d) => d.root === a);
           if (drawer) best = { kind: 'drawer', drawer, dist: first.distance };
+        } else if (it.action === 'door') {
+          const door = this.doors.find((d) => d.root === a);
+          if (door) best = { kind: 'door', door, dist: first.distance };
         } else if (it.action === 'curtain') {
           const sim = this.cloths.find((c) => c.half === a);
           if (sim) best = { kind: 'curtain', sim, dist: first.distance, point: first.point.clone() };
@@ -925,7 +950,7 @@ export class Interactions {
         break;
       }
     }
-    // things that move (chair, ball, monitors, drawer) are found through their colliders
+    // things that move (chair, ball, monitors, drawer, doors) are found through their colliders
     let firstDist = first?.distance ?? Infinity;
     const ray = this.raycaster.ray;
     const ph = this.physics.raycast(ray.origin, ray.direction, REACH, true);
@@ -939,6 +964,8 @@ export class Interactions {
       else if (th?.kind === 'follower') {
         const drawer = this.drawers.find((d) => d.parts.some((p) => isUnder(th.object, p.obj)) || isUnder(th.object, d.root));
         if (drawer) best = { kind: 'drawer', drawer, dist: ph.dist };
+        const door = drawer ? undefined : this.doors.find((d) => d.parts.some((p) => isUnder(th.object, p.obj)) || isUnder(th.object, d.root));
+        if (door) best = { kind: 'door', door, dist: ph.dist };
       }
     }
     // boards: the inflated proxies stand out in front of the plates and their plugs
@@ -963,6 +990,7 @@ export class Interactions {
     switch (t.kind) {
       case 'board': return t.board.node;
       case 'drawer': return t.drawer.root;
+      case 'door': return t.door.root;
       case 'curtain': return t.sim.half;
       case 'link': return t.spot.node;
       case 'thing': return t.thing.kind === 'monitor' ? t.thing.object : t.thing.kind === 'loose' ? t.thing.loose.src.node : null;
@@ -980,6 +1008,7 @@ export class Interactions {
     }
     if (t.kind === 'board') return { title: t.board.hint, action: this.panel.openPath === t.board.path ? 'Switches open' : 'Click for switches' };
     if (t.kind === 'drawer') return { title: t.drawer.hint, action: t.drawer.target > 0.5 ? 'Click to close' : 'Click to open' };
+    if (t.kind === 'door') return { title: t.door.hint, action: t.door.target > 0.5 ? 'Click to close' : 'Click to open' };
     if (t.kind === 'thing') return { title: t.thing.hint, action: t.thing.action };
     if (t.kind === 'link') return { title: t.spot.link.title, action: 'Click to visit' }; // linkOf already handled it
     return { title: 'Curtain', action: `${t.sim.open ? 'Click to draw it closed' : 'Click to draw it open'}, drag to pull it` };
@@ -1217,35 +1246,33 @@ export class Interactions {
 
     // drawers: a spring onto the target, bumping off the end stops
     for (const d of this.drawers) {
-      if (d.x === d.target && d.v === 0 && !instant) continue;
-      if (instant) {
-        d.x = d.target;
-        d.v = 0;
-      } else {
-        const h = Math.min(dt, 1 / 30);
-        const k = 70, c = 2 * 0.8 * Math.sqrt(k);
-        d.v += (k * (d.target - d.x) - c * d.v) * h;
-        d.x += d.v * h;
-        for (const [edge, out] of [[0, -1], [1, 1]] as const) {
-          if ((out < 0 && d.x < edge) || (out > 0 && d.x > edge)) {
-            if (Math.abs(d.v) > 0.4) this.sound.thud(d.at, Math.min(1, Math.abs(d.v) / 3));
-            d.x = edge;
-            d.v = -d.v * 0.22;
-          }
-        }
-        if (Math.abs(d.x - d.target) < 5e-4 && Math.abs(d.v) < 0.01) {
-          d.x = d.target;
-          d.v = 0;
-        }
-      }
+      if (!stepSpring(d, dt, instant, 70, (speed) => speed > 0.4 && this.sound.thud(d.at, Math.min(1, speed / 3)))) continue;
       for (const p of d.parts) p.obj.position.copy(p.base).addScaledVector(p.dir, -(1 - d.x) * d.travel * p.factor);
+      changing = true;
+      this.viewer.invalidateShadows();
+    }
+    // doors: the same, a little slower; soft-close hinges pull them shut the last bit
+    const turn = new THREE.Quaternion();
+    for (const d of this.doors) {
+      const bump = (speed: number, edge: number) => {
+        if (edge === 0) { if (speed > 0.15) this.sound.doorShut(d.at, Math.min(1, 0.4 + speed / 4)); } // not on the little rebounds
+        else if (speed > 0.4) this.sound.thud(d.at, Math.min(0.5, speed / 6));
+      };
+      if (!stepSpring(d, dt, instant, 40, bump)) continue;
+      for (const p of d.parts) {
+        p.obj.quaternion.copy(p.base).multiply(turn.setFromAxisAngle(Y_AXIS, d.x * d.swing * p.factor));
+        p.obj.updateMatrixWorld(); // the curtains read it this frame
+      }
       changing = true;
       this.viewer.invalidateShadows();
     }
 
     // curtains
     let clothMoving = false;
-    for (const c of this.cloths) if (c.update(dt)) clothMoving = true;
+    for (const c of this.cloths) {
+      c.followColliders(); // a door swinging into it
+      if (c.update(dt)) clothMoving = true;
+    }
     if (clothMoving) {
       changing = true;
       this.viewer.invalidateShadows();
@@ -1319,6 +1346,50 @@ function litMaterial(o: THREE.Object3D | undefined): THREE.MeshStandardMaterial 
   if (!mesh?.isMesh || Array.isArray(mesh.material)) return null;
   const m = mesh.material as THREE.MeshStandardMaterial;
   return m.isMeshStandardMaterial && m.emissiveIntensity > 0 && m.emissive.getHex() !== 0 ? m : null;
+}
+
+/**
+ * A spring onto `m.target` between end stops at 0 and 1 (time step capped at 1/30 s);
+ * `bump(speed, edge)` when it hits one. False when it was already at rest.
+ */
+function stepSpring(m: Sprung, dt: number, instant: boolean, k: number, bump: (speed: number, edge: number) => void): boolean {
+  if (m.x === m.target && m.v === 0 && !instant) return false;
+  if (instant) {
+    m.x = m.target;
+    m.v = 0;
+    return true;
+  }
+  const h = Math.min(dt, 1 / 30);
+  const c = 2 * 0.8 * Math.sqrt(k);
+  m.v += (k * (m.target - m.x) - c * m.v) * h;
+  m.x += m.v * h;
+  for (const [edge, out] of [[0, -1], [1, 1]] as const) {
+    if ((out < 0 && m.x < edge) || (out > 0 && m.x > edge)) {
+      bump(Math.abs(m.v), edge);
+      m.x = edge;
+      m.v = -m.v * 0.22;
+    }
+  }
+  if (Math.abs(m.x - m.target) < 5e-4 && Math.abs(m.v) < 0.01) {
+    m.x = m.target;
+    m.v = 0;
+  }
+  return true;
+}
+
+/**
+ * What a drawer or door moves: `root` itself if it is movable, else its nearest movable
+ * descendants, each with the share of the motion it follows (`movable: 0.5`).
+ */
+function movingParts(root: THREE.Object3D): { obj: THREE.Object3D; factor: number }[] {
+  const out: { obj: THREE.Object3D; factor: number }[] = [];
+  const visit = (o: THREE.Object3D) => {
+    const mv = o.userData.movable as boolean | number | undefined;
+    if (mv) out.push({ obj: o, factor: typeof mv === 'number' ? mv : 1 });
+    else for (const c of o.children) visit(c);
+  };
+  visit(root);
+  return out;
 }
 
 function isUnder(o: THREE.Object3D, root: THREE.Object3D) {

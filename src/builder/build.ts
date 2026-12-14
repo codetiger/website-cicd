@@ -229,11 +229,15 @@ export function buildRoom(def: ResolvedRoomDef): BuiltRoom {
     obj.name = id ?? '';
     let interact: Record<string, unknown> | undefined;
     if (cur.interact) {
-      const { travel, ...rest } = cur.interact;
-      try {
-        interact = { ...rest, ...(travel !== undefined && { travel: num(travel, s) }) };
-      } catch (e) {
-        throw new NodeError((e as Error).message, [...yp, 'interact', 'travel']);
+      const { travel, swing, ...rest } = cur.interact;
+      interact = { ...rest };
+      for (const [key, v] of [['travel', travel], ['swing', swing]] as const) {
+        if (v === undefined) continue;
+        try {
+          interact[key] = num(v, s);
+        } catch (e) {
+          throw new NodeError((e as Error).message, [...yp, 'interact', key]);
+        }
       }
     }
     obj.userData = {

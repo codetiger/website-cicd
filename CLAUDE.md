@@ -154,6 +154,11 @@ added to its repo and its private key appended to one of these secrets. Other se
 - **Rendering is on demand:** a frame is drawn only when the camera moves, `viewer.onFrame`
   returns true, or `viewer.requestRender()` is called. Anything new that changes the image must
   do one of these (async loads too).
+- **Doors and drawers:** `interact: { action: door, swing }` (hinged, origin on the hinge line) and
+  `{ action: drawer, travel }` (sliding), both in `src/interaction/interactions.ts`. The wall
+  cupboard's three doors open (the right one hinged on its right, into the W2 curtain: a door in
+  a curtain's `cloth.colliders` pushes the cloth); each `bay` in `wallCupboard.yaml` is one
+  cupboard (a shelf, two layers) and is where its contents go.
 - **Moving things** must be `movable` (or cloth, or `physics:`). They stay out of the static
   merge and the bake. Meshes whose vertices change need `userData.cloth` or
   `userData.dynamicGeometry`.

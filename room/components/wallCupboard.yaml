@@ -4,45 +4,91 @@
 # Local frame: origin at the cupboard's underside, centred on its width, at the
 # wall. x = width, +z points into the room, y up.
 #
-# Only the outside is modelled: carcass in the desk laminate, three full-overlay
-# white laminate doors with no handles, and a dark backing seen through the
-# gaps between them.
+# Carcass in the desk laminate outside and white inside, with a white back panel.
+# Behind each door is its own cupboard (`bay`, left to right): partitions stand
+# behind the seams between the doors (each door overlays half of one), and a
+# shelf halfway up makes two layers. Things kept in a cupboard go in its bay.
+#
+# Interactive: each door is hinged at its front face, on its left edge except
+# the last, which is hinged on its right ($lastRight), so none sweeps into a
+# neighbour. A click swings a door open by $swing degrees ($swingLast for the
+# last one) or shut again. The full-overlay white doors have no handles.
 
 component: wallCupboard
-note: Wall cupboard above the desk, white doors, desk laminate carcass (F11)
+note: Wall cupboard above the desk, three hinged white doors, a cupboard behind each with a shelf, desk laminate carcass (F11)
 params:
   width: "47in"     # same as the desk (given)
   height: "26.5in"  # given
   depth: "12.5in"   # given, overall including the doors
-  count: 3          # doors (given)
-  ply: "18mm"       # carcass board (assumed)
+  count: 3          # doors, one cupboard each (given)
+  ply: "18mm"       # carcass, partition and shelf board (assumed)
+  back: "8mm"       # back panel (assumed)
   doorT: "18mm"     # door board (assumed)
   seam: "3mm"       # gap between and around the doors (assumed)
+  swing: 100        # how far a door opens, degrees (concealed hinge, assumed)
+  lastRight: 1      # 1: the last door is hinged on its right edge (given), 0: on its left like the others
+  swingLast: 100    # how far the last door opens (the room may stop it short)
 materials:
   laminate:      { base: "#AB9B91", rough: 0.55, clearcoat: 0.1 }   # F11 / F1.6 same laminate as the desk
-  cupboardWhite: { base: "#f5f4f0", rough: 0.45, clearcoat: 0.15 }  # white door laminate
-  seamShadow:    { base: "#2a2724", rough: 0.9 }                    # seen through the door gaps
+  cupboardWhite: { base: "#f5f4f0", rough: 0.45, clearcoat: 0.15 }  # white laminate: doors and inside
 children:
-  - id: side
+  # ---- carcass (laminate outside, white inside)
+  - id: sideL
+    geo: { box: { size: [$ply, $height, "$depth - $doorT"] } }
+    at: ["-$width / 2 + $ply / 2", "$height / 2", "($depth - $doorT) / 2"]
+    mat: laminate
+    faces: { right: cupboardWhite }
+  - id: sideR
     geo: { box: { size: [$ply, $height, "$depth - $doorT"] } }
     at: ["$width / 2 - $ply / 2", "$height / 2", "($depth - $doorT) / 2"]
-    mirror: [x]
     mat: laminate
+    faces: { left: cupboardWhite }
   - id: top
     geo: { box: { size: ["$width - 2 * $ply", $ply, "$depth - $doorT"] } }
     at: [0, "$height - $ply / 2", "($depth - $doorT) / 2"]
     mat: laminate
+    faces: { bottom: cupboardWhite }
   - id: bottom
     geo: { box: { size: ["$width - 2 * $ply", $ply, "$depth - $doorT"] } }
     at: [0, "$ply / 2", "($depth - $doorT) / 2"]
     mat: laminate
-  - id: backing
-    geo: { box: { size: ["$width - 2 * $ply", "$height - 2 * $ply", "2mm"] } }
-    at: [0, "$height / 2", "$depth - $doorT - 1mm"]
-    mat: seamShadow
-  - id: door
-    params: { dw: "($width - ($count + 1) * $seam) / $count" }
-    array: { count: $count, step: [0, 0, 0] }
-    geo: { box: { size: [$dw, "$height - 2 * $seam", $doorT] } }   # flat box so it bakes like the other laminate
-    at: ["-$width / 2 + $seam + $dw / 2 + $i * ($dw + $seam)", "$height / 2", "$depth - $doorT / 2"]
+    faces: { top: cupboardWhite }
+  - id: backPanel
+    geo: { box: { size: ["$width - 2 * $ply", "$height - 2 * $ply", $back] } }
+    at: [0, "$height / 2", "$back / 2"]
     mat: cupboardWhite
+  - id: partition
+    note: between neighbouring cupboards, centred behind the seam between their doors
+    params: { dw: "($width - ($count + 1) * $seam) / $count" }
+    array: { count: "$count - 1", step: [0, 0, 0] }
+    geo: { box: { size: [$ply, "$height - 2 * $ply", "$depth - $doorT - $back"] } }
+    at: ["-$width / 2 + ($i + 1) * ($dw + $seam) + $seam / 2", "$height / 2", "$back + ($depth - $doorT - $back) / 2"]
+    mat: cupboardWhite
+
+  # ---- one cupboard per door, left to right
+  - id: bay
+    params: { dw: "($width - ($count + 1) * $seam) / $count" }   # door width
+    array: { count: $count, step: [0, 0, 0] }
+    children:
+      - id: shelf
+        note: halfway up, two layers; between the sides/partitions, 10 mm back from the doors
+        params:
+          l: "max(-$width / 2 + $ply, -$width / 2 + $i * ($dw + $seam) + $seam / 2 + $ply / 2)"
+          r: "min($width / 2 - $ply, -$width / 2 + ($i + 1) * ($dw + $seam) + $seam / 2 - $ply / 2)"
+          sd: "$depth - $doorT - $back - 10mm"
+        geo: { box: { size: ["$r - $l", $ply, $sd] } }
+        at: ["($l + $r) / 2", "$height / 2", "$back + $sd / 2"]
+        mat: cupboardWhite
+      - id: door
+        note: origin on the hinge line (outer edge, front face); hs = +1 hinged on its left edge, -1 on its right; the swing turns its free edge into the room
+        params:
+          last: "floor($i / max($count - 1, 1))"   # 1 for the last door
+          hs: "1 - 2 * $lastRight * $last"
+        interact: { action: door, hint: "Wall cupboard", swing: "-$hs * ($swing + ($swingLast - $swing) * $last)" }
+        movable: true
+        at: ["-$width / 2 + $seam + $i * ($dw + $seam) + $dw * (1 - $hs) / 2", 0, $depth]
+        children:
+          - id: panel
+            geo: { box: { size: [$dw, "$height - 2 * $seam", $doorT] } }   # flat box so it bakes like the other laminate
+            at: ["$hs * $dw / 2", "$height / 2", "-$doorT / 2"]
+            mat: cupboardWhite

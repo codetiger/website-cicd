@@ -228,10 +228,19 @@ Everything is driven from the room files; `src/interaction/` has no room ids in 
 - **Drawer**: `interact: { action: drawer, travel }` on the drawer slides its `movable`
   children back by `travel` (a number `movable` follows that share, e.g. 0.5 for a middle
   slide member), with a spring and a bump at the end stops.
+- **Doors**: `interact: { action: door, swing }` on a hinged door swings it (the node itself if it is
+  `movable`, else its `movable` children) about its local y axis by `swing` degrees from the closed,
+  modelled position; the sign gives the direction. Put the node's origin on the hinge line. A click
+  opens or closes it on a spring, with a hinge click and a soft-close shut; R closes it. Its collider
+  follows it, so it pushes loose things, and listed in a curtain's `cloth.colliders` it pushes the
+  cloth too. The F11 wall cupboard (`wallCupboard.yaml`) has one per `bay`: each bay is the
+  cupboard behind its door, so things kept in it belong under that bay. Its right door is hinged
+  on its right and swings into the W2 curtain, which it presses back against the wall.
 - **Curtains**: `interact: { action: curtain }` on a cloth half. A click draws it open or
   closed: the hooks slide along the rail and the cloth is simulated (it cannot stretch, it
   swings, and it settles into the generator's folds), colliding with the wall and the boxes of
-  the objects in `cloth.colliders` (on the half or an ancestor). Closing curtains dims the
+  the objects in `cloth.colliders` (on the half or an ancestor). A collider that is `movable`
+  (a door) is followed as it moves, and the cloth stays on the side of it it came from. Closing curtains dims the
   baked skylight.
 - **Physics** (`src/physics/`, [Jolt Physics](https://github.com/jrouwe/JoltPhysics) as
   [jolt-physics](https://github.com/jrouwe/JoltPhysics.js) WebAssembly, loaded after the first frame):
@@ -239,7 +248,7 @@ Everything is driven from the room files; `src/interaction/` has no room ids in 
     subtree with one `box`, a convex `hull` or a triangle `mesh`, or `none` (cords). The node
     `floor` is its own group, so a chair's casters roll on it without friction. Each static
     collider is its own body, filtered by group and mask (Jolt's object layers).
-  - Things that move by themselves (drawer, fan rotor, AC vane, rockers, monitors) are
+  - Things that move by themselves (drawer, fan rotor, AC vane, rockers, monitors, doors) are
     kinematic bodies that follow them, so they push loose things.
   - `physics: { body: dynamic, mass, ... }` makes a loose object: a ball (`shape: sphere`) or a
     box per mesh (`parts`). `planar` keeps it upright on the floor, turning about the vertical

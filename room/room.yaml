@@ -303,7 +303,7 @@ scene:
     params: { w: $winW, h: $winH }
     at: [$w2X, "$sill + $winH / 2", $L]
     rot: [0, 180, 0]
-    cloth: { colliders: ["desk/top"] }           # the hem just reaches the desk top at its corner
+    cloth: { colliders: ["desk/top", "desk/wallCupboard/bay_2/door"] }   # the hem just reaches the desk top at its corner; the cupboard's right door swings into it
 
   # ------------------------------------------------------------ F9 wardrobe, F10 loft
   - id: wardrobe
@@ -533,7 +533,9 @@ scene:
       - id: wallCupboard
         note: F11 wall cupboard above the desk, same width, 24.5" above the desk top
         use: wallCupboard
-        params: { width: $deskLen, height: $cupH, depth: $cupDepth }
+        # the right door is hinged on its right, next to the W2 window wall: opening, it presses the
+        # curtain back against the wall, so it stops at 85 degrees (the bare wall would stop it at ~95)
+        params: { width: $deskLen, height: $cupH, depth: $cupDepth, swingLast: 85 }
         at: ["$deskDepth / 2 + $gap", $cupY, 0]
         rot: [0, -90, 0]
       - id: deskLed
