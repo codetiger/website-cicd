@@ -49,7 +49,7 @@ git -C projects/blog pull && git add projects/blog       # bump one sub-project,
 
 There is no test suite: `npm run check` and `npm run typecheck` are the checks. Room URL
 params: `?view=plan`, `?cam=x,y,z&look=x,y,z`, `?hide=id,id` (forces a live bake), `?time=18:30`,
-`?bounds`, `?stats`, `?fullres`. Dev only (a build needs `VITE_CHARACTER=1`, which the deploy leaves
+`?bounds`, `?stats`, `?fullres`, `?still=N` (frames averaged when still; 0 off). Dev only (a build needs `VITE_CHARACTER=1`, which the deploy leaves
 off, so its code and `public/humans/` stay out of the site): `?character` stands the ragdoll character in front
 of you (`src/character/character.ts`; C stands it there again). It stands on motors and
 puppet strings (`src/character/controller.ts`), playing the Mixamo clips;
@@ -153,7 +153,10 @@ added to its repo and its private key appended to one of these secrets. Other se
   count: no shared random state.
 - **Rendering is on demand:** a frame is drawn only when the camera moves, `viewer.onFrame`
   returns true, or `viewer.requestRender()` is called. Anything new that changes the image must
-  do one of these (async loads too).
+  do one of these (async loads too). Then, while nothing changes, 32 frames (16 on phones) with
+  the camera jittered by a sub-pixel and the sun across its disc are averaged (`drawView` in
+  `viewer.ts`, the mean in `postprocess.ts`), and after that nothing is drawn: a change that
+  doesn't ask for a frame stays unseen until something else does.
 - **Doors and drawers:** `interact: { action: door, swing }` (hinged, origin on the hinge line) and
   `{ action: drawer, travel | pull }` (sliding: `travel` back from a modelled pulled-out
   position, `pull` out from a modelled closed one), both in `src/interaction/interactions.ts`.

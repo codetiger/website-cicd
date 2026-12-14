@@ -49,11 +49,27 @@ export function nextPaint(): Promise<void> {
 /** Renders a built room with a time-of-day sun and bounded first-person navigation. */
 /**
  * Render on demand: a frame is drawn only when the camera moved, something is
- * animating (`onFrame` returns true), or `requestRender()` was called. While
- * idle the view is still redrawn this often (ms), as a safety net for any
- * change that forgot to ask for a frame (e.g. from the dev console).
+ * animating (`onFrame` returns true), or `requestRender()` was called. Then, while
+ * nothing changes, still frames refine the image (`STILL_FRAMES`). Where they can't
+ * (plan view, a reduced quality level) the view is redrawn this often (ms) while idle,
+ * as a safety net for any change that forgot to ask for a frame (e.g. from the dev
+ * console). A finished still image is not redrawn at all.
  */
 const IDLE_REDRAW_MS = 500;
+
+/**
+ * Frames averaged once nothing changes (phones and tablets: fewer, their GPU is slower).
+ * Each is drawn from a slightly different place, so the mean is the integral over it:
+ * - the camera, by a sub-pixel offset (Halton 2,3): antialiasing, also of the shading
+ *   and the specular highlights MSAA leaves alone;
+ * - the sun, across its disc (0.53°): shadows as soft as the real ones at their edges,
+ *   and the shadow map's texels and PCF pattern averaged away.
+ * The first frame is the plain one, so the image doesn't jump when it starts.
+ * `?still=N` sets N (0: off).
+ */
+const STILL_FRAMES = HANDHELD ? 16 : 32;
+/** The sun's angular radius (rad). */
+const SUN_RADIUS = (0.53 / 2) * THREE.MathUtils.DEG2RAD;
 
 /**
  * Takes over drawing from the viewer (the hidden `?rt` path tracer). The viewer
@@ -137,6 +153,10 @@ export class Viewer {
   private lastRenderAt = 0;
   /** Camera world + projection matrices at the last drawn frame. */
   private lastCam = new Float32Array(32);
+  /** Still frames to average (see STILL_FRAMES). */
+  private stillFrames = STILL_FRAMES;
+  /** The sun's shadow map was drawn from a jittered sun (redraw it before a plain frame). */
+  private sunJittered = false;
 
   constructor(private container: HTMLElement) {
     // The scene renders into the post-processing MSAA target, so the canvas default
@@ -846,12 +866,19 @@ export class Viewer {
       this.override.frame(moved);
       return;
     }
-    let draw = active || moved || this.needsRender || now - this.lastRenderAt >= IDLE_REDRAW_MS;
+    let draw = active || moved || this.needsRender;
     const level = this.scale.levelFor(now, moved);
     if (level !== this.scale.applied) {
       this.applyScale(level);
       draw = true; // includes the full-quality redraw once the camera is still
     }
+    // A frame that changed nothing refines the still image (a moving or animating one
+    // is drawn plain, as before: the still image restarts once it stops), or, where
+    // that's off, the safety net may redraw.
+    const still = !this.plan && this.stillFrames > 0 && this.scale.applied === 0;
+    const accumulate = still && !moved && !active;
+    const sample = draw ? 0 : this.post.accumulated;
+    if (!draw) draw = still ? sample < this.stillFrames : now - this.lastRenderAt >= IDLE_REDRAW_MS;
 
     if (draw) {
       this.needsRender = false;
@@ -860,7 +887,7 @@ export class Viewer {
       const timeGpu = !this.statsEl.hidden;
       if (timeGpu) this.gpuTimer.begin();
       if (this.plan) this.renderer.render(this.scene, this.plan);
-      else this.post.render(this.scene, this.camera);
+      else this.drawView(sample, accumulate);
       if (timeGpu) this.gpuTimer.end();
       // CPU submit time per drawn frame (the GPU may still be working); useful for
       // spotting regressions without a browser profiler.
@@ -880,11 +907,66 @@ export class Viewer {
           ` · ${this.frameMs.toFixed(1)} ms cpu · ` +
           (this.gpuTimer.supported ? (this.gpuTimer.ms === null ? '… gpu' : `${this.gpuTimer.ms.toFixed(1)} ms gpu`) : 'gpu n/a') +
           ` · ${info.calls} draws · ${(info.triangles / 1000).toFixed(0)}k tris` +
-          ` · ${this.scale.levels[this.scale.applied].pixelRatio}× ${this.post.samples}xMSAA`;
+          ` · ${this.scale.levels[this.scale.applied].pixelRatio}× ${this.post.samples}xMSAA` +
+          (this.post.accumulated > 0 ? ` · still ${this.post.accumulated}/${this.stillFrames}` : '');
       }
       this.statsClock = 0;
       this.statsDraws = 0;
     }
+  }
+
+  /**
+   * Draws the view. With `accumulate`, frame `sample` of the still image: 0 is the
+   * plain frame, later ones move the camera by a sub-pixel offset and the sun across
+   * its disc (see STILL_FRAMES).
+   */
+  private drawView(sample: number, accumulate: boolean) {
+    if ((sample === 0 || !accumulate) && this.sunJittered) {
+      this.renderer.shadowMap.needsUpdate = true;
+      this.sunJittered = false;
+    }
+    if (sample === 0 || !accumulate) {
+      this.post.accumulated = 0; // the mean starts over from this frame
+      this.post.render(this.scene, this.camera, accumulate);
+      return;
+    }
+    const target = this.post.target;
+    const w = target.width, h = target.height;
+    this.camera.setViewOffset(w, h, halton(sample, 2) - 0.5, halton(sample, 3) - 0.5, w, h);
+    const sunAt = this.sun.position;
+    const sunWas = sunAt.clone();
+    if (this.sun.intensity > 0 && this.sun.castShadow) {
+      // a point on the disc, around the sun's direction, at the same distance
+      const toSun = _v1.subVectors(sunAt, this.sun.target.position);
+      const dist = toSun.length();
+      const dir = toSun.divideScalar(dist);
+      const side = _v2.set(0, 1, 0).cross(dir);
+      if (side.lengthSq() < 1e-6) side.set(1, 0, 0);
+      side.normalize();
+      const up = _v3.crossVectors(dir, side);
+      const r = Math.tan(SUN_RADIUS) * Math.sqrt(halton(sample, 5));
+      const a = 2 * Math.PI * halton(sample, 7);
+      sunAt
+        .copy(dir)
+        .addScaledVector(side, r * Math.cos(a))
+        .addScaledVector(up, r * Math.sin(a))
+        .normalize()
+        .multiplyScalar(dist)
+        .add(this.sun.target.position);
+      this.renderer.shadowMap.needsUpdate = true;
+      this.sunJittered = true;
+    }
+    this.post.render(this.scene, this.camera, true);
+    sunAt.copy(sunWas);
+    this.camera.clearViewOffset();
+  }
+
+  /**
+   * Still frames to average once nothing changes (`?still=N`; 0 turns it off).
+   */
+  setStillFrames(n: number) {
+    this.stillFrames = Math.max(0, Math.floor(n));
+    this.requestRender();
   }
 
   /**
@@ -927,4 +1009,19 @@ export class Viewer {
     }
     return moved;
   }
+}
+
+const _v1 = new THREE.Vector3();
+const _v2 = new THREE.Vector3();
+const _v3 = new THREE.Vector3();
+
+/** The radical inverse of i in `base`: a low-discrepancy sequence in [0, 1). */
+function halton(i: number, base: number) {
+  let f = 1, r = 0;
+  while (i > 0) {
+    f /= base;
+    r += f * (i % base);
+    i = Math.floor(i / base);
+  }
+  return r;
 }

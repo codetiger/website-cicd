@@ -125,6 +125,7 @@ async function apply(source: RoomSource) {
     if (firstLoad && params.has('bounds')) viewer.toggleHelpers();
     if (firstLoad && params.has('stats')) viewer.toggleStats();
     if (firstLoad && params.has('fullres')) viewer.setAdaptiveResolution(false);
+    if (firstLoad && params.has('still')) viewer.setStillFrames(Number(params.get('still')) || 0);
     if (firstLoad && params.get('view') === 'plan') viewer.setPlanView(true);
     const saved = firstLoad ? takeSavedPose() : null;
     const cam = vecFromUrl('cam') ?? saved?.cam, look = vecFromUrl('look') ?? saved?.look;
