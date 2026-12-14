@@ -35,6 +35,7 @@ def ok(cond: bool, msg: str):
 
 
 def run() -> int:
+    failures.clear()
     model = load_model("anny")
     space = ParamSpace(model)
     g = torch.Generator().manual_seed(1)

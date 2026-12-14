@@ -309,9 +309,4 @@ export class OccluderSet {
     if (changed) this.texture.needsUpdate = true;
     return changed;
   }
-
-  /** The owners and their box counts, for logging. */
-  describe(): string {
-    return this.owners.map((o) => `${o.object.name || o.object.type}:${o.boxes.length}`).join(' ');
-  }
 }

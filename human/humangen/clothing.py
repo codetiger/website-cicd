@@ -30,22 +30,11 @@ class GarmentMesh:
     material: dict  # {color, rough, metal, base_color_img, base_color_mime, normal_img, normal_mime, normal_scale, double_sided}
 
 
-def _srgb_to_linear_rgb(hex_color: str) -> tuple[float, float, float]:
-    c = np.array([int(hex_color[i : i + 2], 16) for i in (1, 3, 5)]) / 255.0
-    lin = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
-    return tuple(float(a) for a in lin)
+from .mesh import srgb_to_linear as _srgb_to_linear_rgb, vertex_normals as _vertex_normals
 
 
 def _hex_to_rgb_f(hex_color: str) -> np.ndarray:
     return np.array([int(hex_color[i : i + 2], 16) for i in (1, 3, 5)], dtype=np.float32) / 255.0
-
-
-def _vertex_normals(v: np.ndarray, f: np.ndarray) -> np.ndarray:
-    n = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])
-    out = np.zeros_like(v)
-    for k in range(3):
-        np.add.at(out, f[:, k], n)
-    return out / np.maximum(np.linalg.norm(out, axis=1, keepdims=True), 1e-12)
 
 
 def _load_obj(path: Path) -> tuple[int, np.ndarray, np.ndarray, np.ndarray]:

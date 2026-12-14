@@ -52,11 +52,6 @@ export class ArmDrive {
     });
   }
 
-  /** World point -> generator frame. */
-  toLocal(p: THREE.Vector3) {
-    return p.clone().applyMatrix4(this.rootInv);
-  }
-
   /** Generator-frame direction -> world. */
   dirToWorld(d: THREE.Vector3) {
     return d.clone().applyQuaternion(this.rootQuat);

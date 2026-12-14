@@ -36,6 +36,13 @@ export interface BakeWorkerResponse extends BakeData {
   totalMs: number;
 }
 
+export interface BakeWorkerError {
+  jobId: number;
+  error: string;
+}
+
+export type BakeWorkerMessage = BakeWorkerResponse | BakeWorkerError;
+
 /** Browser live-bake quality (lower than `npm run bake`, which writes the shipped file). */
 const LIVE_QUALITY: BakeQuality = {
   aoVolDims: [16, 12, 20],
@@ -63,22 +70,27 @@ self.onmessage = async (e: MessageEvent<BakeWorkerRequest>) => {
   const req = e.data;
   const t0 = performance.now();
   const canNest = typeof Worker !== 'undefined';
-  const data = await runBake(
-    { ...req, quality: LIVE_QUALITY },
-    {
-      spawn: canNest ? spawnChunkWorker : undefined,
-      workers: Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 1)),
-    },
-  );
-  const resp: BakeWorkerResponse = { jobId: req.jobId, ...data, totalMs: performance.now() - t0 };
-  console.info(`[room] live bake in ${resp.totalMs.toFixed(0)} ms (${canNest ? 'parallel' : 'one worker'})`);
-  (self as unknown as Worker).postMessage(resp, [
-    resp.aoVolData.buffer,
-    resp.giVolData.buffer,
-    resp.aoBentData.buffer,
-    resp.shadowMask0.buffer,
-    resp.shadowMask1.buffer,
-    resp.curvedAo.buffer,
-    resp.giAtlasData.buffer as ArrayBuffer,
-  ]);
+  try {
+    const data = await runBake(
+      { ...req, quality: LIVE_QUALITY },
+      {
+        spawn: canNest ? spawnChunkWorker : undefined,
+        workers: Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 1)),
+      },
+    );
+    const resp: BakeWorkerResponse = { jobId: req.jobId, ...data, totalMs: performance.now() - t0 };
+    console.info(`[room] live bake in ${resp.totalMs.toFixed(0)} ms (${canNest ? 'parallel' : 'one worker'})`);
+    (self as unknown as Worker).postMessage(resp, [
+      resp.aoVolData.buffer,
+      resp.giVolData.buffer,
+      resp.aoBentData.buffer,
+      resp.shadowMask0.buffer,
+      resp.shadowMask1.buffer,
+      resp.curvedAo.buffer,
+      resp.giAtlasData.buffer as ArrayBuffer,
+    ]);
+  } catch (err) {
+    const msg: BakeWorkerError = { jobId: req.jobId, error: err instanceof Error ? err.message : String(err) };
+    (self as unknown as Worker).postMessage(msg);
+  }
 };

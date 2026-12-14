@@ -81,6 +81,11 @@ export class Voice {
       t += syl.dur + (syl.gap ?? 0);
     }
     this.busyUntil = t + GAP;
+    const cleanupMs = Math.max(0, (t - ctx.currentTime + 0.1) * 1000);
+    setTimeout(() => {
+      sum.disconnect();
+      out.disconnect();
+    }, cleanupMs);
     return true;
   }
 

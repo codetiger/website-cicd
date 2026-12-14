@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Sky } from 'three/addons/objects/Sky.js';
+import { replaceOnce } from '../shaderUtils';
 
 /**
  * Renders the viewer's sky dome (three's Sky, a WebGL shader) into an
@@ -15,6 +16,7 @@ export class SkyEquirect {
   private target: THREE.WebGLRenderTarget;
   private quadScene = new THREE.Scene();
   private quadCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  private geometry: THREE.PlaneGeometry;
   private material: THREE.ShaderMaterial;
   private pixels: Float32Array;
 
@@ -25,18 +27,20 @@ export class SkyEquirect {
     private height = 256,
   ) {
     const src = sky.material;
-    const vs = patch(
+    const vs = replaceOnce(
       src.vertexShader,
       'gl_Position.z = gl_Position.w; // set z to camera.far',
       'gl_Position = vec4( position.xy, 0.0, 1.0 ); vEqUv = uv;',
+      'SkyEquirect vertex shader',
     );
-    const fs = patch(
+    const fs = replaceOnce(
       src.fragmentShader,
       'vec3 direction = normalize( vWorldPosition - cameraPosition );',
       // three's equirect convention: u = atan(z, x) / 2pi + 0.5, v = asin(y) / pi + 0.5
       `float eqPhi = ( vEqUv.x - 0.5 ) * 2.0 * pi;
       float eqTheta = ( vEqUv.y - 0.5 ) * pi;
       vec3 direction = vec3( cos( eqTheta ) * cos( eqPhi ), sin( eqTheta ), cos( eqTheta ) * sin( eqPhi ) );`,
+      'SkyEquirect fragment shader',
     );
     this.material = new THREE.ShaderMaterial({
       name: 'SkyEquirect',
@@ -46,7 +50,8 @@ export class SkyEquirect {
       depthTest: false,
       depthWrite: false,
     });
-    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.material);
+    this.geometry = new THREE.PlaneGeometry(2, 2);
+    const quad = new THREE.Mesh(this.geometry, this.material);
     quad.frustumCulled = false;
     this.quadScene.add(quad);
 
@@ -86,12 +91,8 @@ export class SkyEquirect {
 
   dispose() {
     this.target.dispose();
+    this.geometry.dispose();
     this.material.dispose();
     this.texture.dispose();
   }
-}
-
-function patch(source: string, find: string, replace: string): string {
-  if (!source.includes(find)) throw new Error(`[rt] three's Sky shader changed: "${find}" not found`);
-  return source.replace(find, replace);
 }

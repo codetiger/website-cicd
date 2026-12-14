@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { CurtainLayout } from '../builder/generators/curtain';
+import { pushOutOfCapsule, type CapsuleToucher } from '../physics/pbd';
 
 /** A box the cloth cannot enter, in the collider's own frame. */
 export interface ClothCollider {
@@ -8,11 +9,7 @@ export interface ClothCollider {
 }
 
 /** A moving capsule (sphere when a = b) that pushes the cloth: the walker, the ball (world). */
-export interface ClothToucher {
-  a: THREE.Vector3;
-  b: THREE.Vector3;
-  r: number;
-}
+export type ClothToucher = CapsuleToucher;
 
 /**
  * A collider box in the half's frame: `m` maps the half's frame into the box's, `inv` back,
@@ -491,17 +488,7 @@ export class ClothSim {
       for (const t of this.touch) {
         const abx = t.b.x - t.a.x, aby = t.b.y - t.a.y, abz = t.b.z - t.a.z;
         const ab2 = abx * abx + aby * aby + abz * abz;
-        let u = ab2 > 0 ? ((pos[p] - t.a.x) * abx + (pos[p + 1] - t.a.y) * aby + (pos[p + 2] - t.a.z) * abz) / ab2 : 0;
-        u = Math.max(0, Math.min(1, u));
-        const cx = t.a.x + abx * u, cy = t.a.y + aby * u, cz = t.a.z + abz * u;
-        const dx = pos[p] - cx, dy = pos[p + 1] - cy, dz = pos[p + 2] - cz;
-        const d2 = dx * dx + dy * dy + dz * dz;
-        if (d2 >= t.r * t.r) continue;
-        const d = Math.sqrt(d2) || 1e-6;
-        const k = (t.r - d) / d;
-        pos[p] += dx * k;
-        pos[p + 1] += dy * k;
-        pos[p + 2] += dz * k;
+        pushOutOfCapsule(pos, p, t.a.x, t.a.y, t.a.z, abx, aby, abz, ab2, t.r);
       }
       if (pos[p + 2] < minZ) {
         pos[p + 2] = minZ;

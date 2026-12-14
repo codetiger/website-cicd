@@ -29,7 +29,6 @@ export class ElectricalState {
   private regulatorCircuit = new Map<string, string>();
   private feeders = new Map<string, string[]>();
   private feeds = new Map<string, string[]>();
-  private listeners = new Set<() => void>();
 
   constructor(private storageKey: string) {
     try {
@@ -71,11 +70,6 @@ export class ElectricalState {
       this.feeds.set(src, list);
       for (const t of list) this.feeders.set(t, [...(this.feeders.get(t) ?? []), src]);
     }
-  }
-
-  subscribe(fn: () => void) {
-    this.listeners.add(fn);
-    return () => this.listeners.delete(fn);
   }
 
   circuit(name: string) {
@@ -157,7 +151,6 @@ export class ElectricalState {
     } catch {
       /* private mode etc. */
     }
-    this.listeners.forEach((fn) => fn());
   }
 }
 

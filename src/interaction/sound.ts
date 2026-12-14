@@ -54,7 +54,7 @@ export class Sound {
     }
   }
 
-  private out(at: THREE.Vector3): AudioNode | null {
+  private out(at: THREE.Vector3): PannerNode | null {
     if (!this.ctx || !this.master) return null;
     const p = this.ctx.createPanner();
     p.panningModel = 'equalpower';
@@ -95,6 +95,7 @@ export class Sound {
     g.gain.exponentialRampToValueAtTime(opts.gain, t0 + a);
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + opts.dur);
     src.connect(f).connect(g).connect(dest);
+    src.onended = () => dest.disconnect();
     src.start(t0, Math.random() * 1.5);
     src.stop(t0 + opts.dur + 0.05);
   }
@@ -112,6 +113,7 @@ export class Sound {
     g.gain.setValueAtTime(gain, t0 + dur * 0.7);
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
     o.connect(g).connect(dest);
+    o.onended = () => dest.disconnect();
     o.start(t0);
     o.stop(t0 + dur + 0.02);
   }
@@ -156,7 +158,6 @@ export class Sound {
     this.burst(at, { dur: 0.02, type: 'highpass', freq: 2500, gain: 0.08 * strength, delay: 0.01 });
   }
 
-  /** Curtain runners gliding in the rail and the fabric swishing. */
   /** A ball bouncing: a short, pitched rubber thump with a slap of air. */
   bounce(at: THREE.Vector3, strength = 1) {
     const s = Math.min(1, strength);
@@ -172,6 +173,7 @@ export class Sound {
     this.tone(at, 70, 0.07, 0.08 * s, 0, 'sine');
   }
 
+  /** Curtain runners gliding in the rail and the fabric swishing. */
   swish(at: THREE.Vector3, dur = 2) {
     this.burst(at, { dur, type: 'bandpass', freq: 1800, freqTo: 1100, q: 0.7, gain: 0.08, attack: 0.25 });
     this.burst(at, { dur: dur * 0.8, type: 'highpass', freq: 5000, gain: 0.03, attack: 0.1 });

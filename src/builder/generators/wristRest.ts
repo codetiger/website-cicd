@@ -44,7 +44,8 @@ export function wristRest({ params, materials }: GeneratorCtx): THREE.Object3D {
   });
 
   const inner = new THREE.Group();
-  const [shell] = loft(sections, 40);
+  const [shell, bottom] = loft(sections, 40);
+  bottom.dispose();
   shell.translate(0, baseT, 0);
   const base = footprintSlab(sections, lipOut, 0, baseT);
   const lip = footprintSlab(sections, lipOut - 0.3, baseT, lipH);

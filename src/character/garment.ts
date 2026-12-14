@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { GLTFParser } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { pushOutOfCapsule } from '../physics/pbd';
 import type { RagdollData } from '../physics/ragdoll';
 
 /**
@@ -172,7 +173,6 @@ export class Garments {
   private usedJoints: Uint16Array;
   private usedWeights: Float32Array;
   private skinned: Float32Array;
-  private slot = new Map<number, number>(); // body vertex -> index in `used`
   private triSlot: Uint32Array; // per node, its triangle's three slots
   private boneMats: Float32Array;
   // per node
@@ -222,12 +222,13 @@ export class Garments {
     // the body vertices the nodes hang on
     const used: number[] = [];
     this.triSlot = new Uint32Array(n * 3);
+    const slot = new Map<number, number>();
     for (let k = 0; k < n * 3; k++) {
       const v = data.tri[k];
-      let s = this.slot.get(v);
+      let s = slot.get(v);
       if (s === undefined) {
         s = used.length;
-        this.slot.set(v, s);
+        slot.set(v, s);
         used.push(v);
       }
       this.triSlot[k] = s;
@@ -310,6 +311,15 @@ export class Garments {
       const distance = new THREE.MeshDistanceMaterial();
       clothShader(distance, this.uniforms, false);
       m.customDistanceMaterial = distance;
+    }
+  }
+
+  /** Releases the GPU node texture and custom shadow materials. */
+  dispose() {
+    this.tex.dispose();
+    for (const m of this.meshes) {
+      m.customDepthMaterial?.dispose();
+      m.customDistanceMaterial?.dispose();
     }
   }
 
@@ -418,16 +428,7 @@ export class Garments {
         const r = c[o + 6], bb = bx * bx + by * by + bz * bz || 1;
         for (let i = g.start; i < g.end; i++) {
           if (inv[i] === 0) continue;
-          const p = i * 3;
-          const px = pos[p] - ax, py = pos[p + 1] - ay, pz = pos[p + 2] - az;
-          const t = Math.min(1, Math.max(0, (px * bx + py * by + pz * bz) / bb));
-          const dx = px - bx * t, dy = py - by * t, dz = pz - bz * t;
-          const d2 = dx * dx + dy * dy + dz * dz;
-          if (d2 >= r * r || d2 < 1e-12) continue;
-          const d = Math.sqrt(d2), g2 = (r - d) / d;
-          pos[p] += dx * g2;
-          pos[p + 1] += dy * g2;
-          pos[p + 2] += dz * g2;
+          pushOutOfCapsule(pos, i * 3, ax, ay, az, bx, by, bz, bb, r, 1e-12);
         }
       }
     }

@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import { BOX_FACES } from '../room/constants';
+import { isReflector } from '../room/userData';
 import type { AlignDef, ClothDef, DeviceDef, LightDef, NodeDef, Num, PlaceDef, ResolvedRoomDef, Vec3 } from '../room/schema';
 import { num, type Scope } from '../room/expr';
+import { buildCables } from './cables';
+import { checkElectrical } from './electrical';
 import { buildGeometry, type GeoCtx } from './geometry';
 import { MaterialLibrary, applyBoxUV } from './materials';
 import { generators, hashString, rngFrom } from './generators/index';
@@ -338,9 +341,7 @@ export function buildRoom(def: ResolvedRoomDef): BuiltRoom {
     const defaults: Record<'x' | 'y' | 'z', AlignDef> =
       sideAxis === 'y' || sideAxis === null
         ? { x: 'center', y: 'center', z: 'center' }
-        : sideAxis === 'x'
-          ? { x: 'center', y: 'keep', z: 'center' }
-          : { x: 'center', y: 'keep', z: 'center' };
+        : { x: 'center', y: 'keep', z: 'center' };
 
     const delta = new THREE.Vector3();
     const nc = nb.getCenter(new THREE.Vector3());
@@ -386,7 +387,7 @@ export function buildRoom(def: ResolvedRoomDef): BuiltRoom {
       root.traverse((o) => {
         if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.dispose();
         // planar mirrors (generators/mirror.ts) own a render target and material
-        if ((o as { isReflector?: boolean }).isReflector) (o as unknown as { dispose(): void }).dispose();
+        if (isReflector(o)) o.dispose();
         if ((o as THREE.Light).isLight) (o as THREE.Light).dispose();
       });
       materials.dispose();
@@ -606,190 +607,5 @@ function resolveArmHolds(
       } else issues.push({ level: 'error', message: `${path}: arm holds "${ref}", which was not found`, path: [] });
     }
     o.userData.armHolds = out;
-  });
-}
-
-// ------------------------------------------------------------ cables
-
-/**
- * Power cords from `electrical.cables`: a plug in the supply socket (its frame:
- * +z out of the face, +y up; the cord leaves the plug downwards), a smooth cord
- * through the `via` points, and a strain relief where it enters the appliance
- * (the `to` node's +z points along the cord as it leaves).
- */
-function buildCables(
-  def: ResolvedRoomDef,
-  root: THREE.Object3D,
-  registry: Map<string, THREE.Object3D>,
-  lib: MaterialLibrary,
-  scope: Scope,
-  issues: BuildIssue[],
-) {
-  const cables = def.electrical?.cables;
-  if (!cables?.length) return;
-  const group = new THREE.Group();
-  group.name = 'cables';
-  group.userData.path = 'cables';
-  group.userData.collider = 'none'; // too thin to bump into
-  const rootInv = root.matrixWorld.clone().invert();
-  const cordMat = {
-    black: lib.get({ base: '#151517', rough: 0.55 }),
-    white: lib.get({ base: '#eeede8', rough: 0.45 }),
-  };
-  const plugMat = {
-    black: lib.get({ base: '#1b1c1e', rough: 0.4 }),
-    white: lib.get({ base: '#f3f2ee', rough: 0.3, clearcoat: 0.4 }),
-  };
-  const plugGeo = buildGeometry({ roundedBox: { size: [0.036, 0.046, 0.026], radius: 0.005 } }, { scope: {}, curveSegments: 16, bevelSegments: 3 });
-  const reliefGeo = new THREE.CylinderGeometry(0.0042, 0.0055, 0.016, 12);
-  const at = (frame: THREE.Object3D, x: number, y: number, z: number) =>
-    new THREE.Vector3(x, y, z).applyMatrix4(frame.matrixWorld).applyMatrix4(rootInv);
-  const place = (mesh: THREE.Mesh, frame: THREE.Object3D, local: THREE.Matrix4) => {
-    mesh.matrixAutoUpdate = true;
-    new THREE.Matrix4().multiplyMatrices(rootInv, frame.matrixWorld).multiply(local).decompose(mesh.position, mesh.quaternion, mesh.scale);
-    group.add(mesh);
-  };
-
-  cables.forEach((c, i) => {
-    const yp: YPath = ['electrical', 'cables', i];
-    const from = registry.get(c.from);
-    const to = registry.get(c.to);
-    if (!from || !to) return; // reported by checkElectrical
-    const color = c.color ?? 'black';
-    let r = 0.0035;
-    const via: THREE.Vector3[] = [];
-    try {
-      if (c.r !== undefined) r = num(c.r, scope);
-      c.via?.forEach((v) => via.push(new THREE.Vector3(num(v[0], scope), num(v[1], scope), num(v[2], scope)).applyMatrix4(rootInv)));
-    } catch (e) {
-      issues.push({ level: 'error', message: (e as Error).message, path: yp });
-      return;
-    }
-    // plug: body standing off the socket face, strain relief and cord leaving downwards
-    const plugZ = 0.0015 + 0.013;
-    place(new THREE.Mesh(plugGeo, plugMat[color]), from, new THREE.Matrix4().makeTranslation(0, -0.004, plugZ));
-    place(new THREE.Mesh(reliefGeo, cordMat[color]), from, new THREE.Matrix4().makeTranslation(0, -0.004 - 0.023 - 0.007, plugZ));
-    // appliance end: a short strain relief along the cord
-    const mover = movingAncestor(to);
-    const endRelief = new THREE.Mesh(mover ? reliefGeo.clone() : reliefGeo, cordMat[color]);
-    place(endRelief, to, new THREE.Matrix4().makeRotationX(Math.PI / 2).premultiply(new THREE.Matrix4().makeTranslation(0, 0, 0.006)));
-    if (mover) {
-      // rides on what it is plugged into (the viewer's merge skins it to that bone)
-      const n = endRelief.geometry.getAttribute('position').count;
-      endRelief.geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Uint16Array(n * 4), 4));
-      const w = new Float32Array(n * 4);
-      for (let v = 0; v < n; v++) w[v * 4] = 1;
-      endRelief.geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(w, 4));
-      endRelief.userData.skinBones = [mover];
-      endRelief.userData.movable = true;
-    }
-    const pts = [
-      at(from, 0, -0.036, plugZ),
-      at(from, 0, -0.042, plugZ),
-      ...via,
-      at(to, 0, 0, 0.02),
-      at(to, 0, 0, 0.004),
-    ];
-    const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
-    const len = curve.getLength();
-    const segs = Math.max(8, Math.ceil(len / 0.006));
-    const tube = new THREE.TubeGeometry(curve, segs, r, 8, false);
-    const mesh = new THREE.Mesh(tube, cordMat[color]);
-    mesh.name = `cable_${i}`;
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    group.add(mesh);
-    // A cord to something that moves at runtime (a monitor on its arm) bends
-    // with it: from the last fixed point before it, the cord blends over to
-    // the moving part (skin weights, applied by the viewer's merge).
-    if (mover) {
-      const startPt = pts[Math.max(0, pts.length - 4)];
-      const u0 = nearestU(curve, startPt, segs);
-      const nRad = 9; // TubeGeometry: (radialSegments + 1) vertices per ring
-      const count = tube.getAttribute('position').count;
-      const idx = new Uint16Array(count * 4);
-      const wt = new Float32Array(count * 4);
-      for (let v = 0; v < count; v++) {
-        const u = Math.floor(v / nRad) / segs;
-        const t = THREE.MathUtils.smoothstep(u, u0, 1);
-        idx[v * 4] = 0;
-        idx[v * 4 + 1] = 1;
-        wt[v * 4] = 1 - t;
-        wt[v * 4 + 1] = t;
-      }
-      tube.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(idx, 4));
-      tube.setAttribute('skinWeight', new THREE.Float32BufferAttribute(wt, 4));
-      mesh.userData.skinBones = [root, mover];
-      mesh.userData.movable = true;
-    }
-  });
-  group.traverse((o) => {
-    if ((o as THREE.Mesh).isMesh) {
-      o.castShadow = true;
-      o.receiveShadow = true;
-    }
-  });
-  root.add(group);
-  root.updateMatrixWorld(true);
-}
-
-/** The nearest ancestor (or the node itself) that moves at runtime. */
-function movingAncestor(o: THREE.Object3D): THREE.Object3D | null {
-  for (let a: THREE.Object3D | null = o; a; a = a.parent) if (a.userData.movable || a.userData.animated) return a;
-  return null;
-}
-
-/** Arc-length parameter (0..1, in `segs` steps) of the curve point nearest to `p`. */
-function nearestU(curve: THREE.Curve<THREE.Vector3>, p: THREE.Vector3, segs: number) {
-  let best = 0, bestD = Infinity;
-  const q = new THREE.Vector3();
-  for (let k = 0; k <= segs; k++) {
-    const d = curve.getPointAt(k / segs, q).distanceToSquared(p);
-    if (d < bestD) {
-      bestD = d;
-      best = k / segs;
-    }
-  }
-  return best;
-}
-
-/**
- * The wiring record (`electrical:`) refers to built nodes by path: every path
- * must exist, and a switch may belong to one circuit only.
- */
-function checkElectrical(def: ResolvedRoomDef, registry: Map<string, THREE.Object3D>, issues: BuildIssue[]) {
-  const e = def.electrical;
-  if (!e) return;
-  const check = (path: string, yp: YPath) => {
-    if (!registry.has(path)) issues.push({ level: 'error', message: `electrical: "${path}" not found`, path: yp });
-  };
-  const owner = new Map<string, string>();
-  for (const [name, c] of Object.entries(e.circuits)) {
-    const yp: YPath = ['electrical', 'circuits', name];
-    c.switches?.forEach((p, i) => {
-      check(p, [...yp, 'switches', i]);
-      const prev = owner.get(p);
-      if (prev) issues.push({ level: 'error', message: `switch "${p}" is in circuits "${prev}" and "${name}"`, path: [...yp, 'switches', i] });
-      else owner.set(p, name);
-    });
-    if (c.regulator) check(c.regulator, [...yp, 'regulator']);
-    c.loads?.forEach((p, i) => check(p, [...yp, 'loads', i]));
-  }
-  for (const [src, to] of Object.entries(e.feeds ?? {})) {
-    const yp: YPath = ['electrical', 'feeds', src];
-    check(src, yp);
-    if (Array.isArray(to)) to.forEach((p, i) => check(p, [...yp, i]));
-    else check(to, yp);
-  }
-  // every cable should follow a feed: from (or under) a supply, to (or under) what it supplies
-  const under = (p: string, base: string) => p === base || p.startsWith(`${base}/`);
-  e.cables?.forEach((c, i) => {
-    const yp: YPath = ['electrical', 'cables', i];
-    check(c.from, [...yp, 'from']);
-    check(c.to, [...yp, 'to']);
-    const follows = Object.entries(e.feeds ?? {}).some(
-      ([src, to]) => under(c.from, src) && [to].flat().some((t) => under(c.to, t)),
-    );
-    if (!follows) issues.push({ level: 'warning', message: `cable ${c.from} -> ${c.to} does not follow any feed`, path: yp });
   });
 }

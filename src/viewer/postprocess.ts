@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { replaceOnce } from './shaderUtils';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -215,9 +216,3 @@ function historyTarget(i: number) {
 
 const BLUR_X = new THREE.Vector2(1, 0);
 const BLUR_Y = new THREE.Vector2(0, 1);
-
-function replaceOnce(src: string, from: string, to: string): string {
-  const at = src.indexOf(from);
-  if (at < 0 || src.indexOf(from, at + 1) >= 0) throw new Error(`[room] post-processing patch: expected one "${from}"`);
-  return src.slice(0, at) + to + src.slice(at + from.length);
-}

@@ -129,6 +129,7 @@ function buildRaw(g: GeoDef, c: GeoCtx): THREE.BufferGeometry {
     for (let i = 1; i < brushes.length; i++) {
       const next = csg.evaluate(acc, brushes[i], op);
       next.updateMatrixWorld();
+      if (acc !== brushes[0]) acc.geometry.dispose();
       acc = next;
     }
     const out = acc.geometry;

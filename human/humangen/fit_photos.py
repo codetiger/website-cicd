@@ -33,7 +33,6 @@ from .texture import (
     ViewData,
     _erode,
     _project_points_t,
-    _rotation_matrix_t,
     _signed_distance_field,
     align_camera_to_view,
     discover_close_views,
@@ -163,8 +162,6 @@ def _render_template_and_map_landmarks(
     zbuf = np.full((h, w), np.inf, dtype=np.float32)
     vid_buf = np.full((h, w), -1, dtype=np.int32)
     eye_set = set(eye_v.tolist())
-    eye_mask_v = np.zeros(len(v_template), dtype=bool)
-    eye_mask_v[eye_v] = True
     # Mark iris center on eyeball so MediaPipe sees dark eyes clearly
     eye_L = v_template[eye_v][v_template[eye_v, 0] > 0]
     eye_R = v_template[eye_v][v_template[eye_v, 0] <= 0]

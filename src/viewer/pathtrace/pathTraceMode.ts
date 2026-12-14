@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { WebGPURenderer } from 'three/webgpu';
 import { WebGPUPathTracer } from 'three-gpu-pathtracer/webgpu';
 import type { Viewer, RenderOverride } from '../viewer';
+import { isReflector } from '../../room/userData';
 import { SkyEquirect } from './skyEquirect';
 
 /**
@@ -80,7 +81,9 @@ class PathTraceMode implements RenderOverride {
   private saveBtn = document.createElement('button');
   private renderer!: WebGPURenderer;
   private tracer!: WebGPUPathTracer;
-  private sky: SkyEquirect;
+  private sky: SkyEquirect | null;
+  private onKeyDown: (e: KeyboardEvent) => void;
+  private ro: ResizeObserver | null = null;
   private active = false;
   /**
    * Exposure on top of the viewer's (stops). The raster image is brightened by a
@@ -137,12 +140,13 @@ class PathTraceMode implements RenderOverride {
     document.body.append(this.badge);
     this.sky = new SkyEquirect(viewer.renderer, viewer.sky);
     this.ev = opts.ev;
-    window.addEventListener('keydown', (e) => {
+    this.onKeyDown = (e) => {
       if ((e.target as HTMLElement)?.tagName === 'INPUT' || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.code === 'KeyT') this.toggle();
       if (e.code === 'BracketLeft') this.setEv(this.ev - EV_STEP);
       if (e.code === 'BracketRight') this.setEv(this.ev + EV_STEP);
-    });
+    };
+    window.addEventListener('keydown', this.onKeyDown);
   }
 
   async init() {
@@ -157,7 +161,8 @@ class PathTraceMode implements RenderOverride {
     this.renderer.setPixelRatio(1);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.AgXToneMapping;
-    new ResizeObserver(() => this.resize()).observe(this.container);
+    this.ro = new ResizeObserver(() => this.resize());
+    this.ro.observe(this.container);
     this.resize();
 
     this.tracer = new WebGPUPathTracer(this.renderer);
@@ -177,6 +182,11 @@ class PathTraceMode implements RenderOverride {
 
   /** Shown in the badge when the mode cannot start; the normal renderer carries on. */
   fail(message: string) {
+    window.removeEventListener('keydown', this.onKeyDown);
+    this.ro?.disconnect();
+    this.ro = null;
+    this.sky?.dispose();
+    this.sky = null;
     this.canvas.remove();
     this.setStatus(`RT unavailable: ${message}`);
     this.toggleBtn.hidden = this.saveBtn.hidden = true;
@@ -297,12 +307,11 @@ class PathTraceMode implements RenderOverride {
     const bones = new Set<THREE.Object3D>();
     const materials = new Set<THREE.Material>();
     scene.traverse((o) => {
-      const reflector = o as THREE.Mesh & { isReflector?: boolean };
-      if (reflector.isReflector) {
-        const shader = reflector.material as THREE.ShaderMaterial;
+      if (isReflector(o)) {
+        const shader = o.material as THREE.ShaderMaterial;
         const color = (shader.uniforms?.color?.value as THREE.Color | undefined) ?? new THREE.Color(0.9, 0.9, 0.9);
-        this.swappedMaterials.push({ mesh: reflector, original: reflector.material });
-        reflector.material = new THREE.MeshStandardMaterial({ color, metalness: 1, roughness: 0 });
+        this.swappedMaterials.push({ mesh: o, original: o.material });
+        o.material = new THREE.MeshStandardMaterial({ color, metalness: 1, roughness: 0 });
       }
       const light = o as THREE.Light;
       if (light.isLight && !(light as THREE.HemisphereLight).isHemisphereLight && !(light as THREE.AmbientLight).isAmbientLight) {
@@ -328,7 +337,7 @@ class PathTraceMode implements RenderOverride {
     this.savedEnvironment = scene.environment;
     this.envWatch.reset();
     this.envChanged(); // draws the sky texture
-    scene.environment = this.sky.texture;
+    if (this.sky) scene.environment = this.sky.texture;
 
     for (const w of [this.lightWatch, this.materialWatch, this.transformWatch, this.poseWatch]) w.reset();
     this.lightsChanged();
@@ -366,8 +375,10 @@ class PathTraceMode implements RenderOverride {
       environmentIntensity: scene.environmentIntensity,
       backgroundIntensity: scene.backgroundIntensity,
     };
-    scene.environment = this.sky.texture;
-    scene.background = this.sky.texture;
+    if (this.sky) {
+      scene.environment = this.sky.texture;
+      scene.background = this.sky.texture;
+    }
     scene.environmentIntensity = 1;
     scene.backgroundIntensity = 1;
     this.tracer.updateEnvironment();
@@ -395,7 +406,7 @@ class PathTraceMode implements RenderOverride {
       w(sun.x, sun.y, sun.z);
       w(bg.r, bg.g, bg.b);
     });
-    if (changed) this.sky.update(sky.visible, bg);
+    if (changed) this.sky?.update(sky.visible, bg);
     return changed;
   }
 

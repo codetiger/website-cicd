@@ -261,8 +261,8 @@ body.touch.holding .crosshair { opacity: 0; }
   border-color: rgb(240 182 90 / 0.5); touch-action: manipulation; -webkit-tap-highlight-color: transparent;
 }
 .pick-hint.tappable:active { background: rgb(240 182 90 / 0.25); }
-body.pointing:not(.locked) #app canvas, body.panel-hover:not(.locked) #app canvas { cursor: pointer; }
 body:not(.capture) #app canvas { cursor: grab; }
+body.pointing:not(.locked) #app canvas, body.panel-hover:not(.locked) #app canvas { cursor: pointer; }
 body.dragging #app canvas, body.dragging.pointing #app canvas { cursor: grabbing; }
 body:not(.capture) .capture-only { display: none; }
 body.holding #app canvas { cursor: grabbing; }

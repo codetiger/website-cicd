@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { isReflector } from '../room/userData';
 import { BEVEL_ATTR } from './geometry';
 
 const movesAtRuntime = (o: THREE.Object3D) => !!o.userData?.animated || !!o.userData?.movable;
@@ -46,7 +47,7 @@ export function optimizeStaticMeshes(root: THREE.Object3D): { before: number; af
       before++;
       const mesh = obj as THREE.Mesh;
       const isSpecial =
-        (mesh as unknown as { isReflector?: boolean }).isReflector ||
+        isReflector(mesh) ||
         (mesh as THREE.InstancedMesh).isInstancedMesh ||
         (mesh as THREE.SkinnedMesh).isSkinnedMesh ||
         Array.isArray(mesh.material) ||

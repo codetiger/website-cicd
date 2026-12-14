@@ -143,7 +143,16 @@ export class Face {
       this.weights[i] += Math.abs(d) < 2e-3 ? d : d * kw;
       changed = true;
     }
-    if (changed) for (const m of this.meshes) m.morphTargetInfluences!.splice(0, this.weights.length, ...this.weights);
+    if (changed) {
+      for (const m of this.meshes) {
+        const dict = m.morphTargetDictionary!;
+        const inf = m.morphTargetInfluences!;
+        for (const [name, i] of this.index) {
+          const mi = dict[name];
+          if (mi !== undefined) inf[mi] = this.weights[i];
+        }
+      }
+    }
     return changed;
   }
 }

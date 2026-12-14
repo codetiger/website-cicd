@@ -226,9 +226,4 @@ export function collectShapes(room: BuiltRoom): RoomShapes {
   return out;
 }
 
-/** Box3 of an object in its own rotation + translation frame. */
-export function localBounds(o: THREE.Object3D): THREE.Box3 {
-  return partOf(o).bounds;
-}
-
 export { frameOf };

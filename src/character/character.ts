@@ -175,13 +175,11 @@ export async function startSandbox(viewer: Viewer, interactions: Interactions) {
   if (garments) {
     garments.partPose = (part, p, q) => physics.characterPose(part, p, q);
     Object.assign(window, { buddyCloth: garments });
-    const roomFrame = viewer.onFrame;
-    viewer.onFrame = (dt) => {
-      const room = roomFrame?.(dt) ?? false;
-      if (!garments.update(dt)) return room;
+    viewer.addFrameListener((dt) => {
+      if (!garments.update(dt)) return false;
       viewer.invalidateShadows();
       return true;
-    };
+    });
   }
   while (!physics.ready) await new Promise((r) => setTimeout(r, 100));
   const mode = new URLSearchParams(location.search).get('character');
@@ -196,12 +194,7 @@ export async function startSandbox(viewer: Viewer, interactions: Interactions) {
     };
     controller.onPoke = () => personality.onPoke();
     // after the room's frame (physics included): where it looks, its face; frames while the face changes
-    const roomFrame = viewer.onFrame;
-    viewer.onFrame = (dt) => {
-      const room = roomFrame?.(dt) ?? false;
-      const changing = personality.update(dt, viewer.camera);
-      return room || changing;
-    };
+    viewer.addFrameListener((dt) => personality.update(dt, viewer.camera));
     Object.assign(window, { buddy: controller, buddyFace: face });
 
     // walking: where a click on the floor or the furniture is, then the nearest floor it can

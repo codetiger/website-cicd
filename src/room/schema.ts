@@ -10,7 +10,7 @@
 import { z } from 'zod';
 import type { FaceName } from './constants';
 
-export { BOX_FACES, type FaceName } from './constants';
+export type { FaceName } from './constants';
 
 // ---------------------------------------------------------------- primitives
 

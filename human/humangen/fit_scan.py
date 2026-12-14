@@ -300,7 +300,6 @@ def fit_face_scan(
     eye_pos = v_init[eye_v]
     mid_x = float(eye_pos[:, 0].mean())
     eye_y = float(eye_pos[:, 1].mean())
-    eye_z = float(eye_pos[:, 2].mean())
     mid_band = hp[np.abs(hp[:, 0] - mid_x) < 0.014]
     anny_nose = mid_band[np.argmax(mid_band[:, 2])]
 

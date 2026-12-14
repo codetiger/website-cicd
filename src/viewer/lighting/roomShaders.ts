@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { replaceOnce } from '../shaderUtils';
 import { MAX_GI_GROUPS } from './volumeGi';
 import { CASTER_LAYER, casterGlsl, createCasterUniforms, type CasterUniforms } from './casterShadows';
 
@@ -169,15 +170,6 @@ export function createRoomShaderUniforms(): RoomShaderUniforms {
     uRoomOccMapEnabled: { value: 0 },
     uRoomDetailNoise: { value: createDetailNoise() },
   };
-}
-
-/** Replaces `from` (which must occur exactly once) in a three.js shader chunk. */
-function replaceOnce(src: string, from: string, to: string): string {
-  const at = src.indexOf(from);
-  if (at < 0 || src.indexOf(from, at + 1) >= 0) {
-    throw new Error(`[room] shader patch: expected one "${from.slice(0, 60)}…" in three's lights_fragment_begin`);
-  }
-  return src.slice(0, at) + to + src.slice(at + from.length);
 }
 
 /**

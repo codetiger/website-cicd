@@ -160,7 +160,7 @@ export class MaterialLibrary {
       const map = configure(new THREE.Texture(), true);
       if (t.src) {
         this.pending.push(
-          new THREE.TextureLoader().loadAsync(`${import.meta.env.BASE_URL}${t.src}`).then(
+          new THREE.TextureLoader().loadAsync(`${import.meta.env?.BASE_URL ?? '/'}${t.src}`).then(
             (img) => {
               if (this.disposed) return;
               map.image = img.image;

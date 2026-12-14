@@ -235,13 +235,15 @@ interface GetUp {
   duration: number;
 }
 
+type CharacterSense = ReturnType<BehaviourController['sense']>;
+
 /** Clumsy-but-trying behaviour: stands, wobbles, falls, flails when picked up or thrown. */
 export class BehaviourController implements Controller {
   state: BehaviourState = 'standing';
   /** Seconds in this state. */
   t = 0;
   /** What it sensed last step (for tests and debugging). */
-  last: ReturnType<BehaviourController['sense']> | null = null;
+  last: CharacterSense | null = null;
   /** Called when the state changes. */
   onState?: (state: BehaviourState, from: BehaviourState) => void;
   /** Called when it is poked. */
@@ -343,6 +345,17 @@ export class BehaviourController implements Controller {
     this.getup = null;
     this.badSpots = [];
     this.popped = null;
+    this.gaze.eyeYaw = 0;
+    this.gaze.eyePitch = 0;
+    this.gazing = false;
+    this.lookAt = null;
+    this.turn = null;
+    this.offFor = 0;
+    this.settled = 0;
+    this.lifted = 0;
+    this.blocked = 0;
+    this.tracking = false;
+    this.why = '';
   }
 
   get busy() {
@@ -495,7 +508,7 @@ export class BehaviourController implements Controller {
 
   // ------------------------------------------------------------ states
 
-  private transition(dt: number, s: ReturnType<BehaviourController['sense']>, body: CharacterBody, knocked: boolean) {
+  private transition(dt: number, s: CharacterSense, body: CharacterBody, knocked: boolean) {
     const B = BEHAVIOUR;
     if (this.state !== 'getup' && this.state !== 'walking') this.tracking = false;
     if (body.held) {
@@ -613,7 +626,7 @@ export class BehaviourController implements Controller {
   // ------------------------------------------------------------ walking
 
   /** Plans the way to `goal` from where it stands, and sets off (or gives up if there is none). */
-  private startWalk(s: ReturnType<BehaviourController['sense']>, body: CharacterBody) {
+  private startWalk(s: CharacterSense, body: CharacterBody) {
     const m = this.motions.walk, goal = this.goal!;
     const floor = body.ground(s.pelvis, 3);
     const path = m && floor !== null ? this.planner?.(new THREE.Vector3(s.pelvis.x, floor, s.pelvis.z), goal) : null;
@@ -645,7 +658,7 @@ export class BehaviourController implements Controller {
    * its pose blended in from standing as it gets going and out as it stops. Its parts
    * follow that pose by their velocities, still colliding.
    */
-  private walking(dt: number, s: ReturnType<BehaviourController['sense']>, body: CharacterBody) {
+  private walking(dt: number, s: CharacterSense, body: CharacterBody) {
     const B = BEHAVIOUR, w = this.walk!, m = this.motions.walk!, data = body.data, rad = THREE.MathUtils.degToRad;
     const vmax = m.speed * B.walkPace;
     const left = w.len - w.d;
@@ -706,7 +719,7 @@ export class BehaviourController implements Controller {
    * desk), after failed tries, or without clips: it just straightens up, somewhere near with
    * room. Null if there is nowhere to stand.
    */
-  private plan(s: ReturnType<BehaviourController['sense']>, body: CharacterBody): GetUp | null {
+  private plan(s: CharacterSense, body: CharacterBody): GetUp | null {
     const B = BEHAVIOUR, { data } = body, { motions } = this;
     const fromP = data.parts.map(() => new THREE.Vector3());
     const fromQ = data.parts.map(() => new THREE.Quaternion());
@@ -833,7 +846,7 @@ export class BehaviourController implements Controller {
 
   // ------------------------------------------------------------ muscles and strings
 
-  private act(dt: number, s: ReturnType<BehaviourController['sense']>, body: CharacterBody) {
+  private act(dt: number, s: CharacterSense, body: CharacterBody) {
     const st = STRENGTH[this.state];
     const tugged = body.held && this.state !== 'held';
     body.setGrip(tugged ? 'tug' : 'hold');
@@ -886,6 +899,7 @@ export class BehaviourController implements Controller {
         const speed = this.state === 'held' ? 1 : 1.4;
         if (flailing) {
           body.drive(flailing.sample(this.clock * speed, this.targets));
+          this.look(dt, s, body, false);
           return;
         }
         pose = flail(this.clock, speed);
@@ -907,7 +921,7 @@ export class BehaviourController implements Controller {
    * (`withBody`: standing, the head and spine turn the targets in `this.targets`; otherwise
    * only the eyes follow, while the head is the right way up).
    */
-  private look(dt: number, s: ReturnType<BehaviourController['sense']>, body: CharacterBody, withBody: boolean) {
+  private look(dt: number, s: CharacterSense, body: CharacterBody, withBody: boolean) {
     const B = BEHAVIOUR, g = this.gaze, rad = THREE.MathUtils.degToRad;
     const ease = (from: number, to: number, lag: number) => from + (to - from) * (1 - Math.exp(-dt / lag));
     body.pose(this.idx.head, this.p, this.q);
@@ -962,7 +976,7 @@ export class BehaviourController implements Controller {
    * likes for a moment: a turn clip's steps, while its heading follows the clip's pelvis
    * (scaled to the turn wanted). Without clips the heading just swings round.
    */
-  private turning(dt: number, s: ReturnType<BehaviourController['sense']>, body: CharacterBody) {
+  private turning(dt: number, s: CharacterSense, body: CharacterBody) {
     const B = BEHAVIOUR, tm = this.turn;
     if (tm) {
       tm.t += dt;
@@ -1006,7 +1020,7 @@ export class BehaviourController implements Controller {
     return i === pelvis || i === abdomen || i === chest || i === head;
   }
 
-  private strings(s: ReturnType<BehaviourController['sense']>, body: CharacterBody) {
+  private strings(s: CharacterSense, body: CharacterBody) {
     const B = BEHAVIOUR;
     const M = body.data.mass, g = 9.81;
     const stumbling = this.state === 'stumble';

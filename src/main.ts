@@ -196,7 +196,7 @@ viewer.renderer.domElement.addEventListener('webglcontextlost', (e) => {
   console.warn('[room] WebGL context lost');
   // in a background tab: reload as soon as it is looked at again; on screen: say so and offer it
   if (document.visibilityState === 'hidden') {
-    document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && reloadWhereWeAre());
+    document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && reloadWhereWeAre(), { once: true });
     return;
   }
   $('lost').hidden = false;

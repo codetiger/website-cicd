@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type Jolt from 'jolt-physics/wasm';
+import { wireOf as buildWire } from './debugWire';
 import type { JoltApi } from './jolt';
 
 type V3 = [number, number, number];
@@ -409,20 +410,11 @@ export class RagdollRig {
 /** Line segments (x, y, z pairs) outlining a part's shape in its body's frame. */
 function wireOf(p: RagdollPartData): Float32Array {
   const s = p.shape;
-  let geo: THREE.BufferGeometry;
-  const m = new THREE.Matrix4();
   if (s.type === 'capsule') {
     const a = v3(s.a), b = v3(s.b);
     const len = a.distanceTo(b);
-    geo = new THREE.WireframeGeometry(new THREE.CapsuleGeometry(s.r, len, 3, 10));
-    const q = len > 1e-4 ? new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()) : new THREE.Quaternion();
-    m.compose(a.clone().add(b).multiplyScalar(0.5), q, new THREE.Vector3(1, 1, 1));
-  } else {
-    geo = new THREE.EdgesGeometry(new THREE.BoxGeometry(s.half[0] * 2, s.half[1] * 2, s.half[2] * 2));
-    m.compose(v3(s.center), new THREE.Quaternion(...s.rotation), new THREE.Vector3(1, 1, 1));
+    const quat = len > 1e-4 ? new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()) : new THREE.Quaternion();
+    return buildWire({ kind: 'capsule', r: s.r, hh: len / 2, at: a.clone().add(b).multiplyScalar(0.5), quat });
   }
-  geo.applyMatrix4(m);
-  const out = new Float32Array(geo.getAttribute('position').array);
-  geo.dispose();
-  return out;
+  return buildWire({ kind: 'box', half: v3(s.half), center: v3(s.center), quat: new THREE.Quaternion(...s.rotation) });
 }

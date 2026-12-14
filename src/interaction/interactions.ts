@@ -71,7 +71,6 @@ interface Module {
   circuit: string;
   x: number;
 }
-/** Something that links to another page (`link:` in the room file): a click opens a popover to go there. */
 /** A thing with a `model:`, found by where the pointer lands on it (the static ones are merged away). */
 interface ModelSpot {
   node: THREE.Object3D;
@@ -81,6 +80,7 @@ interface ModelSpot {
   /** Volume of all its parts: when several hold the point, the smallest wins (a webcam on a monitor). */
   volume: number;
 }
+/** Something that links to another page (`link:` in the room file): a click opens a popover to go there. */
 interface LinkSpot {
   path: string;
   node: THREE.Object3D;
@@ -299,7 +299,7 @@ export class Interactions {
       this.sound.unlock();
       if (e.code === 'Escape' && (this.panel.isOpen || this.linkPanel.isOpen)) this.closePanel();
     });
-    viewer.onFrame = (dt) => this.update(dt);
+    viewer.addFrameListener((dt) => this.update(dt));
   }
 
   // ------------------------------------------------------------ setup
@@ -317,9 +317,15 @@ export class Interactions {
       b.frame.geometry.dispose();
       b.frame.material.dispose();
       b.proxy.geometry.dispose();
+      (b.proxy.material as THREE.Material).dispose();
     }
     this.boards = [];
-    for (const l of this.links) l.proxy?.geometry.dispose();
+    for (const l of this.links) {
+      if (l.proxy) {
+        l.proxy.geometry.dispose();
+        (l.proxy.material as THREE.Material).dispose();
+      }
+    }
     this.links = [];
     this.lights = [];
     this.indicators = [];
@@ -1174,8 +1180,8 @@ export class Interactions {
     if (t.kind === 'drawer') return { title: t.drawer.hint, action: t.drawer.target > 0.5 ? 'Click to close' : 'Click to open' };
     if (t.kind === 'door') return { title: t.door.hint, action: t.door.target > 0.5 ? 'Click to close' : 'Click to open' };
     if (t.kind === 'thing') return { title: t.thing.hint, action: t.thing.action };
-    if (t.kind === 'link') return { title: t.spot.link.title, action: 'Click to visit' }; // linkOf already handled it
-    return { title: 'Curtain', action: `${t.sim.open ? 'Click to draw it closed' : 'Click to draw it open'}, drag to pull it` };
+    if (t.kind === 'curtain') return { title: 'Curtain', action: `${t.sim.open ? 'Click to draw it closed' : 'Click to draw it open'}, drag to pull it` };
+    return { title: t.spot.link.title, action: 'Click to visit' };
   }
 
   // ------------------------------------------------------------ panel rows

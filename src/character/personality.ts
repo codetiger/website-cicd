@@ -22,7 +22,6 @@ const FLIGHT = { wee: 2.5, dizzy: 3.5 };
 export class Personality {
   /** Its eyes, in the world (updated each frame). */
   readonly eyes = new THREE.Vector3();
-  private seen = 0;
   private unseen = Infinity;
   private watched = 0;
   private laughed = false;
@@ -127,7 +126,6 @@ export class Personality {
       const hit = physics.raycast(cam, to.clone().normalize(), dist);
       sees = !hit || hit.thing?.kind === 'character' || hit.dist > dist - 0.2;
     }
-    this.seen = sees ? this.seen + dt : 0;
     this.unseen = sees ? 0 : this.unseen + dt;
     const watching = ['standing', 'walking', 'stumble', 'held', 'airborne'].includes(ctl.state);
     if (sees && watching) ctl.lookAt = cam;

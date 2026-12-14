@@ -5,6 +5,7 @@ import { Sky } from 'three/addons/objects/Sky.js';
 import type { BuiltRoom } from '../builder/build';
 import { optimizeStaticMeshes } from '../builder/optimize';
 import type { EnvironmentDef } from '../room/schema';
+import { isReflector } from '../room/userData';
 import { BoundedFpsControls } from './controls';
 import {
   createRoomShaderUniforms,
@@ -14,6 +15,7 @@ import {
 } from './lighting/roomShaders';
 import { dateAtMinutes, sunAt } from './lighting/sun';
 import { giLayerCount, sunGridWeights, sunSite } from './lighting/giAtlas';
+import { buildBakeInputs, computeInnerBox } from './lighting/bakeInputs';
 import { collectOccluders, type OccluderSet } from './lighting/occluders';
 import { OcclusionMap, type OcclusionLight } from './lighting/occlusionMap';
 import { CasterShadows, CASTER_LAYER, MAX_CASTERS } from './lighting/casterShadows';
@@ -23,17 +25,17 @@ import {
   ATLAS_SIZE,
   createSurfaceBakeTextures,
   prepareSurfaceAtlas,
-  serializeLightGroups,
   type SurfaceAtlasPrep,
   type SurfaceBakeTextures,
 } from './lighting/surfaceBake';
-import type { BakeWorkerRequest, BakeWorkerResponse } from './lighting/bakeWorker';
+import type { BakeWorkerMessage, BakeWorkerRequest, BakeWorkerResponse } from './lighting/bakeWorker';
 import { hashBakeInputs, type PrebakedData } from './lighting/bakeCache';
 import { GpuTimer } from './gpuTimer';
 import { AdaptiveScale } from './renderScale';
 // a phone or tablet: a slower GPU and less memory to spare
 import { HANDHELD } from './device';
 import { PostPipeline } from './postprocess';
+import { replaceOnce } from './shaderUtils';
 import { bakeCodeHash } from 'virtual:bake-code-hash';
 
 /**
@@ -113,6 +115,12 @@ export class Viewer {
    * whether or not a frame is drawn. Return true while anything is animating.
    */
   onFrame?: (dt: number) => boolean;
+  private frameListeners = new Set<(dt: number) => boolean>();
+  /** Register a per-frame simulation callback (runs in registration order while not in plan view). */
+  addFrameListener(cb: (dt: number) => boolean): () => void {
+    this.frameListeners.add(cb);
+    return () => this.frameListeners.delete(cb);
+  }
   private skyOpen = 1;
   private timer = new THREE.Timer();
   private env: EnvironmentDef = {};
@@ -207,9 +215,11 @@ export class Viewer {
     skyU.mieCoefficient.value = 0.004;
     skyU.mieDirectionalG.value = 0.8;
     if (skyU.showSunDisc) skyU.showSunDisc.value = 0;
-    this.sky.material.fragmentShader = this.sky.material.fragmentShader.replace(
+    this.sky.material.fragmentShader = replaceOnce(
+      this.sky.material.fragmentShader,
       'gl_FragColor = vec4( texColor, 1.0 );',
       'texColor *= 0.065; texColor = texColor / ( 1.0 + texColor * 0.35 ); gl_FragColor = vec4( texColor, 1.0 );',
+      'Sky fragment shader',
     );
     this.sky.visible = false;
     this.scene.add(this.sky);
@@ -295,14 +305,7 @@ export class Viewer {
     const box = new THREE.Box3().setFromObject(room.root);
 
     // Inner room bounds for parallax-corrected reflections & 3D BVH volumes.
-    const innerBox = box.clone();
-    const boxSize = box.getSize(new THREE.Vector3());
-    if (boxSize.x > 1.5 && boxSize.z > 1.5) {
-      innerBox.min.x += 0.15;
-      innerBox.max.x -= 0.15;
-      innerBox.min.z += 0.15;
-      innerBox.max.z -= 0.15;
-    }
+    const innerBox = computeInnerBox(box);
     this.roomUniforms.uRoomBoxMin.value.copy(innerBox.min);
     this.roomUniforms.uRoomBoxMax.value.copy(innerBox.max);
     this.roomUniforms.uRoomBoxEnabled.value = 0;
@@ -351,26 +354,10 @@ export class Viewer {
     // The file fits only if it was baked from the same inputs (geometry, material
     // colours, lightmap layout, lights, sky) and bake code: compare hashes (~20 ms).
     const bakeBuffers = collectBakeBuffers(room.root);
-    const skyColor = this.env.background ?? '#a9cdee';
     let canUsePrebaked = false;
     if (prebaked && this.atlasPrep && bakeBuffers) {
       const hash = hashBakeInputs(
-        {
-          ...bakeBuffers,
-          boundsMin: [innerBox.min.x, innerBox.min.y, innerBox.min.z],
-          boundsMax: [innerBox.max.x, innerBox.max.y, innerBox.max.z],
-          atlasSize: desiredAtlasSize,
-          rasterTris: this.atlasPrep.rasterTris,
-          giAtlasSize: this.atlasPrep.giAtlasSize,
-          giRasterTris: this.atlasPrep.giRasterTris,
-          giSamplePositions: this.atlasPrep.giSamplePositions,
-          giSampleNormals: this.atlasPrep.giSampleNormals,
-          curvedPositions: this.atlasPrep.curvedPositions,
-          curvedNormals: this.atlasPrep.curvedNormals,
-          lightGroups: serializeLightGroups(this.giGroups),
-          skyColor,
-          sun: sunSite(this.env),
-        },
+        buildBakeInputs(bakeBuffers, innerBox, this.atlasPrep, this.giGroups, this.env, { atlasSize: desiredAtlasSize }),
         bakeCodeHash,
       );
       canUsePrebaked = hash === prebaked.inputsHash && prebaked.curvedAo.length === this.atlasPrep.curvedPositions.length / 3;
@@ -493,9 +480,21 @@ export class Viewer {
     const jobId = ++this.bakeJobId;
     if (!this.bakeWorker) {
       this.bakeWorker = new Worker(new URL('./lighting/bakeWorker.ts', import.meta.url), { type: 'module' });
-      this.bakeWorker.onmessage = (e: MessageEvent<BakeWorkerResponse>) => this.applyBakeResponse(e.data, false);
+      this.bakeWorker.onmessage = (e: MessageEvent<BakeWorkerMessage>) => {
+        if ('error' in e.data) {
+          console.warn('[room] lighting bake worker error:', e.data.error);
+          this.bakeWorker?.terminate();
+          this.bakeWorker = null;
+          this.pendingBakeResolve?.();
+          this.pendingBakeResolve = null;
+          return;
+        }
+        this.applyBakeResponse(e.data, false);
+      };
       this.bakeWorker.onerror = (err) => {
         console.warn('[room] lighting bake worker error', err);
+        this.bakeWorker?.terminate();
+        this.bakeWorker = null;
         this.pendingBakeResolve?.();
         this.pendingBakeResolve = null;
       };
@@ -507,21 +506,7 @@ export class Viewer {
 
     const req: BakeWorkerRequest = {
       jobId,
-      positions: buffers.positions,
-      albedo: buffers.albedo,
-      boundsMin: [innerBox.min.x, innerBox.min.y, innerBox.min.z],
-      boundsMax: [innerBox.max.x, innerBox.max.y, innerBox.max.z],
-      atlasSize: prep.atlasSize,
-      rasterTris: prep.rasterTris,
-      giAtlasSize: prep.giAtlasSize,
-      giRasterTris: prep.giRasterTris.slice(),
-      giSamplePositions: prep.giSamplePositions,
-      giSampleNormals: prep.giSampleNormals,
-      curvedPositions: prep.curvedPositions,
-      curvedNormals: prep.curvedNormals,
-      lightGroups: serializeLightGroups(this.giGroups),
-      skyColor: this.env.background ?? '#a9cdee', // as hashed in setRoom
-      sun: sunSite(this.env),
+      ...buildBakeInputs(buffers, innerBox, prep, this.giGroups, this.env, { cloneGiRasterTris: true }),
     };
 
     this.bakeWorker.postMessage(req, [
@@ -702,7 +687,7 @@ export class Viewer {
   /** Marks all planar Reflectors dirty so they re-render on the next visible frame. */
   markMirrorsDirty() {
     this.room?.root.traverse((o) => {
-      if ((o as { isReflector?: boolean }).isReflector) o.userData.mirrorDirty = true;
+      if (isReflector(o)) o.userData.mirrorDirty = true;
     });
     this.requestRender();
   }
@@ -961,6 +946,9 @@ export class Viewer {
     if (!this.plan) {
       this.controls.update(dt);
       active = this.onFrame?.(dt) ?? false;
+      for (const cb of this.frameListeners) {
+        if (cb(dt)) active = true;
+      }
     }
     // the moving things where they are now (drawn by the shadows they cast)
     if (this.casters?.update()) this.occlusionDirty = true;

@@ -1,10 +1,12 @@
 import * as THREE from 'three';
-import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js';
 import type Jolt from 'jolt-physics/wasm';
 import type { BuiltRoom } from '../builder/build';
 import type { BodyMover } from '../viewer/controls';
 import type { Viewer } from '../viewer/viewer';
 import { ArmDrive, type ArmSide } from './arm';
+import { concatFloatArrays as concat, wireOf } from './debugWire';
+import type { CapsuleToucher } from './pbd';
+import { clearPhysicsState, loadPhysicsState, savePhysicsState } from './persistence';
 import type { JoltApi } from './jolt';
 import { RagdollRig, type RagdollData } from './ragdoll';
 import type { CharacterBody, Controller } from '../character/controller';
@@ -16,7 +18,6 @@ const ALL = 0xffff;
 
 const STEP = 1 / 60;
 const MAX_STEPS = 4;
-const SAVE_KEY = 'voxelroom:physics:v1';
 /** Rounding of box, cylinder and hull corners (Jolt's default 5 cm would round off thin panels). */
 const CONVEX_RADIUS = 0.002;
 /** How far things may sink into each other before they are pushed apart (Jolt's default 2 cm: the ball would sit in the floor). */
@@ -80,11 +81,7 @@ export interface PhysicsHit {
 }
 
 /** A capsule (or sphere when a = b) the cloth gets out of the way of. */
-export interface Toucher {
-  a: THREE.Vector3;
-  b: THREE.Vector3;
-  r: number;
-}
+export type Toucher = CapsuleToucher;
 
 interface Loose {
   src: LooseObject;
@@ -318,6 +315,7 @@ export class Physics {
     this.debugShapes = [];
     this.debugLines?.removeFromParent();
     this.debugLines?.geometry.dispose();
+    (this.debugLines?.material as THREE.Material | undefined)?.dispose();
     this.debugLines = null;
     this.viewer.controls.mover = null;
   }
@@ -757,9 +755,12 @@ export class Physics {
       velocity: (i, lin, ang) => rig.velocity(i, lin, ang),
       ground: (at, depth) => {
         this.rayIgnoreCharacter = true;
-        const hit = this.raycast(at, new THREE.Vector3(0, -1, 0), depth);
-        this.rayIgnoreCharacter = false;
-        return hit ? at.y - hit.dist : null;
+        try {
+          const hit = this.raycast(at, new THREE.Vector3(0, -1, 0), depth);
+          return hit ? at.y - hit.dist : null;
+        } finally {
+          this.rayIgnoreCharacter = false;
+        }
       },
       setStrength: (k) => rig.setStrength(k),
       drive: (targets) => rig.drive(targets),
@@ -793,24 +794,25 @@ export class Physics {
   canStand(at: THREE.Vector3): boolean {
     const J = this.J, s = this.s, sys = this.sys;
     if (!J || !s || !sys) return false;
-    const ball = this.made(new J.SphereShapeSettings(0.25))!;
+    const ball = this.made(new J.SphereShapeSettings(0.25));
+    if (!ball) return false;
     const from = J.RMat44.prototype.sRotationTranslation(this.quat(new THREE.Quaternion()), this.rvec({ x: at.x, y: at.y + 1.7, z: at.z }));
     const cast = new J.RShapeCast(ball, this.vec2({ x: 1, y: 1, z: 1 }), from, this.vec({ x: 0, y: -1.4, z: 0 })); // down to 5 cm off the floor
     s.castHit.Reset();
     this.castIgnore = this.playerId();
     this.rayIgnoreCharacter = true; // where it lies itself is free
-    sys.GetNarrowPhaseQuery().CastShape(cast, s.cast, s.rZero, s.castHit, s.playerBp, s.playerOl, s.castFilter, s.shapeAll);
-    this.castIgnore = -1;
-    J.destroy(cast);
-    ball.Release();
-    if (s.castHit.HadHit()) {
+    try {
+      sys.GetNarrowPhaseQuery().CastShape(cast, s.cast, s.rZero, s.castHit, s.playerBp, s.playerOl, s.castFilter, s.shapeAll);
+      if (s.castHit.HadHit()) return false;
+      // and something to stand on (not outside the room through a doorway)
+      const ground = this.raycast(new THREE.Vector3(at.x, at.y + 0.3, at.z), new THREE.Vector3(0, -1, 0), 0.6);
+      return !!ground && !ground.thing;
+    } finally {
+      this.castIgnore = -1;
       this.rayIgnoreCharacter = false;
-      return false;
+      J.destroy(cast);
+      ball.Release();
     }
-    // and something to stand on (not outside the room through a doorway)
-    const ground = this.raycast(new THREE.Vector3(at.x, at.y + 0.3, at.z), new THREE.Vector3(0, -1, 0), 0.6);
-    this.rayIgnoreCharacter = false;
-    return !!ground && !ground.thing;
   }
 
   /** The character is awake (moving, or about to). */
@@ -1404,11 +1406,7 @@ export class Physics {
     this.grab = null;
     this.sync();
     this.moving = true;
-    try {
-      localStorage.removeItem(SAVE_KEY);
-    } catch {
-      /* private mode */
-    }
+    clearPhysicsState();
   }
 
   // ------------------------------------------------------------ persistence
@@ -1433,21 +1431,12 @@ export class Physics {
       });
     }
     for (const a of this.arms) data.arms[a.entry.path] = a.sides.map((s) => [s.t.x, s.t.y, s.t.z, s.E.x, s.E.z]);
-    try {
-      localStorage.setItem(SAVE_KEY, JSON.stringify(data));
-    } catch {
-      /* storage full or blocked: positions just aren't remembered */
-    }
+    savePhysicsState(data);
   }
 
   private load() {
-    let data: { rest?: string; loose?: Record<string, number[][]>; arms?: Record<string, number[][]> } | null = null;
-    try {
-      data = JSON.parse(localStorage.getItem(SAVE_KEY) ?? 'null');
-    } catch {
-      data = null;
-    }
-    if (!data || data.rest !== this.restKey) return;
+    const data = loadPhysicsState(this.restKey);
+    if (!data) return;
     for (const l of this.loose) {
       const saved = data.loose?.[l.src.path];
       if (!saved || saved.length !== l.bodies.length) continue;
@@ -1531,58 +1520,6 @@ function clampHalf(h: THREE.Vector3) {
 
 function radiusFor(h: THREE.Vector3) {
   return Math.min(CONVEX_RADIUS, 0.5 * Math.max(Math.min(h.x, h.y, h.z), 1e-4));
-}
-
-type WireSource =
-  | Shape
-  | { kind: 'sphere'; r: number; at: THREE.Vector3 }
-  | { kind: 'cylinder'; r: number; hh: number; at: THREE.Vector3 }
-  | { kind: 'capsule'; r: number; hh: number; at: THREE.Vector3 };
-
-/**
- * Line segments (x, y, z pairs) outlining a collider in its body's frame. Statics
- * are built at the body pose they get, so theirs are in world space.
- */
-function wireOf(s: WireSource, p?: THREE.Vector3, q?: THREE.Quaternion): Float32Array {
-  let geo: THREE.BufferGeometry;
-  const m = new THREE.Matrix4();
-  if (s.kind === 'box') {
-    geo = new THREE.EdgesGeometry(new THREE.BoxGeometry(s.half.x * 2, s.half.y * 2, s.half.z * 2));
-    m.compose(s.center, s.quat, new THREE.Vector3(1, 1, 1)); // the box's own frame inside its body
-    if (p) m.identity().compose(p, q!, new THREE.Vector3(1, 1, 1)); // a static: its body sits at the box
-  } else if (s.kind === 'hull') {
-    const pts: THREE.Vector3[] = [];
-    for (let i = 0; i < s.points.length; i += 3) pts.push(new THREE.Vector3(s.points[i], s.points[i + 1], s.points[i + 2]));
-    geo = new THREE.EdgesGeometry(new ConvexGeometry(pts));
-  } else if (s.kind === 'mesh') {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(s.vertices, 3));
-    g.setIndex(new THREE.BufferAttribute(s.indices, 1));
-    geo = new THREE.WireframeGeometry(g);
-  } else if (s.kind === 'sphere') {
-    geo = new THREE.WireframeGeometry(new THREE.SphereGeometry(s.r, 12, 8));
-    m.makeTranslation(s.at);
-  } else if (s.kind === 'cylinder') {
-    geo = new THREE.EdgesGeometry(new THREE.CylinderGeometry(s.r, s.r, s.hh * 2, 16));
-    m.makeTranslation(s.at);
-  } else {
-    geo = new THREE.WireframeGeometry(new THREE.CapsuleGeometry(s.r, s.hh * 2, 3, 10));
-    m.makeTranslation(s.at);
-  }
-  geo.applyMatrix4(m);
-  const out = new Float32Array(geo.getAttribute('position').array);
-  geo.dispose();
-  return out;
-}
-
-function concat(parts: Float32Array[]) {
-  const out = new Float32Array(parts.reduce((a, p) => a + p.length, 0));
-  let o = 0;
-  for (const p of parts) {
-    out.set(p, o);
-    o += p.length;
-  }
-  return out;
 }
 
 /**

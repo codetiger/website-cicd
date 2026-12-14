@@ -17,7 +17,7 @@
  *   npm run bake -- --threads 1              (single-threaded; default: all cores)
  *   npm run bake -- --out /tmp/bake.bin      (write elsewhere, e.g. to compare bakes)
  */
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,11 +25,12 @@ import { gzipSync } from 'node:zlib';
 import { Worker } from 'node:worker_threads';
 import * as THREE from 'three';
 import { loadRoom } from '../src/room/loader';
+import { readRoomFiles } from './lib/roomFiles';
 import { optimizeStaticMeshes } from '../src/builder/optimize';
 import { collectBakeBuffers } from '../src/viewer/lighting/volumeBake';
 import { collectGiLightGroups } from '../src/viewer/lighting/volumeGi';
-import { prepareSurfaceAtlas, serializeLightGroups } from '../src/viewer/lighting/surfaceBake';
-import { sunSite } from '../src/viewer/lighting/giAtlas';
+import { prepareSurfaceAtlas } from '../src/viewer/lighting/surfaceBake';
+import { buildBakeInputs, computeInnerBox } from '../src/viewer/lighting/bakeInputs';
 import { runBake, type BakeInputs, type Endpoint } from '../src/viewer/lighting/bakeJobs';
 import {
   encodeBakeFile,
@@ -60,19 +61,13 @@ const outIdx = process.argv.indexOf('--out');
 
 const rootDir = fileURLToPath(new URL('..', import.meta.url));
 const roomDir = join(rootDir, 'room');
-const outPath = outIdx >= 0 ? resolve(process.argv[outIdx + 1]) : join(rootDir, 'public', 'room-bake.bin');
+const outPath = outIdx >= 0 && outIdx + 1 < process.argv.length ? resolve(process.argv[outIdx + 1]) : join(rootDir, 'public', 'room-bake.bin');
 const outDir = join(outPath, '..');
 
 const tStart = performance.now();
 
 // 1. Load all room YAML files (same glob filter as src/room/files.ts).
-const files: Record<string, string> = {};
-for (const f of readdirSync(roomDir, { recursive: true }) as string[]) {
-  if (/\.yaml$/.test(f)) {
-    const rel = relative(roomDir, join(roomDir, f)).split('\\').join('/');
-    files[rel] = readFileSync(join(roomDir, f), 'utf8');
-  }
-}
+const files = readRoomFiles(roomDir);
 
 console.log(`[bake] ${Object.keys(files).length} YAML files`);
 console.log(
@@ -91,17 +86,9 @@ if (!room || diagnostics.some((d) => d.level === 'error')) {
 // 2. Match viewer.ts scene preparation exactly so UV2 charts and curved vertices align 1:1.
 optimizeStaticMeshes(room.root);
 const box = new THREE.Box3().setFromObject(room.root);
-const innerBox = box.clone();
-const boxSize = box.getSize(new THREE.Vector3());
-if (boxSize.x > 1.5 && boxSize.z > 1.5) {
-  innerBox.min.x += 0.15;
-  innerBox.max.x -= 0.15;
-  innerBox.min.z += 0.15;
-  innerBox.max.z -= 0.15;
-}
+const innerBox = computeInnerBox(box);
 
 const giGroups = collectGiLightGroups(room.root);
-const lightGroups = serializeLightGroups(giGroups);
 const atlasPrep = prepareSurfaceAtlas(room.root, atlasSize);
 const bakeBuffers = collectBakeBuffers(room.root);
 if (!bakeBuffers) {
@@ -134,23 +121,7 @@ const spawn = (): Endpoint => {
     terminate: () => void w.terminate(),
   };
 };
-const inputs = {
-  positions: bakeBuffers.positions,
-  albedo: bakeBuffers.albedo,
-  boundsMin: [innerBox.min.x, innerBox.min.y, innerBox.min.z],
-  boundsMax: [innerBox.max.x, innerBox.max.y, innerBox.max.z],
-  atlasSize,
-  rasterTris: atlasPrep.rasterTris,
-  giAtlasSize: atlasPrep.giAtlasSize,
-  giRasterTris: atlasPrep.giRasterTris,
-  giSamplePositions: atlasPrep.giSamplePositions,
-  giSampleNormals: atlasPrep.giSampleNormals,
-  curvedPositions: atlasPrep.curvedPositions,
-  curvedNormals: atlasPrep.curvedNormals,
-  lightGroups,
-  skyColor: room.def.environment?.background ?? '#a9cdee',
-  sun: sunSite(room.def.environment),
-} satisfies Omit<BakeInputs, 'quality'>;
+const inputs: Omit<BakeInputs, 'quality'> = buildBakeInputs(bakeBuffers, innerBox, atlasPrep, giGroups, room.def.environment, { atlasSize });
 // The viewer accepts the file only for a room with the same inputs and bake code.
 const inputsHash = hashBakeInputs(inputs, hashBakeCode(BAKE_CODE_FILES.map((f) => readFileSync(join(rootDir, f), 'utf8'))));
 console.log(`[bake] inputs hash: ${inputsHash}`);

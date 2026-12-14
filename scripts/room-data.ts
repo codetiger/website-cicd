@@ -1,16 +1,16 @@
 /**
  * Validates and builds the room in Node and writes what a production bundle
- * needs instead of the YAML: the resolved definition, its diagnostics (with
- * file and line) and the room hash the pre-baked lighting is keyed by.
+ * needs instead of the YAML: the resolved definition and its diagnostics (with
+ * file and line).
  * Run by vite.config.ts during `vite build`; exits 1 on errors.
  *   tsx scripts/room-data.ts <out.json>
  */
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { parseRoom, type Diagnostic } from '../src/room/loader';
 import { buildRoom } from '../src/builder/build';
+import { readRoomFiles } from './lib/roomFiles';
 
 const out = process.argv[2];
 if (!out) {
@@ -19,11 +19,7 @@ if (!out) {
 }
 
 // same set as src/room/files.ts (room/**/*.yaml) and scripts/bake-room.ts
-const dir = fileURLToPath(new URL('../room/', import.meta.url));
-const files: Record<string, string> = {};
-for (const f of readdirSync(dir, { recursive: true }) as string[]) {
-  if (/\.yaml$/.test(f)) files[relative(dir, join(dir, f)).split('\\').join('/')] = readFileSync(join(dir, f), 'utf8');
-}
+const files = readRoomFiles(fileURLToPath(new URL('../room/', import.meta.url)));
 
 const parsed = parseRoom('room.yaml', files);
 const diagnostics: Diagnostic[] = [...parsed.diagnostics];

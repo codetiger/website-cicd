@@ -72,6 +72,7 @@ export function styluxChair({ params, materials, rng, warn }: GeneratorCtx): THR
   meshMat.transparent = true;
   meshMat.depthWrite = false;
   meshMat.side = THREE.DoubleSide;
+  materials.adopt(meshMat);
   const meshDark = named(materials, 'chairMeshDark', { base: '#8e9194', rough: 0.85 });
   const padMat = named(materials, 'chairPad', { base: '#c2c4c7', rough: 0.9 });
   const seatMat = named(materials, 'chairSeat', { base: '#1b1b1d', rough: 0.9 });

@@ -1,5 +1,5 @@
 // npm run motions: retargets Mixamo clips onto the character's ragdoll, as joint targets per
-// part per frame, into public/humans/buddy.motions.json (what `BehaviourController` plays).
+// part per frame, into public/humans/<name>.motions.json (what `BehaviourController` plays).
 //
 // The clips are Mixamo FBX files ("FBX Binary", "Without Skin", 30 fps) in human/clips/, which
 // git ignores: Mixamo's licence lets the site use the motion but not hand out the files.
@@ -57,14 +57,25 @@ const nextOf = (name: string) => {
   return n ? side + n : null;
 };
 
+interface GltfNode {
+  name?: string;
+  translation?: [number, number, number];
+  rotation?: [number, number, number, number];
+  scale?: [number, number, number];
+  children?: number[];
+}
+
 /** Our skeleton at rest, from the glb's nodes: world position and rotation per bone (by key). */
 function readGlb() {
   const buf = readFileSync(GLB);
   const len = buf.readUInt32LE(12);
-  const json = JSON.parse(buf.subarray(20, 20 + len).toString('utf8'));
+  const json = JSON.parse(buf.subarray(20, 20 + len).toString('utf8')) as {
+    asset?: { extras?: unknown };
+    nodes: GltfNode[];
+  };
   const data = ragdollOf(json.asset?.extras);
   if (!data) throw new Error(`${GLB} has no ragdoll`);
-  const objs: THREE.Object3D[] = json.nodes.map((n: any) => {
+  const objs: THREE.Object3D[] = json.nodes.map((n) => {
     const o = new THREE.Object3D();
     o.name = n.name ?? '';
     if (n.translation) o.position.fromArray(n.translation);
@@ -72,7 +83,7 @@ function readGlb() {
     if (n.scale) o.scale.fromArray(n.scale);
     return o;
   });
-  json.nodes.forEach((n: any, i: number) => (n.children ?? []).forEach((c: number) => objs[i].add(objs[c])));
+  json.nodes.forEach((n, i) => (n.children ?? []).forEach((c) => objs[i].add(objs[c])));
   const rest = new Map<string, { p: THREE.Vector3; q: THREE.Quaternion }>();
   for (const o of objs) {
     if (o.parent) continue;
