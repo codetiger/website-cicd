@@ -20,9 +20,9 @@
 # full-height dividers. The wardrobe starts on its bottom board, behind the
 # skirt. Each area has a $drawerH drawer $drawerY above the bottom board, held
 # between two boards, with a packer each side so it clears the door edges when
-# it comes out. Drawers are white, with a fold-down flush handle in the middle
-# of the front ($pullW x $pullH, $pullD proud): a frame with a flap that lies flat
-# in it, hinged along its top.
+# it comes out (the centre one has 1" more on its left). Drawers are white,
+# with a fold-down flush handle in the middle of the front ($pullW x $pullH,
+# $pullD proud): a frame with a flap that lies flat in it, hinged along its top.
 #   left:   three shelves above the drawer (four spaces), one below (two)
 #   centre: a hanging rod above the drawer, open below
 #   right:  a hanging rod above the drawer, one shelf below (two spaces)
@@ -30,8 +30,11 @@
 #
 # Interactive: the doors slide when clicked. The outer ones slide inwards on
 # the back track until they meet (opening one pushes the other shut); the middle
-# one slides left in front of the left door. A door that would slide into an
-# open drawer stops against it and slides back.
+# one slides left in front of the left door. Doors can't pass the outer doors'
+# fins, which stand proud into the front track: a door that reaches the next
+# one's fins (or edge) pushes it along, so the middle door can be pushed right
+# of centre, and opening it is stopped by the left door's fins. A door that
+# would slide into an open drawer stops against it and slides back.
 
 component: wardrobe
 note: Laminated wardrobe on a skirt, three sliding doors with a metallic band and paired gold fin handles, three drawers, shelves and two hanging areas inside (F9)
@@ -49,10 +52,10 @@ params:
   handleW: "8mm"    # fin thickness (given as thicker than 4 mm; 8 mm assumed)
   handleD: "1in"    # fin projection from the door (given)
   handleGap: "2in"  # the two fins of a pair, centre to centre (given)
-  handleIn: "2in"   # first fin in from the frame edge (assumed)
+  handleIn: "0.25in" # first fin in from the frame edge (given as close to the door edge; 0.25in assumed)
   drawerY: "22in"   # drawer bottom above the bottom board (given)
   drawerH: "9in"    # drawer front height (given)
-  packer: "2in"     # filler each side of a drawer, so it clears the door edges (assumed)
+  packer: "2.75in"  # filler each side of a drawer, so it clears the door edges (assumed; with the centre drawer's 1" more on its left, it clears the middle door stopped by the left door's fins)
   pullW: "3in"      # fold-down drawer handle (given)
   pullH: "1.5in"    # (given)
   pullD: "3mm"      # proud of the drawer front (given)
@@ -60,6 +63,7 @@ params:
 materials:
   laminate:      { base: "#AB9B91", rough: 0.55, clearcoat: 0.1 }   # F9 / F1.6 same laminate as the desk
   cupboardWhite: { base: "#f5f4f0", rough: 0.45, clearcoat: 0.15 }  # white laminate inside (assumed, as F10, F11)
+  mica:          { base: "#f5f4f0", rough: 0.06, clearcoat: 1, clearcoatRough: 0.04 } # glossy white mica: drawer and door fronts (as F1.8)
   bandMetal:     { base: "#d2b990", metal: 0.92, rough: 0.6 }       # frosted metallic, halfway between gold and a darker laminate shade
   goldHandle:    { base: "#d6ad5c", metal: 1, rough: 0.28 }         # metallic gold fin handles and drawer handles (drawer handle colour assumed)
   chrome:        { base: "#c9c9c9", metal: 1, rough: 0.22 }         # hanging rods
@@ -114,6 +118,7 @@ children:
       yD: "$F + $drawerY"                                             # drawer bottom
       lo: "$yD - 3mm"                                                 # top of the board under the drawer
       up: "$yD + $drawerH + 6mm"                                      # underside of the board over it
+      extraL: "0"                                                     # extra packer on a drawer's left (the centre one has 1")
     children:
       - id: divider
         geo: { box: { size: [$ply, "$T - $F", $d] } }
@@ -138,26 +143,31 @@ children:
             mat: cupboardWhite
           - &packer
             id: packer
-            note: the drawer's runners are screwed to these
-            geo: { box: { size: [$packer, "$up - $lo", $d] } }
-            at: ["$a / 2 - $packer / 2", "($lo + $up) / 2", "6mm + $d / 2"]
-            mirror: [x]
-            mat: cupboardWhite
+            note: the drawer's runners are screwed to these, one each side; the left one is $extraL wider
+            children:
+              - id: right
+                geo: { box: { size: [$packer, "$up - $lo", $d] } }
+                at: ["$a / 2 - $packer / 2", "($lo + $up) / 2", "6mm + $d / 2"]
+                mat: cupboardWhite
+              - id: left
+                geo: { box: { size: ["$packer + $extraL", "$up - $lo", $d] } }
+                at: ["-$a / 2 + ($packer + $extraL) / 2", "($lo + $up) / 2", "6mm + $d / 2"]
+                mat: cupboardWhite
           - &drawer
             id: drawer
             note: origin at the front's outer face, centred, at its bottom edge; +z out; the box rides 13 mm runners on the packers
             params:
-              bw: "$a - 2 * $packer - 26mm"        # box width
+              bw: "$a - 2 * $packer - $extraL - 26mm"   # box width
               bd: "$d - $ply - 0.5in"              # box depth
               bh: "$drawerH - 2in"                 # box height
             interact: { action: drawer, hint: "Wardrobe drawer", pull: "0.75 * $bd" }
             movable: true
-            at: [0, $yD, $zIn]
+            at: ["$extraL / 2", $yD, $zIn]
             children:
               - id: front
-                geo: { box: { size: ["$a - 2 * $packer - 6mm", $drawerH, $ply] } }
+                geo: { box: { size: ["$a - 2 * $packer - $extraL - 6mm", $drawerH, $ply] } }
                 at: [0, "$drawerH / 2", "-$ply / 2"]
-                mat: cupboardWhite
+                mat: mica
               - id: pull
                 note: fold-down flush handle, centred on the front; the flap lies flat in its frame (lift it from the bottom edge)
                 at: [0, "$drawerH / 2", 0]
@@ -206,7 +216,8 @@ children:
             at: [0, "($F + $lo - $ply) / 2", "6mm + $d / 2"]
             mat: cupboardWhite
       - id: centre
-        note: hanging space above the drawer, open below
+        note: hanging space above the drawer, open below; the drawer sits 1" to the right of the others (a 1" wider packer on its left), so it clears the middle door where the left door's fins stop it
+        params: { extraL: "1in" }
         children:
           - *under
           - *over
@@ -270,12 +281,11 @@ children:
                 at: [0, 0, "$doorT / 2 + 0.3mm"]
                 mat: bandMetal
               - id: handle
-                note: the middle door slides over the fins (they stay inside its thickness), so they are left out of the sliding checks
+                note: the fins stand proud into the front track, so the middle door can't pass them; whichever moves pushes the other
                 array: { count: 2, step: [0, 0, 0] }
                 geo: { roundedBox: { size: [$handleW, $patch, $handleD], radius: "2mm" } }
                 at: ["-$dw / 2 + $tuck + $handleIn + $i * $handleGap", 0, "$doorT / 2 + 0.6mm + $handleD / 2"]
                 mat: goldHandle
-                collider: none
       - id: right
         note: back track; slides left (local +z) behind the middle door until it meets the left door
         interact: { action: drawer, hint: "Sliding door", pull: "$open + 2 * $tuck - 2 * $dw" }
@@ -294,10 +304,9 @@ children:
                 geo: { roundedBox: { size: [$handleW, $patch, $handleD], radius: "2mm" } }
                 at: ["$dw / 2 - $tuck - $handleIn - $i * $handleGap", 0, "$doorT / 2 + 0.6mm + $handleD / 2"]
                 mat: goldHandle
-                collider: none
       - id: middle
-        note: front track; slides left (local +z) in front of the left door, to the frame
-        interact: { action: drawer, hint: "Sliding door", pull: "$open / 2 + $tuck - $dw / 2" }
+        note: front track; slides left (local +z) in front of the left door until the left door's fins stop it; the left door's fins can push it right
+        interact: { action: drawer, hint: "Sliding door", pull: "$open / 2 + $tuck - $dw / 2", back: "$open / 2 + $tuck - $dw / 2" }
         movable: true
         at: [0, "($y0 + $y1) / 2", $zFront]
         rot: [0, -90, 0]

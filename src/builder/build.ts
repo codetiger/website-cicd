@@ -230,9 +230,9 @@ export function buildRoom(def: ResolvedRoomDef): BuiltRoom {
     obj.name = id ?? '';
     let interact: Record<string, unknown> | undefined;
     if (cur.interact) {
-      const { travel, pull, swing, ...rest } = cur.interact;
+      const { travel, pull, back, swing, ...rest } = cur.interact;
       interact = { ...rest };
-      for (const [key, v] of [['travel', travel], ['pull', pull], ['swing', swing]] as const) {
+      for (const [key, v] of [['travel', travel], ['pull', pull], ['back', back], ['swing', swing]] as const) {
         if (v === undefined) continue;
         try {
           interact[key] = num(v, s);

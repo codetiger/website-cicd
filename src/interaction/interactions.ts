@@ -160,11 +160,12 @@ interface Device {
   vaneOpen: number;
   display?: Glow;
 }
-/** Something on a spring between two end stops: 0 and 1, heading for `target`. */
+/** Something on a spring between two end stops, `lo` (default 0) and 1, heading for `target`. */
 interface Sprung {
   x: number;
   v: number;
   target: number;
+  lo?: number;
 }
 /** A drawer: x = 0 closed .. 1 out by `travel`; it is modelled at `x0` (1 pulled out, 0 closed). */
 interface Drawer extends Sprung {
@@ -177,8 +178,15 @@ interface Drawer extends Sprung {
   out: THREE.Vector3;
   /** Blocked: it runs up to x = `at` (heading `dir`), bumps and goes back to `back`. */
   stop?: { at: number; dir: number; back: number };
+  /**
+   * Pushed along by another drawer (a sliding door by the next one): it stays at
+   * `start` until `by` reaches x = `from`, then moves `ratio` times as far as `by`, up to `end`.
+   */
+  follow?: { by: Drawer; from: number; ratio: number; start: number; end: number };
   at: THREE.Vector3;
 }
+/** One drawer's part in a slide: where it goes, and what pushes it there. */
+type SlideMove = { to: number; by?: Drawer; from?: number; ratio?: number };
 /** A hinged door: x = 0 closed (as modelled) .. 1 open by `swing`. */
 interface Door extends Sprung {
   root: THREE.Object3D;
@@ -408,9 +416,11 @@ export class Interactions {
 
     // drawers, doors and curtains
     for (const [, node] of registry) {
-      const it = node.userData.interact as { action?: string; hint?: string; travel?: number; pull?: number; swing?: number } | undefined;
+      const it = node.userData.interact as { action?: string; hint?: string; travel?: number; pull?: number; back?: number; swing?: number } | undefined;
       if (it?.action === 'drawer') {
-        this.drawers.push(it.pull !== undefined ? this.makeDrawer(node, it.hint ?? 'Drawer', it.pull, 0) : this.makeDrawer(node, it.hint ?? 'Drawer', it.travel ?? 0.3, 1));
+        const d = it.pull !== undefined ? this.makeDrawer(node, it.hint ?? 'Drawer', it.pull, 0) : this.makeDrawer(node, it.hint ?? 'Drawer', it.travel ?? 0.3, 1);
+        if (it.pull && it.back) d.lo = -it.back / it.pull;
+        this.drawers.push(d);
       }
       if (it?.action === 'door') this.doors.push(this.makeDoor(node, it.hint ?? 'Door', (it.swing ?? 100) * DEG));
       if (it?.action === 'curtain') {
@@ -455,6 +465,7 @@ export class Interactions {
     this.state.reset();
     for (const d of this.drawers) {
       d.stop = undefined;
+      d.follow = undefined;
       d.target = d.x0; // as modelled
     }
     for (const d of this.doors) d.target = 0; // as modelled: closed
@@ -919,49 +930,112 @@ export class Interactions {
 
   private toggleDrawer(d: Drawer) {
     this.sound.slide(d.at);
-    this.slide(d, d.target > 0.5 ? 0 : 1);
+    // the usual way, unless it can't move at all that way and can the other
+    let to = d.target > 0.5 ? 0 : 1;
+    if (this.reach(d, to) === d.x && this.reach(d, 1 - to) !== d.x) to = 1 - to;
+    this.slide(d, to);
+  }
+
+  /** How far `d` gets towards `to`, pushing what it can (`d.x` when it can't move at all). */
+  private reach(d: Drawer, to: number) {
+    if (!this.planSlide(d, to).blocked) return to;
+    let lo = d.x, hi = to;
+    for (let i = 0; i < 20; i++) {
+      const mid = (lo + hi) / 2;
+      if (this.planSlide(d, mid).blocked) hi = mid;
+      else lo = mid;
+    }
+    return Math.abs(lo - d.x) > 0.01 ? lo : d.x;
   }
 
   /**
    * Sends a drawer (or sliding door) to `to`. What it would run into that slides
-   * the same way (the other door on its track) is pushed shut along with it.
-   * Anything else in its way (an open drawer behind a closing sliding door), or
-   * something that can't be pushed far enough, stops it: it runs up to it,
-   * bumps and slides back.
+   * the same way (the next door on its track, or one whose handles it meets) is
+   * pushed along, from the moment they touch, just far enough to clear it. If
+   * something can't be pushed far enough (it is at its end stop), it runs up to
+   * the point where everything jams, knocks and stays there. Anything else in its
+   * way (an open drawer behind a closing sliding door) stops it: it runs up to
+   * it, bumps and slides back.
    */
   private slide(d: Drawer, to: number) {
     d.stop = undefined;
-    const moves = new Map<Drawer, number>([[d, to]]);
+    d.follow = undefined;
+    const plan = this.planSlide(d, to);
+    if (!plan.blocked) {
+      this.startSlide(d, plan.moves);
+      return;
+    }
+    const lo = this.reach(d, to);
+    const back = d.target;
+    this.startSlide(d, this.planSlide(d, lo).moves);
+    const jammed = plan.blocked === 'jammed' && Math.abs(lo - d.x) > 0.02;
+    d.stop = { at: lo, dir: Math.sign(to - d.x) || 1, back: jammed ? lo : back };
+    d.target = to;
+  }
+
+  /** Starts a slide: `d` springs to its target, what it pushes follows it. */
+  private startSlide(d: Drawer, moves: Map<Drawer, SlideMove>) {
+    for (const [e, m] of moves) {
+      e.target = m.to;
+      if (e === d) continue;
+      e.stop = undefined;
+      e.follow = { by: m.by!, from: m.from!, ratio: m.ratio!, start: e.x, end: m.to };
+    }
+  }
+
+  /**
+   * Where `d` and everything it pushes end up when `d` slides to `to`, or why it
+   * can't: `obstacle` (something that slides another way is in its path) or
+   * `jammed` (something it pushes would have to pass its end stop).
+   */
+  private planSlide(d: Drawer, to: number): { moves: Map<Drawer, SlideMove>; blocked: false | 'obstacle' | 'jammed' } {
+    const moves = new Map<Drawer, SlideMove>([[d, { to }]]);
     const queue = [d];
-    let blocked = false;
-    while (queue.length && !blocked) {
-      const a = queue.pop()!;
-      const swept = this.sweptBoxes(a, a.x, moves.get(a)!);
+    while (queue.length) {
+      const a = queue.shift()!;
+      const aTo = moves.get(a)!.to;
+      if (aTo === a.x) continue;
+      const swept = this.sweptBoxes(a, a.x, aTo);
+      const end = this.sweptBoxes(a, aTo, aTo);
       for (const e of this.drawers) {
-        if (moves.has(e) || !boxesMeet(swept, this.sweptBoxes(e, e.x, e.target))) continue;
-        if (Math.abs(a.out.dot(e.out)) < 0.9 || boxesMeet(swept, this.sweptBoxes(e, 0, 0))) {
-          blocked = true;
-          break;
+        if (moves.has(e)) continue;
+        const along = a.out.dot(e.out);
+        const across = Math.abs(along) < 0.9;
+        // something that slides another way: in the way, or `a` would end up where each
+        // keeps the other from closing (a door edge slid in behind an open drawer's front)
+        if (across && !boxesMeet(swept, this.sweptBoxes(e, e.x, e.target))) {
+          const eShuts = this.sweptBoxes(e, 0, Math.max(e.x, e.target));
+          const aShuts = this.sweptBoxes(a, 0, aTo);
+          if (boxesMeet(end, eShuts) && boxesMeet(aShuts, this.sweptBoxes(e, e.x, e.target))) return { moves, blocked: 'obstacle' };
+          continue;
         }
-        moves.set(e, 0);
+        if (!boxesMeet(swept, this.sweptBoxes(e, e.x, e.target))) continue;
+        if (across) return { moves, blocked: 'obstacle' };
+        const at = (x: number) => this.sweptBoxes(e, x, x);
+        if (!boxesMeet(swept, at(e.x))) continue; // it is moving out of the way
+        const dir = Math.sign((aTo - a.x) * along);
+        const limit = dir > 0 ? 1 : (e.lo ?? 0);
+        if (boxesMeet(end, at(limit))) return { moves, blocked: 'jammed' };
+        // just far enough to clear `a` where it stops
+        let lo = e.x, hi = limit;
+        for (let i = 0; i < 20; i++) {
+          const mid = (lo + hi) / 2;
+          if (boxesMeet(end, at(mid))) lo = mid;
+          else hi = mid;
+        }
+        // where `a` touches it
+        const still = at(e.x);
+        let free = a.x, touch = aTo;
+        for (let i = 0; i < 20; i++) {
+          const mid = (free + touch) / 2;
+          if (boxesMeet(this.sweptBoxes(a, mid, mid), still)) touch = mid;
+          else free = mid;
+        }
+        moves.set(e, { to: hi, by: a, from: free, ratio: (a.travel * along) / e.travel });
         queue.push(e);
       }
     }
-    if (!blocked) {
-      for (const [e, t] of moves) e.target = t;
-      return;
-    }
-    // how far it gets before it touches something (bisection along its path)
-    const others = this.drawers.filter((e) => e !== d).map((e) => this.sweptBoxes(e, e.x, e.x));
-    const free = (x: number) => { const sw = this.sweptBoxes(d, d.x, x); return !others.some((o) => boxesMeet(sw, o)); };
-    let lo = d.x, hi = to;
-    for (let i = 0; i < 20; i++) {
-      const mid = (lo + hi) / 2;
-      if (free(mid)) lo = mid;
-      else hi = mid;
-    }
-    d.stop = { at: lo, dir: Math.sign(to - d.x) || 1, back: d.target };
-    d.target = to;
+    return { moves, blocked: false };
   }
 
   /** World boxes of a drawer's solid parts over its slide from x = `from` to `to`. */
@@ -1315,6 +1389,7 @@ export class Interactions {
 
     // drawers: a spring onto the target, bumping off the end stops
     for (const d of this.drawers) {
+      if (d.follow) continue;
       if (!stepSpring(d, dt, instant, 70, (speed) => speed > 0.4 && this.sound.thud(d.at, Math.min(1, speed / 3)))) continue;
       if (d.stop && (instant || (d.x - d.stop.at) * d.stop.dir >= 0)) {
         // ran into something: bump off it and go back
@@ -1330,6 +1405,27 @@ export class Interactions {
       changing = true;
       this.viewer.invalidateShadows();
     }
+    // pushed along: each follows what pushes it (that one first), never back
+    const followed = new Set<Drawer>();
+    const follow = (d: Drawer) => {
+      const f = d.follow;
+      if (!f || followed.has(d)) return;
+      followed.add(d);
+      follow(f.by);
+      const span = f.end - f.start;
+      const want = instant ? span : Math.max(0, Math.min(1, ((f.by.x - f.from) * f.ratio) / (span || 1))) * span;
+      if ((f.start + want - d.x) * Math.sign(span) > 0) d.x = f.start + want;
+      d.v = 0;
+      const pusherDone = !f.by.follow && !f.by.stop && f.by.x === f.by.target && f.by.v === 0;
+      if (Math.abs(d.x - f.end) < 1e-4 || pusherDone) {
+        d.target = d.x; // there, or left where its pusher stopped
+        d.follow = undefined;
+      }
+      for (const p of d.parts) p.obj.position.copy(p.base).addScaledVector(p.dir, (d.x - d.x0) * d.travel * p.factor);
+      changing = true;
+      this.viewer.invalidateShadows();
+    };
+    for (const d of this.drawers) follow(d);
     // doors: the same, a little slower; soft-close hinges pull them shut the last bit
     const turn = new THREE.Quaternion();
     for (const d of this.doors) {
@@ -1428,7 +1524,7 @@ function litMaterial(o: THREE.Object3D | undefined): THREE.MeshStandardMaterial 
 }
 
 /**
- * A spring onto `m.target` between end stops at 0 and 1 (time step capped at 1/30 s);
+ * A spring onto `m.target` between end stops at `m.lo` (default 0) and 1 (time step capped at 1/30 s);
  * `bump(speed, edge)` when it hits one. False when it was already at rest.
  */
 function stepSpring(m: Sprung, dt: number, instant: boolean, k: number, bump: (speed: number, edge: number) => void): boolean {
@@ -1442,7 +1538,7 @@ function stepSpring(m: Sprung, dt: number, instant: boolean, k: number, bump: (s
   const c = 2 * 0.8 * Math.sqrt(k);
   m.v += (k * (m.target - m.x) - c * m.v) * h;
   m.x += m.v * h;
-  for (const [edge, out] of [[0, -1], [1, 1]] as const) {
+  for (const [edge, out] of [[m.lo ?? 0, -1], [1, 1]] as const) {
     if ((out < 0 && m.x < edge) || (out > 0 && m.x > edge)) {
       bump(Math.abs(m.v), edge);
       m.x = edge;

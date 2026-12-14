@@ -1374,6 +1374,13 @@
                 "string"
               ]
             },
+            "back": {
+              "description": "drawer with pull: how far another sliding door can push it back past closed, along local -z (a middle door on a two-track wardrobe)",
+              "type": [
+                "number",
+                "string"
+              ]
+            },
             "swing": {
               "description": "door: degrees it opens about its local y axis from the modelled (closed) position; the sign gives the direction. Put the node's origin on the hinge line",
               "type": [

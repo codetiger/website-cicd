@@ -246,6 +246,7 @@ const InteractS = z.strictObject({
   url: z.string().optional(),
   travel: NumS.optional().describe('drawer: how far the modelled position is pulled out; closing slides the movable children back by this much along local -z'),
   pull: NumS.optional().describe('drawer, instead of travel: the modelled position is closed, and opening slides it out by this much along local +z'),
+  back: NumS.optional().describe('drawer with pull: how far another sliding door can push it back past closed, along local -z (a middle door on a two-track wardrobe)'),
   swing: NumS.optional().describe('door: degrees it opens about its local y axis from the modelled (closed) position; the sign gives the direction. Put the node\'s origin on the hinge line'),
   holds: z
     .array(z.string())
