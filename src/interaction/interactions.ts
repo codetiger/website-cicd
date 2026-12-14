@@ -293,7 +293,8 @@ export class Interactions {
     window.addEventListener('pointercancel', (e) => this.onPointerUp(e));
     canvas.addEventListener('wheel', (e) => this.onWheel(e), { passive: false });
     this.physics = new Physics(viewer);
-    this.physics.onImpact = (at, strength, kind) => (kind === 'ball' ? this.sound.bounce(at, strength) : this.sound.thud(at, strength * (kind === 'body' ? 0.8 : 0.6)));
+    this.physics.onImpact = (at, strength, kind) =>
+      kind === 'ball' ? this.sound.bounce(at, strength) : kind === 'soft' ? this.sound.flump(at, strength) : this.sound.thud(at, strength * (kind === 'body' ? 0.8 : 0.6));
     window.addEventListener('keydown', (e) => {
       this.sound.unlock();
       if (e.code === 'Escape' && (this.panel.isOpen || this.linkPanel.isOpen)) this.closePanel();
@@ -853,7 +854,7 @@ export class Interactions {
     const t = pr.target;
     const ok = t.kind === 'curtain' ? t.sim.grab(t.point) : this.physics.startGrab(t.thing, t.point);
     if (!ok) return;
-    const chair = t.kind === 'thing' && t.thing.kind === 'loose' && !t.thing.loose.ball;
+    const chair = t.kind === 'thing' && t.thing.kind === 'loose' && !t.thing.loose.carry;
     this.hold = {
       target: t,
       pointerId: pr.id,

@@ -9,6 +9,7 @@ import { cushion } from './cushion';
 import { ldtDualArm } from './ldtDualArm';
 import { mirror } from './mirror';
 import { mxMaster } from './mxMaster';
+import { pillow } from './pillow';
 import { styluxChair } from './styluxChair';
 import { wristRest } from './wristRest';
 import type { Generator } from './types';
@@ -23,6 +24,7 @@ export const generators: Record<string, Generator> = {
   ldtDualArm,
   mirror,
   mxMaster,
+  pillow,
   styluxChair,
   wristRest,
 };

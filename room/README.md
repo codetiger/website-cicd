@@ -274,16 +274,18 @@ Everything is driven from the room files; `src/interaction/` has no room ids in 
     collider is its own body, filtered by group and mask (Jolt's object layers).
   - Things that move by themselves (drawer, fan rotor, AC vane, rockers, monitors, doors) are
     kinematic bodies that follow them, so they push loose things.
-  - `physics: { body: dynamic, mass, ... }` makes a loose object: a ball (`shape: sphere`) or a
-    box per mesh (`parts`). `planar` keeps it upright on the floor, turning about the vertical
+  - `physics: { body: dynamic, mass, ... }` makes a loose object: a ball (`shape: sphere`), its
+    meshes' convex hull (`hull`, a pillow) or a box per mesh (`parts`).
+    `carry` (default for a sphere) makes it one you pick up and throw rather than push. `planar` keeps it upright on the floor, turning about the vertical
     only (a chair on casters); with `swivel` the generator's `base` child keeps its heading
     while the `swivel` child (the seat) turns with the body. `damping` is its rolling resistance.
   - The walker is a capsule moved by a virtual character (`CharacterVirtual`): it slides
     along walls and furniture and pushes loose things. Curtains give way to the walker and to loose objects.
   - Holding: press and drag a loose object, a monitor or a curtain (or hold the button / finger
     still for a moment). A loose object is pulled by a spring at the point you hold (a chair
-    follows the pointer across the floor); a ball is carried and keeps its speed when you let
-    go. A click kicks the ball. Impacts make sounds.
+    follows the pointer across the floor); a ball (by its centre) or a pillow (`carry`,
+    hanging from where you took it) is carried and keeps its speed when you let go. A click kicks the ball and tosses a pillow.
+    Impacts make sounds (a pillow only a soft one).
   - **Monitor arm**: `interact: { action: arm, holds: [monitorLeft, monitorRight] }` on an
     `ldtDualArm` instance; the held monitors must be `movable`. Dragging a monitor moves its
     VESA plate; the arm is re-solved with the generator's own solver (`solveArm`), so it stays

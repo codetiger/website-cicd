@@ -153,6 +153,7 @@ components:
   styluxChair: components/styluxChair.yaml     # F31
   basketball: components/basketball.yaml       # F32
   resumePaper: components/resumePaper.yaml     # F33
+  pillow: components/pillow.yaml               # F34
   switchPlate: components/switchPlate.yaml     # E1-E6 (holds the modules below)
   switchModule: components/switchModule.yaml
   socketModule: components/socketModule.yaml
@@ -398,6 +399,21 @@ scene:
     at: [$headOff, 0, "$headZ0 + 1in + 5ft 6in / 2"]
     rot: [0, 90, 0]
     collider: box
+    children:
+      # F34 two pillows at the head end, side by side across the mattress (in the cot's
+      # frame: x across, z from the head to the foot, the mattress top 22" up)
+      - id: pillowL
+        note: F34 pillow on the half of the mattress away from the wardrobe, 4 cm from the head end
+        use: pillow
+        at: ["-38.5cm", "22in", "4cm + 17in / 2"]
+        rot: [0, 2, 0]
+        physics: { body: dynamic, mass: 0.9, shape: hull, carry: true, restitution: 0.05, friction: 0.9, damping: 0.4, angularDamping: 1.2, hint: Pillow }
+      - id: pillowR
+        note: F34 pillow on the wardrobe half of the mattress (the basketball's side)
+        use: pillow
+        at: ["38.5cm", "22in", "4cm + 17in / 2"]
+        rot: [0, -3, 0]
+        physics: { body: dynamic, mass: 0.9, shape: hull, carry: true, restitution: 0.05, friction: 0.9, damping: 0.4, angularDamping: 1.2, hint: Pillow }
 
   # ------------------------------------------------------------ F28 ceiling lights
   - id: ceilingLights

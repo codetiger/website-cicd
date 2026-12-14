@@ -177,12 +177,18 @@ added to its repo and its private key appended to one of these secrets. Other se
 - **Moving things** must be `movable` (or cloth, or `physics:`). They stay out of the static
   merge and the bake. Meshes whose vertices change need `userData.cloth` or
   `userData.dynamicGeometry`. They still shade the room. The loose things (`physics:`: the
-  chair's base and seat, the ball) by a top-down picture of each, taken once at load in four
+  chair's base and seat, the ball, the two pillows on the cot) by a top-down picture of each, taken once at load in four
   height slices with mipmaps (`casterShadows.ts`): the room shader follows each pixel's ray
   to each light through it, so they cost a matrix when they move. Each takes away half
   what it covers (`ROOM_CASTER_DARKNESS`); their own materials (`roomNoCasters`) and moving
   receivers don't take them. The ball's picture follows its centre, not its origin (at its
-  bottom), so it doesn't swing as the ball rolls.
+  bottom), so it doesn't swing as the ball rolls; a picture seen upside down (a pillow on its
+  back) is read from below. At most `MAX_CASTERS` (5) of them.
+  `carry: true` (default for `shape: sphere`) makes a loose thing one you pick up and throw,
+  and a click tosses it; otherwise it is pushed along the floor (the chair). The pillows
+  (`pillow.yaml`, the `pillow` generator, in the mattress's striped `mattress` material) are
+  `shape: hull`: their convex hull, thin at the seam, so they fall flat and can't stand on an
+  edge. Held, a pillow hangs from the point you took it by (the ball is held by its centre).
   The rest, by boxes `occluders.ts` fits to them (one per drawer or door; not `animated`
   parts, cables or cloth): `occlusionMap.ts` works out, in the surface atlas's layout, their
   ambient occlusion and soft shadows from each light group, again only when one has moved.

@@ -260,9 +260,13 @@ const PhysicsS = z.strictObject({
   body: z.enum(['dynamic']).describe('dynamic = a rigid body that falls, rolls, can be pushed, grabbed and thrown'),
   mass: z.number().positive().describe('kg'),
   shape: z
-    .enum(['sphere', 'parts'])
+    .enum(['sphere', 'hull', 'parts'])
     .optional()
-    .describe('sphere = a ball round its meshes; parts (default) = a box per mesh, in the mesh\'s own frame'),
+    .describe('sphere = a ball round its meshes; hull = their convex hull (a pillow, thin at its seam); parts (default) = a box per mesh, in the mesh\'s own frame'),
+  carry: z
+    .boolean()
+    .optional()
+    .describe('Dragged, it is picked up and can be thrown; clicked, tossed (default: only a sphere). Otherwise it is pushed along the floor'),
   friction: z.number().min(0).optional().describe('default 0.6'),
   restitution: z.number().min(0).max(1).optional().describe('bounciness, default 0.1'),
   damping: z.number().min(0).optional().describe('linear damping (rolling resistance), default 0.05'),

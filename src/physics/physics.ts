@@ -40,6 +40,10 @@ const HAND_ACCEL = 40;
 const GRIP_HZ = 2.5;
 const GRIP_DAMPING = 0.9;
 const GRIP_MAX_WEIGHTS = 3;
+/** Carrying a pillow: a stiffer spring for its own mass (Hz, damping ratio, most body weights it pulls). */
+const CARRY_HZ = 5;
+const CARRY_DAMPING = 0.8;
+const CARRY_MAX_WEIGHTS = 20;
 /**
  * Tugging the character while it stands (the controller asks for it, `setGrip('tug')`): a
  * soft spring at the held point that stiffens as it stretches, F = k x (1 + (x/x0)²) (N/m, m),
@@ -88,7 +92,9 @@ interface Loose {
   rest: { p: THREE.Vector3; q: THREE.Quaternion }[];
   mass: number;
   ball: boolean;
-  radius: number; // ball: its radius; others: rough size for the occluder
+  /** Picked up and thrown (the ball, a pillow), not pushed along the floor (the chair). */
+  carry: boolean;
+  radius: number; // ball: its radius; others: rough size for the curtains
   lastSound: number;
   /** A swivel chair is one body (the seat's frame); its base follows the body but keeps its own heading. */
   base?: { object: THREE.Object3D; offset: THREE.Vector3; quat: THREE.Quaternion };
@@ -217,6 +223,13 @@ export class Physics {
   private rigSound = 0;
   /** Holding the character: a kinematic body at the hand, and a force-limited spring from it to the part held. */
   private hand: Jolt.Body | null = null;
+  /**
+   * The hand that carries a pillow (`carry`, not a ball): a kinematic body that collides with
+   * nothing, tied to the point it was taken by with a spring (`carryGrip`), so it hangs from there.
+   */
+  private carryHand: Jolt.Body | null = null;
+  private carryGrip: Jolt.SixDOFConstraint | null = null;
+  private carryHandVel = new THREE.Vector3();
   private handVel = new THREE.Vector3();
   private grip: Jolt.SixDOFConstraint | null = null;
   /** Hold: the grip's stiff spring from the hand (it dangles). Tug: a soft pull at the held point (it stands). */
@@ -235,7 +248,7 @@ export class Physics {
   private time = 0;
   /** Something moved this frame (loose objects awake, an arm dragged). */
   moving = false;
-  onImpact?: (at: THREE.Vector3, strength: number, kind: 'ball' | 'chair' | 'body') => void;
+  onImpact?: (at: THREE.Vector3, strength: number, kind: 'ball' | 'soft' | 'chair' | 'body') => void;
   /** The character's ragdoll moved this frame (its pose is in `characterPose`). */
   onCharacterMoved?: () => void;
 
@@ -298,6 +311,8 @@ export class Physics {
     this.body = null;
     this.hand = null;
     this.grip = null;
+    this.carryHand = null;
+    this.carryGrip = null;
     this.rigAwake = false;
     this.closing.clear();
     this.debugShapes = [];
@@ -359,7 +374,7 @@ export class Physics {
     const idOfPtr = (ptr: number) => J.wrapPointer(ptr, J.BodyID).GetIndexAndSequenceNumber();
     const idOfBodyPtr = (ptr: number) => J.wrapPointer(ptr, J.Body).GetID().GetIndexAndSequenceNumber();
     // rays: never the walker; with `rayOnlyThings`, only bodies that belong to something that moves
-    const rayAccepts = (id: number) => id !== this.playerId() && id !== this.handId() && (!this.rayOnlyThings || this.owners.has(id)) &&
+    const rayAccepts = (id: number) => id !== this.playerId() && id !== this.handId() && id !== (this.carryHand ? idOf(this.carryHand) : -1) && (!this.rayOnlyThings || this.owners.has(id)) &&
       !(this.rayIgnoreCharacter && this.owners.get(id)?.kind === 'character');
     s.rayFilter.ShouldCollide = (ptr: number) => rayAccepts(idOfPtr(ptr));
     s.rayFilter.ShouldCollideLocked = (ptr: number) => rayAccepts(idOfBodyPtr(ptr));
@@ -446,6 +461,10 @@ export class Physics {
 
     // loose objects
     for (const src of shapes.loose) this.loose.push(this.makeLoose(J, src));
+    if (this.loose.some((l) => l.carry && !l.ball)) {
+      this.carryHand = this.addBody(this.made(new J.SphereShapeSettings(0.01))!, new THREE.Vector3(), new THREE.Quaternion(), J.EMotionType_Kinematic,
+        this.layer(G.HAND, 0), { friction: 0, restitution: 0, activate: false });
+    }
 
     // the walker, and the character if there is one
     this.makePlayer(J, room);
@@ -485,6 +504,11 @@ export class Physics {
   }
 
   private hull(J: JoltApi, points: Float32Array): Jolt.Shape | null {
+    return this.made(this.hullSettings(J, points));
+  }
+
+  /** Settings for the convex hull of points; `tolerance` (m) drops points that barely add to it. */
+  private hullSettings(J: JoltApi, points: Float32Array, tolerance?: number): Jolt.ConvexHullShapeSettings {
     const hs = new J.ConvexHullShapeSettings();
     const v = this.s!.v;
     for (let i = 0; i < points.length; i += 3) {
@@ -492,7 +516,8 @@ export class Physics {
       hs.mPoints.push_back(v);
     }
     hs.mMaxConvexRadius = CONVEX_RADIUS;
-    return this.made(hs);
+    if (tolerance !== undefined) hs.mHullTolerance = tolerance;
+    return hs;
   }
 
   private mesh(J: JoltApi, vertices: Float32Array, indices: Uint32Array): Jolt.Shape | null {
@@ -557,10 +582,11 @@ export class Physics {
   private makeLoose(J: JoltApi, src: LooseObject): Loose {
     const def = src.def;
     const ball = def.shape === 'sphere';
+    const carry = def.carry ?? ball;
     const planar = !!def.planar;
     const hint = def.hint ?? src.node.name;
-    const action = ball ? 'Drag to pick up and throw, click to kick' : 'Drag to push and turn it';
-    const loose: Loose = { src, bodies: [], rest: [], mass: def.mass, ball, radius: 0.3, lastSound: 0 };
+    const action = carry ? `Drag to pick up and throw, click to ${ball ? 'kick' : 'toss'}` : 'Drag to push and turn it';
+    const loose: Loose = { src, bodies: [], rest: [], mass: def.mass, ball, carry, radius: 0.3, lastSound: 0 };
     const swivel = src.parts.length === 2;
     // one body per object; a swivel chair's body is in the seat's frame
     const main = src.parts[src.parts.length - 1];
@@ -606,6 +632,13 @@ export class Physics {
       const bp = new THREE.Vector3(), bq = new THREE.Quaternion();
       baseM.decompose(bp, bq, new THREE.Vector3());
       loose.base = { object: base.object, offset: new THREE.Vector3().setFromMatrixPosition(rel), quat: bq };
+    } else if (def.shape === 'hull') {
+      // its convex hull: a pillow thins to its seam, so it can't stand on an edge and falls flat
+      const { points, volume } = hullPoints(main.object, inv);
+      parts.push({ settings: this.hullSettings(J, points, 0.001), density: def.mass / Math.max(volume, 1e-6) });
+      wires.push(wireOf({ kind: 'hull', points }));
+      const half = main.bounds.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+      loose.radius = 0.5 * Math.min(half.x, half.z) + 0.5 * half.y;
     } else {
       addBoxes(main, def.mass);
     }
@@ -617,7 +650,7 @@ export class Physics {
       linearDamping: def.damping ?? (planar ? 2.5 : 0.05),
       angularDamping: def.angularDamping ?? (planar ? 1.2 : 0.1),
       dofs: planar ? J.EAllowedDOFs_TranslationX | J.EAllowedDOFs_TranslationZ | J.EAllowedDOFs_RotationY : undefined,
-      ccd: ball,
+      ccd: carry,
       activate: true,
     });
     loose.bodies.push(body);
@@ -964,9 +997,9 @@ export class Physics {
       const body = l.bodies[thing.part];
       const v = body.GetLinearVelocity();
       const speed = Math.hypot(v.GetX(), v.GetY(), v.GetZ());
-      if (speed < (l.ball ? 0.5 : 0.35) || this.time - l.lastSound < 0.06) continue;
+      if (speed < (l.ball ? 0.5 : l.carry ? 1 : 0.35) || this.time - l.lastSound < (l.carry && !l.ball ? 0.2 : 0.06)) continue;
       l.lastSound = this.time;
-      this.onImpact?.(this.pos(body), Math.min(1, speed / (l.ball ? 7 : 2)), l.ball ? 'ball' : 'chair');
+      this.onImpact?.(this.pos(body), Math.min(1, speed / (l.ball ? 7 : l.carry ? 6 : 2)), l.ball ? 'ball' : l.carry ? 'soft' : 'chair');
     }
   }
 
@@ -1003,6 +1036,11 @@ export class Physics {
       if (thing.loose.ball) {
         local.set(0, 0, 0); // hold a ball by its centre
         this.bi!.SetGravityFactor(body.GetID(), 0);
+      } else if (thing.loose.carry && this.carryHand) {
+        // held where it was touched
+        this.bi!.SetPosition(this.carryHand.GetID(), this.rvec(point), this.J!.EActivation_Activate);
+        this.carryHandVel.set(0, 0, 0);
+        this.carryGrip = this.springGrip(this.carryHand, body, point, thing.loose.mass, CARRY_HZ, CARRY_DAMPING, CARRY_MAX_WEIGHTS);
       }
       this.grab = { thing, local, target: point.clone() };
       this.bi!.ActivateBody(body.GetID());
@@ -1027,9 +1065,21 @@ export class Physics {
    * most a few body weights: the body dangles from it, and can't be torn apart against a wall.
    */
   private gripAt(rig: RagdollRig, body: Jolt.Body, point: THREE.Vector3): Jolt.SixDOFConstraint {
-    const J = this.J!, hand = this.hand!;
-    this.bi!.SetPosition(hand.GetID(), this.rvec(point), J.EActivation_Activate);
+    const hand = this.hand!;
+    this.bi!.SetPosition(hand.GetID(), this.rvec(point), this.J!.EActivation_Activate);
     this.handVel.set(0, 0, 0);
+    const grip = this.springGrip(hand, body, point, rig.data.mass, GRIP_HZ, GRIP_DAMPING, GRIP_MAX_WEIGHTS, this.gripMode === 'hold');
+    rig.ragdoll.Activate();
+    return grip;
+  }
+
+  /**
+   * A spring from a hand body to a point on `body` (world), for `mass` kg at `hz` and
+   * `damping`, pulling at most `weights` times its weight; it turns freely about the point.
+   * Off (`on` false), the motors are left off for the caller to drive.
+   */
+  private springGrip(hand: Jolt.Body, body: Jolt.Body, point: THREE.Vector3, mass: number, hz: number, damping: number, weights: number, on = true): Jolt.SixDOFConstraint {
+    const J = this.J!;
     const E = J.SixDOFConstraintSettings;
     const move = [J.SixDOFConstraintSettings_EAxis_TranslationX, J.SixDOFConstraintSettings_EAxis_TranslationY, J.SixDOFConstraintSettings_EAxis_TranslationZ];
     const turn = [J.SixDOFConstraintSettings_EAxis_RotationX, J.SixDOFConstraintSettings_EAxis_RotationY, J.SixDOFConstraintSettings_EAxis_RotationZ];
@@ -1037,25 +1087,24 @@ export class Physics {
     settings.mSpace = J.EConstraintSpace_WorldSpace;
     settings.mPosition1 = this.rvec(point);
     settings.mPosition2 = this.rvec(point);
-    for (const a of [...move, ...turn]) settings.MakeFreeAxis(a); // motors do the holding (in hold mode), the part turns freely
+    for (const a of [...move, ...turn]) settings.MakeFreeAxis(a); // motors do the holding, the part turns freely
     const grip = J.castObject(settings.Create(hand, body), J.SixDOFConstraint);
     J.destroy(settings);
-    const m = rig.data.mass, w = 2 * Math.PI * GRIP_HZ;
-    const k = m * w * w, f = GRIP_MAX_WEIGHTS * m * 9.81;
+    const w = 2 * Math.PI * hz;
+    const k = mass * w * w, f = weights * mass * 9.81;
     for (const a of move) {
       const ms = grip.GetMotorSettings(a);
       const spring = ms.mSpringSettings;
-      spring.mMode = J.ESpringMode_StiffnessAndDamping; // in N/m: a frequency would be for the hand's few hundred grams
+      spring.mMode = J.ESpringMode_StiffnessAndDamping; // in N/m: a frequency would be for the hand's few grams
       spring.mStiffness = k;
-      spring.mDamping = 2 * GRIP_DAMPING * Math.sqrt(k * m);
+      spring.mDamping = 2 * damping * Math.sqrt(k * mass);
       ms.mSpringSettings = spring;
       ms.mMinForceLimit = -f;
       ms.mMaxForceLimit = f;
-      grip.SetMotorState(a, this.gripMode === 'hold' ? J.EMotorState_Position : J.EMotorState_Off);
+      grip.SetMotorState(a, on ? J.EMotorState_Position : J.EMotorState_Off);
     }
     grip.SetTargetPositionCS(this.s!.zero);
     this.sys!.AddConstraint(grip); // the system owns it: removing it frees it
-    rig.ragdoll.Activate();
     return grip;
   }
 
@@ -1124,11 +1173,18 @@ export class Physics {
     return this.grab?.thing ?? null;
   }
 
-  /** Lets go; a held ball keeps its speed (a throw). */
+  /** Lets go; a held ball or pillow keeps its speed (a throw). */
   endGrab() {
     const g = this.grab;
     this.grab = null;
     if (g?.thing.kind === 'character') this.releaseCharacter();
+    if (this.carryGrip) {
+      // let go of a pillow: it keeps its speed
+      this.sys?.RemoveConstraint(this.carryGrip);
+      this.carryGrip = null;
+      this.carryHandVel.set(0, 0, 0);
+      if (this.carryHand) this.bi?.SetLinearVelocity(this.carryHand.GetID(), this.s!.zero);
+    }
     if (g?.thing.kind === 'loose' && g.thing.loose.ball) {
       const id = g.thing.loose.bodies[g.thing.part].GetID();
       this.bi?.SetGravityFactor(id, 1);
@@ -1136,7 +1192,7 @@ export class Physics {
     }
   }
 
-  /** A click on a loose object: a kick for the ball, a nudge for the rest. */
+  /** A click on a loose object: a kick for the ball, a toss for what is carried, a nudge for the rest. */
   poke(thing: Thing, point: THREE.Vector3, dir: THREE.Vector3) {
     if (thing.kind === 'character' && this.bi) {
       // a shove, as much for a hand as for the chest (a hand would fly off otherwise)
@@ -1151,8 +1207,9 @@ export class Physics {
     if (thing.kind !== 'loose' || !this.bi) return;
     const body = thing.loose.bodies[thing.part];
     const l = thing.loose;
-    const j = dir.clone().setY(0).normalize().multiplyScalar(l.ball ? 2.2 : 0.06 * l.mass);
+    const j = dir.clone().setY(0).normalize().multiplyScalar(l.ball ? 2.2 : l.carry ? 2.2 * l.mass : 0.06 * l.mass);
     if (l.ball) j.y = 1.6;
+    else if (l.carry) j.y = 2.4 * l.mass; // up and away, a little over the bed
     this.bi.AddImpulse(body.GetID(), this.vec(j), this.rvec(point));
   }
 
@@ -1171,6 +1228,24 @@ export class Physics {
     const x = g.target.clone().sub(anchor);
     if (x.length() > 1.6) {
       this.endGrab(); // lost hold of it
+      return;
+    }
+    if (this.carryGrip && this.carryHand) {
+      // the hand chases the pointer, speed and acceleration limited (the throw); the spring
+      // pulls the pillow after it by where it was taken
+      const hid = this.carryHand.GetID();
+      const at = toV(this.bi!.GetPosition(hid));
+      if (anchor.distanceTo(at) > 1) {
+        this.endGrab(); // lost hold of it (stuck behind something)
+        return;
+      }
+      const want = g.target.clone().sub(at).divideScalar(0.08);
+      if (want.length() > HAND_SPEED) want.setLength(HAND_SPEED);
+      const dv = want.sub(this.carryHandVel);
+      if (dv.length() > HAND_ACCEL * STEP) dv.setLength(HAND_ACCEL * STEP);
+      this.carryHandVel.add(dv);
+      this.bi!.MoveKinematic(hid, this.rvec(at.addScaledVector(this.carryHandVel, STEP)), this.quat(new THREE.Quaternion()), STEP);
+      this.bi!.ActivateBody(id);
       return;
     }
     if (l.ball) {
@@ -1295,8 +1370,8 @@ export class Physics {
       out.push({ a: new THREE.Vector3(t.x, t.y - pl.half, t.z), b: new THREE.Vector3(t.x, t.y + pl.half, t.z), r: pl.r });
     }
     for (const l of this.loose) {
-      if (l.ball) {
-        const c = ballCentre(l);
+      if (l.carry) {
+        const c = carriedCentre(l);
         out.push({ a: c, b: c.clone(), r: l.radius });
       } else {
         const obj = l.src.parts[l.src.parts.length - 1].object;
@@ -1510,7 +1585,34 @@ function concat(parts: Float32Array[]) {
   return out;
 }
 
-function ballCentre(l: Loose) {
+/**
+ * The vertices of an object's meshes in the frame `inv` maps world into, and the volume
+ * they enclose (closed meshes: by the divergence theorem).
+ */
+function hullPoints(object: THREE.Object3D, inv: THREE.Matrix4): { points: Float32Array; volume: number } {
+  const out: number[] = [];
+  let volume = 0;
+  const m = new THREE.Matrix4();
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  object.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    const pos = mesh.isMesh && o.visible ? mesh.geometry.getAttribute('position') : undefined;
+    if (!pos) return;
+    m.multiplyMatrices(inv, mesh.matrixWorld);
+    const base = out.length / 3;
+    for (let i = 0; i < pos.count; i++) {
+      a.fromBufferAttribute(pos, i).applyMatrix4(m);
+      out.push(a.x, a.y, a.z);
+    }
+    const index = mesh.geometry.index;
+    const n = index ? index.count : pos.count;
+    const at = (k: number, v: THREE.Vector3) => v.fromArray(out, 3 * (base + (index ? index.getX(k) : k)));
+    for (let k = 0; k + 2 < n; k += 3) volume += at(k, a).dot(at(k + 1, b).cross(at(k + 2, c))) / 6;
+  });
+  return { points: Float32Array.from(out), volume: Math.abs(volume) };
+}
+
+function carriedCentre(l: Loose) {
   const part = l.src.parts[0];
   return part.object.localToWorld(part.bounds.getCenter(new THREE.Vector3()));
 }

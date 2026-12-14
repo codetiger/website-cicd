@@ -165,6 +165,13 @@ export class Sound {
     this.burst(at, { dur: 0.04, type: 'bandpass', freq: 900, q: 0.8, gain: 0.25 * s });
   }
 
+  /** Something soft landing (a pillow): a muffled puff, no ring. */
+  flump(at: THREE.Vector3, strength = 1) {
+    const s = Math.min(1, strength);
+    this.burst(at, { dur: 0.09, type: 'lowpass', freq: 380, gain: 0.22 * s });
+    this.tone(at, 70, 0.07, 0.08 * s, 0, 'sine');
+  }
+
   swish(at: THREE.Vector3, dur = 2) {
     this.burst(at, { dur, type: 'bandpass', freq: 1800, freqTo: 1100, q: 0.7, gain: 0.08, attack: 0.25 });
     this.burst(at, { dur: dur * 0.8, type: 'highpass', freq: 5000, gain: 0.03, attack: 0.1 });

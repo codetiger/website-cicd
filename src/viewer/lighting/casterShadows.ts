@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 /**
- * Shadows of the loose things (`physics:`: the chair and the ball) from the room lights,
+ * Shadows of the loose things (`physics:`: the chair, the ball, the pillows) from the room lights,
  * from a top-down picture of each taken once, at load. The picture is the thing's
  * coverage seen from above in its own frame, in four height slices (RGBA), with
  * mipmaps for blur. The room shader follows each pixel's ray to a light through
@@ -12,7 +12,7 @@ import * as THREE from 'three';
  * its centre, so it doesn't turn as the ball rolls.
  */
 
-export const MAX_CASTERS = 3;
+export const MAX_CASTERS = 5;
 /** The pictures' first layer in the moving-things texture array (occlusionMap.ts has 0 and 1). */
 export const CASTER_LAYER = 2;
 
@@ -259,21 +259,30 @@ float roomCasterVis( float layer, mat4 toLocal, vec4 box, vec4 sph, vec3 p, vec3
 
   vec3 a = ( toLocal * vec4( p, 1.0 ) ).xyz;
   vec3 d = ( toLocal * vec4( L, 1.0 ) ).xyz - a;
-  if ( d.y < 1e-3 ) return 1.0; // the light is not above
+  // upside down (a pillow that landed on its back): the same picture, seen from below,
+  // its slices in the other order
+  vec4 m0 = vec4( 1.0, 0.0, 0.0, 0.0 ), m1 = vec4( 0.0, 1.0, 0.0, 0.0 );
+  vec4 m2 = vec4( 0.0, 0.0, 1.0, 0.0 ), m3 = vec4( 0.0, 0.0, 0.0, 1.0 );
+  if ( d.y < 0.0 ) {
+    a.y = 4.0 * box.y - a.y;
+    d.y = -d.y;
+    m0 = m0.wzyx; m1 = m1.wzyx; m2 = m2.wzyx; m3 = m3.wzyx;
+  }
+  if ( d.y < 1e-3 ) return 1.0; // the light is level with it
   float slope = length( d.xz ) / d.y;
-  return roomCasterSlice( layer, box, a, d, slope, r, 0.5, vec4( 1.0, 0.0, 0.0, 0.0 ) )
-    * roomCasterSlice( layer, box, a, d, slope, r, 1.5, vec4( 0.0, 1.0, 0.0, 0.0 ) )
-    * roomCasterSlice( layer, box, a, d, slope, r, 2.5, vec4( 0.0, 0.0, 1.0, 0.0 ) )
-    * roomCasterSlice( layer, box, a, d, slope, r, 3.5, vec4( 0.0, 0.0, 0.0, 1.0 ) );
+  return roomCasterSlice( layer, box, a, d, slope, r, 0.5, m0 )
+    * roomCasterSlice( layer, box, a, d, slope, r, 1.5, m1 )
+    * roomCasterSlice( layer, box, a, d, slope, r, 2.5, m2 )
+    * roomCasterSlice( layer, box, a, d, slope, r, 3.5, m3 );
 }
 
 // Each takes away half what it covers (softer, as the bounce off the room would fill it in).
 #define ROOM_CASTER_DARKNESS 0.5
 float roomCastersVis( vec3 p, vec3 L, float r ) {
   float v = 1.0;
-  if ( uRoomCasterCount > 0 ) v *= ( 1.0 - ROOM_CASTER_DARKNESS * ( 1.0 - roomCasterVis( 2.0, uRoomCasterToLocal[ 0 ], uRoomCasterBox[ 0 ], uRoomCasterSphere[ 0 ], p, L, r ) ) );
-  if ( uRoomCasterCount > 1 ) v *= ( 1.0 - ROOM_CASTER_DARKNESS * ( 1.0 - roomCasterVis( 3.0, uRoomCasterToLocal[ 1 ], uRoomCasterBox[ 1 ], uRoomCasterSphere[ 1 ], p, L, r ) ) );
-  if ( uRoomCasterCount > 2 ) v *= ( 1.0 - ROOM_CASTER_DARKNESS * ( 1.0 - roomCasterVis( 4.0, uRoomCasterToLocal[ 2 ], uRoomCasterBox[ 2 ], uRoomCasterSphere[ 2 ], p, L, r ) ) );
+${Array.from({ length: MAX_CASTERS }, (_, i) =>
+  `  if ( uRoomCasterCount > ${i} ) v *= ( 1.0 - ROOM_CASTER_DARKNESS * ( 1.0 - roomCasterVis( ${(CASTER_LAYER + i).toFixed(1)}, uRoomCasterToLocal[ ${i} ], uRoomCasterBox[ ${i} ], uRoomCasterSphere[ ${i} ], p, L, r ) ) );`,
+).join('\n')}
   return v;
 }
 

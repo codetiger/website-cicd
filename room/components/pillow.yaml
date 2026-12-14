@@ -1,0 +1,19 @@
+# yaml-language-server: $schema=../component.schema.json
+#
+# F34 bed pillow: a standard 17" x 27" pillow, filled to about 14 cm, in a case of the
+# mattress's striped fabric (the `mattress` material in cot.yaml). Built by the `pillow`
+# generator (src/builder/generators/pillow.ts).
+#
+# Local frame: origin under its middle, on what it lies on; x along its length, z across.
+#
+# The room instances make them physics objects (`physics:`), so they can be picked up,
+# thrown and tossed in the viewer, like the ball.
+
+component: pillow
+note: Bed pillow, 17" x 27", striped case (F34)
+generator: pillow
+params:
+  w: "27in"         # standard pillow (assumed)
+  d: "17in"
+  t: "14cm"         # filled thickness at the middle (assumed)
+  pinch: "2.5cm"    # each side draws in this much at its middle

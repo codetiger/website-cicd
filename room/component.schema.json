@@ -1911,12 +1911,17 @@
           "description": "kg"
         },
         "shape": {
-          "description": "sphere = a ball round its meshes; parts (default) = a box per mesh, in the mesh's own frame",
+          "description": "sphere = a ball round its meshes; hull = their convex hull (a pillow, thin at its seam); parts (default) = a box per mesh, in the mesh's own frame",
           "type": "string",
           "enum": [
             "sphere",
+            "hull",
             "parts"
           ]
+        },
+        "carry": {
+          "description": "Dragged, it is picked up and can be thrown; clicked, tossed (default: only a sphere). Otherwise it is pushed along the floor",
+          "type": "boolean"
         },
         "friction": {
           "description": "default 0.6",
@@ -4796,12 +4801,17 @@
               "description": "kg"
             },
             "shape": {
-              "description": "sphere = a ball round its meshes; parts (default) = a box per mesh, in the mesh's own frame",
+              "description": "sphere = a ball round its meshes; hull = their convex hull (a pillow, thin at its seam); parts (default) = a box per mesh, in the mesh's own frame",
               "type": "string",
               "enum": [
                 "sphere",
+                "hull",
                 "parts"
               ]
+            },
+            "carry": {
+              "description": "Dragged, it is picked up and can be thrown; clicked, tossed (default: only a sphere). Otherwise it is pushed along the floor",
+              "type": "boolean"
             },
             "friction": {
               "description": "default 0.6",
