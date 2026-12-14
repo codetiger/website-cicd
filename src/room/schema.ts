@@ -235,11 +235,12 @@ export type LightDef = z.infer<typeof LightS>;
 const InteractS = z.strictObject({
   action: z
     .string()
-    .describe('What a click does, handled by the viewer: board (opens the switchboard panel), drawer (slides the movable children by travel), door (swings the movable node about its local y by swing), curtain (draws a cloth half open/closed), arm (an ldtDualArm whose monitors can be dragged; see holds)'),
+    .describe('What a click does, handled by the viewer: board (opens the switchboard panel), drawer (slides the movable node or children by travel or pull), door (swings the movable node about its local y by swing), curtain (draws a cloth half open/closed), arm (an ldtDualArm whose monitors can be dragged; see holds)'),
   hint: z.string().optional().describe('Label shown when pointing at it, e.g. "E1 · Dressing table"'),
   target: z.string().optional(),
   url: z.string().optional(),
   travel: NumS.optional().describe('drawer: how far the modelled position is pulled out; closing slides the movable children back by this much along local -z'),
+  pull: NumS.optional().describe('drawer, instead of travel: the modelled position is closed, and opening slides it out by this much along local +z'),
   swing: NumS.optional().describe('door: degrees it opens about its local y axis from the modelled (closed) position; the sign gives the direction. Put the node\'s origin on the hinge line'),
   holds: z
     .array(z.string())

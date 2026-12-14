@@ -1343,7 +1343,7 @@
           "properties": {
             "action": {
               "type": "string",
-              "description": "What a click does, handled by the viewer: board (opens the switchboard panel), drawer (slides the movable children by travel), door (swings the movable node about its local y by swing), curtain (draws a cloth half open/closed), arm (an ldtDualArm whose monitors can be dragged; see holds)"
+              "description": "What a click does, handled by the viewer: board (opens the switchboard panel), drawer (slides the movable node or children by travel or pull), door (swings the movable node about its local y by swing), curtain (draws a cloth half open/closed), arm (an ldtDualArm whose monitors can be dragged; see holds)"
             },
             "hint": {
               "description": "Label shown when pointing at it, e.g. \"E1 · Dressing table\"",
@@ -1357,6 +1357,13 @@
             },
             "travel": {
               "description": "drawer: how far the modelled position is pulled out; closing slides the movable children back by this much along local -z",
+              "type": [
+                "number",
+                "string"
+              ]
+            },
+            "pull": {
+              "description": "drawer, instead of travel: the modelled position is closed, and opening slides it out by this much along local +z",
               "type": [
                 "number",
                 "string"

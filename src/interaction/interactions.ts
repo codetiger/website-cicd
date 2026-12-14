@@ -166,10 +166,12 @@ interface Sprung {
   v: number;
   target: number;
 }
+/** A drawer: x = 0 closed .. 1 out by `travel`; it is modelled at `x0` (1 pulled out, 0 closed). */
 interface Drawer extends Sprung {
   root: THREE.Object3D;
   hint: string;
   travel: number;
+  x0: number;
   parts: { obj: THREE.Object3D; base: THREE.Vector3; dir: THREE.Vector3; factor: number }[];
   at: THREE.Vector3;
 }
@@ -402,8 +404,10 @@ export class Interactions {
 
     // drawers, doors and curtains
     for (const [, node] of registry) {
-      const it = node.userData.interact as { action?: string; hint?: string; travel?: number; swing?: number } | undefined;
-      if (it?.action === 'drawer') this.drawers.push(this.makeDrawer(node, it.hint ?? 'Drawer', it.travel ?? 0.3));
+      const it = node.userData.interact as { action?: string; hint?: string; travel?: number; pull?: number; swing?: number } | undefined;
+      if (it?.action === 'drawer') {
+        this.drawers.push(it.pull !== undefined ? this.makeDrawer(node, it.hint ?? 'Drawer', it.pull, 0) : this.makeDrawer(node, it.hint ?? 'Drawer', it.travel ?? 0.3, 1));
+      }
       if (it?.action === 'door') this.doors.push(this.makeDoor(node, it.hint ?? 'Door', (it.swing ?? 100) * DEG));
       if (it?.action === 'curtain') {
         const fabric = node.getObjectByName('fabric') as THREE.Mesh | undefined;
@@ -445,7 +449,7 @@ export class Interactions {
     this.endHold();
     this.physics.reset();
     this.state.reset();
-    for (const d of this.drawers) d.target = 1; // as modelled (makeDrawer): out
+    for (const d of this.drawers) d.target = d.x0; // as modelled
     for (const d of this.doors) d.target = 0; // as modelled: closed
     for (const c of this.cloths) if (c.open !== this.clothsOpen.get(c)) c.setOpen(!!this.clothsOpen.get(c));
   }
@@ -637,13 +641,13 @@ export class Interactions {
     return d;
   }
 
-  private makeDrawer(root: THREE.Object3D, hint: string, travel: number): Drawer {
+  private makeDrawer(root: THREE.Object3D, hint: string, travel: number, x0: number): Drawer {
     const zWorld = new THREE.Vector3(0, 0, 1).transformDirection(root.matrixWorld);
     const parts = movingParts(root).map(({ obj, factor }) => {
       const parentRot = new THREE.Matrix4().extractRotation(obj.parent!.matrixWorld).invert();
       return { obj, base: obj.position.clone(), dir: zWorld.clone().applyMatrix4(parentRot).normalize(), factor };
     });
-    return { root, hint, travel, parts, x: 1, v: 0, target: 1, at: new THREE.Box3().setFromObject(root).getCenter(new THREE.Vector3()) };
+    return { root, hint, travel, x0, parts, x: x0, v: 0, target: x0, at: new THREE.Box3().setFromObject(root).getCenter(new THREE.Vector3()) };
   }
 
   private makeDoor(root: THREE.Object3D, hint: string, swing: number): Door {
@@ -1247,7 +1251,7 @@ export class Interactions {
     // drawers: a spring onto the target, bumping off the end stops
     for (const d of this.drawers) {
       if (!stepSpring(d, dt, instant, 70, (speed) => speed > 0.4 && this.sound.thud(d.at, Math.min(1, speed / 3)))) continue;
-      for (const p of d.parts) p.obj.position.copy(p.base).addScaledVector(p.dir, -(1 - d.x) * d.travel * p.factor);
+      for (const p of d.parts) p.obj.position.copy(p.base).addScaledVector(p.dir, (d.x - d.x0) * d.travel * p.factor);
       changing = true;
       this.viewer.invalidateShadows();
     }

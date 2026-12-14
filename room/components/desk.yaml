@@ -1,6 +1,9 @@
 # yaml-language-server: $schema=../component.schema.json
 #
 # F1 work desk: plywood top, plywood left panel, drawer unit on the right.
+#
+# Interactive: each of the three drawers slides out when clicked (`pull`) and back
+# again. They are empty white boxes for now: things kept in one go in its `box`.
 # Local frame: origin on the floor at the centre of the footprint.
 # x = depth (-x = the user's side, +x = back edge), z = length
 # (-z = the user's left, +z = right), y up.
@@ -34,24 +37,77 @@ children:
     mat: laminate
     faces: { front: deskInner }
   - id: drawers
-    note: F1.5 three equal drawers on the right
+    note: F1.5 three equal drawers on the right, in a carcass open at the front
     at: [0, 0, "$length / 2 - $drawerW / 2"]
-    params: { fh: "($height - $ply - 0.5in) / 3" }
+    params:
+      fh: "($height - $ply - 0.5in) / 3"           # front height, 1/8" gaps
+      cw: "$drawerW - 2 * $ply"                    # inside width
+      cd: "$depth - $frontT"                       # carcass depth, behind the fronts
     children:
-      - id: carcass
-        note: -z side faces the space under the desk (laminate, F1.7); -x side is behind the drawer fronts
-        geo: { box: { size: ["$depth - $frontT", "$height - $ply", $drawerW] } }
-        at: ["$frontT / 2", "($height - $ply) / 2", 0]
+      # ---- carcass: laminate outside, white inside (the desk top closes it)
+      - id: sideOut
+        note: the desk's right end
+        geo: { box: { size: [$cd, "$height - $ply", $ply] } }
+        at: ["$frontT / 2", "($height - $ply) / 2", "$drawerW / 2 - $ply / 2"]
+        mat: laminate
+        faces: { back: deskInner }
+      - id: sideIn
+        note: faces the space under the desk
+        geo: { box: { size: [$cd, "$height - $ply", $ply] } }
+        at: ["$frontT / 2", "($height - $ply) / 2", "-$drawerW / 2 + $ply / 2"]
+        mat: laminate
+        faces: { front: deskInner }
+      - id: bottom
+        geo: { box: { size: [$cd, $ply, $cw] } }
+        at: ["$frontT / 2", "$ply / 2", 0]
+        mat: laminate
+        faces: { top: deskInner }
+      - id: back
+        geo: { box: { size: [$ply, "$height - 2 * $ply", $cw] } }
+        at: ["$depth / 2 - $ply / 2", "$height / 2", 0]
         mat: laminate
         faces: { left: deskInner }
-      - id: front
+      # ---- the drawers, bottom to top: each one's frame has +z out of the desk (towards me)
+      - id: drawer
+        note: origin at the front's outer face, centred, at its bottom edge; the box rides 13 mm slides inside the carcass
         array: { count: 3, step: [0, 0, 0] }
-        at: ["-$depth / 2 + $frontT / 2", "0.125in + $fh / 2 + $i * ($fh + 0.125in)", 0]
-        geo: { box: { size: [$frontT, $fh, "$drawerW - 0.25in"] } }
-        mat: mica
+        params:
+          bw: "$cw - 26mm"                         # box width
+          bd: "$cd - $ply - 1in"                   # box depth
+          bh: "$fh - 2in"                          # box height
+        interact: { action: drawer, hint: "Desk drawer", pull: "0.75 * $bd" }
+        movable: true
+        at: ["-$depth / 2", "0.125in + $i * ($fh + 0.125in)", 0]
+        rot: [0, -90, 0]
         children:
-          - id: handle
-            note: F1.10 one gold knob per drawer, centred, near the top edge
-            use: drawerKnob
-            at: ["-$frontT / 2", "$fh / 2 - 1.75in", 0]
-            rot: [0, -90, 0]
+          - id: front
+            geo: { box: { size: ["$drawerW - 0.25in", $fh, $frontT] } }
+            at: [0, "$fh / 2", "-$frontT / 2"]
+            mat: mica
+            children:
+              - id: handle
+                note: F1.10 one gold knob per drawer, centred, near the top edge
+                use: drawerKnob
+                at: [0, "$fh / 2 - 1.75in", "$frontT / 2"]
+          - id: box
+            note: empty; things kept in the drawer go here (on its bottom)
+            at: [0, "1in", "-$frontT"]
+            children:
+              - id: base
+                geo: { box: { size: ["$bw - 24mm", "8mm", "$bd - 24mm"] } }   # between the boards (no coplanar faces)
+                at: [0, "4mm", "-$bd / 2"]
+                mat: deskInner
+              - id: side
+                geo: { box: { size: ["12mm", $bh, $bd] } }
+                at: ["$bw / 2 - 6mm", "$bh / 2", "-$bd / 2"]
+                mirror: [x]
+                mat: deskInner
+              - id: back
+                geo: { box: { size: ["$bw - 24mm", $bh, "12mm"] } }
+                at: [0, "$bh / 2", "-$bd + 6mm"]
+                mat: deskInner
+              - id: inner
+                note: behind the front, the box's own front board
+                geo: { box: { size: ["$bw - 24mm", $bh, "12mm"] } }
+                at: [0, "$bh / 2", "-6mm"]
+                mat: deskInner

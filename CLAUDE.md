@@ -155,7 +155,10 @@ added to its repo and its private key appended to one of these secrets. Other se
   returns true, or `viewer.requestRender()` is called. Anything new that changes the image must
   do one of these (async loads too).
 - **Doors and drawers:** `interact: { action: door, swing }` (hinged, origin on the hinge line) and
-  `{ action: drawer, travel }` (sliding), both in `src/interaction/interactions.ts`. The wall
+  `{ action: drawer, travel | pull }` (sliding: `travel` back from a modelled pulled-out
+  position, `pull` out from a modelled closed one), both in `src/interaction/interactions.ts`.
+  Every drawer opens: the desk's, the TV unit's and the dressing table's (empty boxes; contents
+  go in each drawer's `box`) and the keyboard drawer. The wall
   cupboard's three doors open (the right one hinged on its right, into the W2 curtain: a door in
   a curtain's `cloth.colliders` pushes the cloth); each `bay` in `wallCupboard.yaml` is one
   cupboard (a shelf, two layers) and is where its contents go. The F10 loft's six doors open in pairs

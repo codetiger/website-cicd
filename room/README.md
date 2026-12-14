@@ -225,9 +225,14 @@ Everything is driven from the room files; `src/interaction/` has no room ids in 
   monitor opens its link and a drag still moves it. On the site, the left monitor links to `/blog/`,
   the right one to `/projects/` (their `device.image` is a screenshot of each page) and the printed
   résumé on the desk (F33) to the static résumé page `/resume/resume` (not the game at `/resume/`).
-- **Drawer**: `interact: { action: drawer, travel }` on the drawer slides its `movable`
-  children back by `travel` (a number `movable` follows that share, e.g. 0.5 for a middle
-  slide member), with a spring and a bump at the end stops.
+- **Drawer**: `interact: { action: drawer, travel }` on a drawer modelled pulled out (F19, the
+  keyboard drawer) slides it (the node itself if it is `movable`, else its `movable` children)
+  back by `travel` along its local -z; `{ action: drawer, pull }` on one modelled closed slides it
+  out by `pull` along its local +z. A number `movable` follows that share (e.g. 0.5 for a middle
+  slide member). A click opens or closes it on a spring, with a bump at the end stops; R puts it
+  back as modelled. The desk's three drawers (`desk.yaml`), the TV unit's three and the dressing
+  table's two (`tvUnit.yaml`) are each an empty white box behind the front, sliding out by
+  three quarters of its depth; things kept in one go in its `box`.
 - **Doors**: `interact: { action: door, swing }` on a hinged door swings it (the node itself if it is
   `movable`, else its `movable` children) about its local y axis by `swing` degrees from the closed,
   modelled position; the sign gives the direction. Put the node's origin on the hinge line. A click

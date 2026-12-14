@@ -9,6 +9,10 @@
 # so from above only the board is seen. Fronts overlay the sides and bottom with
 # 1/8" gaps, each with the desk's gold knob (drawerKnob.yaml), centred and
 # 1.75" below the top edge as on the desk. $height is the overall height.
+#
+# Inside, a divider stands behind each seam between the fronts. Interactive:
+# each drawer slides out when clicked (`pull`) and back again. They are empty
+# white boxes for now: things kept in one go in its `box`.
 
 component: tvUnit
 note: Wall-hung TV unit, three white drawers with gold knobs (F13)
@@ -53,14 +57,52 @@ children:
             geo: { box: { size: ["$length - 2 * $ply", "$ch - $ply", "6mm"] } }
             at: [0, "$ply + ($ch - $ply) / 2", "3mm"]
             mat: laminate
-      - id: front
+          - id: divider
+            note: behind each seam between the fronts
+            params: { fw: "($length - ($count + 1) * $seam) / $count" }
+            array: { count: "$count - 1", step: [0, 0, 0] }
+            geo: { box: { size: [$ply, "$ch - $ply", "$cd - 6mm"] } }
+            at: ["-$length / 2 + ($i + 1) * ($fw + $seam) + $seam / 2", "$ply + ($ch - $ply) / 2", "6mm + ($cd - 6mm) / 2"]
+            mat: laminate
+      - id: drawer
+        note: origin at the front's outer face, centred, at its bottom edge; +z out of the unit; the box rides 13 mm slides between the sides and dividers
         params:
-          fw: "($length - ($count + 1) * $seam) / $count"
+          fw: "($length - ($count + 1) * $seam) / $count"            # front width
+          bw: "$fw + 1.5 * $seam - 1.5 * $ply - 26mm"                # box width (fits the end drawers too)
+          bd: "$depth - $overhang - $frontT - 6mm - 0.5in"           # box depth
+          bh: "$frontH - 2in"                                        # box height
         array: { count: $count, step: [0, 0, 0] }
-        geo: { box: { size: [$fw, $frontH, $frontT] } }
-        at: ["-$length / 2 + $seam + $fw / 2 + $i * ($fw + $seam)", "$frontH / 2", "$depth - $overhang - $frontT / 2"]
-        mat: cupboardWhite
+        interact: { action: drawer, hint: "Drawer", pull: "0.75 * $bd" }
+        movable: true
+        at: ["-$length / 2 + $seam + $fw / 2 + $i * ($fw + $seam)", 0, "$depth - $overhang"]
         children:
-          - id: knob
-            use: drawerKnob
-            at: [0, "$frontH / 2 - 1.75in", "$frontT / 2"]
+          - id: front
+            geo: { box: { size: [$fw, $frontH, $frontT] } }
+            at: [0, "$frontH / 2", "-$frontT / 2"]
+            mat: cupboardWhite
+            children:
+              - id: knob
+                use: drawerKnob
+                at: [0, "$frontH / 2 - 1.75in", "$frontT / 2"]
+          - id: box
+            note: empty; things kept in the drawer go here (on its bottom)
+            at: [0, "$ply + 0.25in", "-$frontT"]
+            children:
+              - id: base
+                geo: { box: { size: ["$bw - 24mm", "8mm", "$bd - 24mm"] } }   # between the boards (no coplanar faces)
+                at: [0, "4mm", "-$bd / 2"]
+                mat: cupboardWhite
+              - id: side
+                geo: { box: { size: ["12mm", $bh, $bd] } }
+                at: ["$bw / 2 - 6mm", "$bh / 2", "-$bd / 2"]
+                mirror: [x]
+                mat: cupboardWhite
+              - id: back
+                geo: { box: { size: ["$bw - 24mm", $bh, "12mm"] } }
+                at: [0, "$bh / 2", "-$bd + 6mm"]
+                mat: cupboardWhite
+              - id: inner
+                note: behind the front, the box's own front board
+                geo: { box: { size: ["$bw - 24mm", $bh, "12mm"] } }
+                at: [0, "$bh / 2", "-6mm"]
+                mat: cupboardWhite
