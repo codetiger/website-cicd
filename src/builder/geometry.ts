@@ -8,7 +8,12 @@ export interface GeoCtx {
   scope: Scope;
   curveSegments: number;
   bevelSegments: number;
+  /** Edge radius (m) of boxes without their own `bevel` (shading only, see setBoxBevel). */
+  bevel?: number;
 }
+
+/** Per-vertex data of the shading-only rounded box edges (read by roomShaders.ts). */
+export const BEVEL_ATTR = 'aRoomBevel';
 
 const DEG = Math.PI / 180;
 const csg = new Evaluator();
@@ -47,7 +52,10 @@ function buildRaw(g: GeoDef, c: GeoCtx): THREE.BufferGeometry {
 
   if (g.box) {
     const v = v3(g.box.size, s);
-    return new THREE.BoxGeometry(positive('box x', v.x), positive('box y', v.y), positive('box z', v.z));
+    const geom = new THREE.BoxGeometry(positive('box x', v.x), positive('box y', v.y), positive('box z', v.z));
+    const r = g.box.bevel !== undefined ? num(g.box.bevel, s) : (c.bevel ?? 0);
+    if (r > 0) setBoxBevel(geom, v, r);
+    return geom;
   }
   if (g.roundedBox) {
     const v = v3(g.roundedBox.size, s);
@@ -129,6 +137,36 @@ function buildRaw(g: GeoDef, c: GeoCtx): THREE.BufferGeometry {
     return out;
   }
   throw new Error('geometry has no shape');
+}
+
+/**
+ * Rounded edges for a box, drawn by shading alone: near an edge the shader tilts
+ * the normal towards the neighbouring face (45° on the edge itself, so the two
+ * faces meet smoothly), which catches the thin highlight real edges have. The
+ * outline stays sharp and the triangles stay the box's 12, so the lighting bake
+ * still sees flat faces (smooth vertex normals would make it treat a whole merged
+ * mesh as curved and drop its baked shadows).
+ *
+ * Per vertex, in units of the radius: the vertex's coordinates along the face's
+ * two in-plane box axes, and the face's half sizes along them. The shader takes
+ * the distance to the nearest edge from these, and the world direction and scale
+ * of each axis from their screen-space derivatives, so any transform works.
+ */
+function setBoxBevel(geom: THREE.BufferGeometry, size: THREE.Vector3, radius: number) {
+  const half = [size.x / 2, size.y / 2, size.z / 2];
+  const r = Math.min(radius, ...half);
+  const pos = geom.getAttribute('position');
+  const nor = geom.getAttribute('normal');
+  const out = new Float32Array(pos.count * 4);
+  for (let i = 0; i < pos.count; i++) {
+    const ax = Math.abs(nor.getX(i)), ay = Math.abs(nor.getY(i)), az = Math.abs(nor.getZ(i));
+    const [a, b] = ax >= ay && ax >= az ? [1, 2] : ay >= az ? [0, 2] : [0, 1];
+    out[i * 4] = pos.getComponent(i, a) / r;
+    out[i * 4 + 1] = pos.getComponent(i, b) / r;
+    out[i * 4 + 2] = half[a] / r;
+    out[i * 4 + 3] = half[b] / r;
+  }
+  geom.setAttribute(BEVEL_ATTR, new THREE.BufferAttribute(out, 4));
 }
 
 /** CSG needs matching attribute sets on every operand. */

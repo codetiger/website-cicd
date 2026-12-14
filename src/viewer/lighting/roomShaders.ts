@@ -34,6 +34,8 @@ export interface RoomShaderUniforms {
   /** xyz centre, w radius (world), for objects the bake doesn't know about because they move. */
   uRoomOccluders: { value: THREE.Vector4[] };
   uRoomOccluderCount: { value: number };
+  /** Tiling grain for untextured materials (see createDetailNoise). */
+  uRoomDetailNoise: { value: THREE.Data3DTexture };
 }
 
 function createDummyVolume(format: THREE.PixelFormat, data: Uint8Array | Uint16Array): THREE.Data3DTexture {
@@ -52,6 +54,42 @@ function createDummy2D(r: number, g: number, b: number, a: number): THREE.DataTe
   tex.type = THREE.UnsignedByteType;
   tex.minFilter = THREE.LinearFilter;
   tex.magFilter = THREE.LinearFilter;
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Texels along each side of the detail noise (DETAIL_TILE metres). */
+const DETAIL_SIZE = 64;
+/** Metres one repeat of the detail noise spans (2 mm a texel). */
+const DETAIL_TILE = 0.128;
+
+/**
+ * Fine grain for untextured materials: a 64³ tiling 3D noise, two independent
+ * channels (colour, roughness), one random value per texel; the texture's linear
+ * filtering smooths between them. Mipmapped: further away it averages out to flat
+ * instead of shimmering. Seeded (xorshift), so every load draws the same grain;
+ * ~1/2 M values, a few ms.
+ */
+function createDetailNoise(): THREE.Data3DTexture {
+  const n = DETAIL_SIZE;
+  const data = new Uint8Array(n * n * n * 2);
+  let x = 0x9e3779b9;
+  for (let i = 0; i < data.length; i++) {
+    x ^= x << 13;
+    x ^= x >>> 17;
+    x ^= x << 5;
+    // uniform 0..255 squeezed to a standard deviation of ~1/6 round the middle
+    data[i] = 128 + Math.round(((x & 255) - 127.5) * 0.577);
+  }
+  const tex = new THREE.Data3DTexture(data, n, n, n);
+  tex.format = THREE.RGFormat;
+  tex.type = THREE.UnsignedByteType;
+  tex.wrapS = tex.wrapT = tex.wrapR = THREE.RepeatWrapping;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
+  tex.unpackAlignment = 1;
   tex.colorSpace = THREE.NoColorSpace;
   tex.needsUpdate = true;
   return tex;
@@ -88,6 +126,7 @@ export function createRoomShaderUniforms(): RoomShaderUniforms {
     uRoomGiIntensity: { value: 1 },
     uRoomOccluders: { value: Array.from({ length: MAX_OCCLUDERS }, () => new THREE.Vector4()) },
     uRoomOccluderCount: { value: 0 },
+    uRoomDetailNoise: { value: createDetailNoise() },
   };
 }
 
@@ -145,12 +184,26 @@ function patchLightLoops(): string {
  *  3. Per-circuit baked soft shadowmasks for switchable SpotLights & RectAreaLights,
  *     and no BRDF work where a light adds nothing (see patchLightLoops).
  *  4. Baked L1 sky + per-light-group L0 bounce irradiance, added to indirect diffuse.
+ *  5. Rounded box edges by shading (geometry.ts setBoxBevel), faded out where they
+ *     are under about a pixel wide.
+ *  6. Untextured, non-glass materials: a fine grain (2 mm) in colour and roughness,
+ *     as real paint and laminate have (createDetailNoise).
+ *  7. Specular anti-aliasing (Tokuyoshi & Kaplanyan): what the normal map or the
+ *     rounded edges bend the normal by within a pixel widens the roughness, so
+ *     small highlights blur instead of sparkling.
  */
 export function patchRoomMaterials(root: THREE.Object3D, uniforms: RoomShaderUniforms) {
   const giGroups = Math.max(0, Math.min(MAX_GI_GROUPS, Math.round(uniforms.uRoomGiGroupCount.value)));
   const giMax = MAX_GI_GROUPS;
 
   const patchedLightsBegin = patchLightLoops();
+
+  // materials drawn on boxes with rounded edges: only they pay for the attribute
+  const bevelled = new Set<THREE.Material>();
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (mesh.isMesh && mesh.geometry?.getAttribute('aRoomBevel')) [mesh.material].flat().forEach((m) => bevelled.add(m));
+  });
 
   const seen = new Set<THREE.Material>();
   root.traverse((o) => {
@@ -163,6 +216,10 @@ export function patchRoomMaterials(root: THREE.Object3D, uniforms: RoomShaderUni
       if (mat.userData.roomShaderPatched) continue;
       mat.userData.roomShaderPatched = true;
 
+      // a texture already varies; glass would look dirty
+      const detail = !(mat as THREE.MeshStandardMaterial).map && !mat.userData.glass;
+      const bevel = bevelled.has(mat);
+      const defines = `${detail ? '#define ROOM_DETAIL\n' : ''}${bevel ? '#define ROOM_BEVEL\n' : ''}`;
       const prevCompile = mat.onBeforeCompile;
       mat.onBeforeCompile = (shader, renderer) => {
         prevCompile?.call(mat, shader, renderer);
@@ -173,15 +230,29 @@ export function patchRoomMaterials(root: THREE.Object3D, uniforms: RoomShaderUni
           .replace(
             '#include <common>',
             `#include <common>
-attribute vec2 aRoomLmUv;
+${defines}attribute vec2 aRoomLmUv;
 varying vec3 vRoomWorldPos;
-varying vec2 vRoomLmUv;`,
+varying vec2 vRoomLmUv;
+#ifdef ROOM_BEVEL
+attribute vec4 aRoomBevel;
+varying vec4 vRoomBevel;
+#endif
+#ifdef ROOM_DETAIL
+varying vec3 vRoomObjPos;
+#endif`,
           )
           .replace(
             '#include <project_vertex>',
             `#include <project_vertex>
 vRoomWorldPos = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;
-vRoomLmUv = aRoomLmUv;`,
+vRoomLmUv = aRoomLmUv;
+#ifdef ROOM_BEVEL
+vRoomBevel = aRoomBevel;
+#endif
+#ifdef ROOM_DETAIL
+// before skinning: moving things keep their pattern
+vRoomObjPos = position;
+#endif`,
           );
 
         // Declare uniforms, varying, and shadowmask helper in fragment shader.
@@ -189,8 +260,14 @@ vRoomLmUv = aRoomLmUv;`,
           .replace(
             '#include <common>',
             `#include <common>
-varying vec3 vRoomWorldPos;
+${defines}varying vec3 vRoomWorldPos;
 varying vec2 vRoomLmUv;
+#ifdef ROOM_BEVEL
+varying vec4 vRoomBevel;
+#endif
+#ifdef ROOM_DETAIL
+varying vec3 vRoomObjPos;
+#endif
 uniform vec3 uRoomBoxMin;
 uniform vec3 uRoomBoxMax;
 uniform vec3 uRoomProbePos;
@@ -261,6 +338,40 @@ bool roomRectReaches( vec3 c, vec3 hw, vec3 hh, vec3 p, vec3 n, vec3 ccN ) {
 #endif
 }
 
+#ifdef ROOM_BEVEL
+// One in-plane axis of a rounded box edge (see setBoxBevel): s, the coordinate along
+// the axis, and h, the half size, in units of the radius; g, the view-space gradient
+// of s (pointing along the axis, length 1 / radius). Returns the normal's tilt
+// towards that edge, 45 degrees on the edge itself, faded out below ~a pixel.
+vec3 roomBevelAxis( float s, float h, vec3 g, float pixel ) {
+  float gl = length( g );
+  if ( gl < 1e-6 ) return vec3( 0.0 );
+  float t = clamp( 1.0 - ( h - abs( s ) ), 0.0, 1.0 );
+  float k = smoothstep( 0.5, 2.0, 1.0 / ( gl * pixel ) );
+  return sign( s ) * ( g / gl ) * tan( 0.7853982 * t ) * k;
+}
+
+// Normal offset of the rounded box edges, in view space, on a face with normal n.
+vec3 roomBevelOffset( vec3 n ) {
+  if ( vRoomBevel.z <= 0.0 ) return vec3( 0.0 );
+  vec3 p = - vViewPosition;
+  vec3 dpx = dFdx( p ), dpy = dFdy( p );
+  // surface gradients (Mikkelsen): screen derivatives of a value -> its gradient along the face
+  vec3 r1 = cross( dpy, n ), r2 = cross( n, dpx );
+  float det = dot( dpx, r1 );
+  if ( abs( det ) < 1e-20 ) return vec3( 0.0 );
+  vec2 sx = dFdx( vRoomBevel.xy ), sy = dFdy( vRoomBevel.xy );
+  vec3 gA = ( sx.x * r1 + sy.x * r2 ) / det;
+  vec3 gB = ( sx.y * r1 + sy.y * r2 ) / det;
+  float pixel = max( length( dpx ), length( dpy ) );
+  return roomBevelAxis( vRoomBevel.x, vRoomBevel.z, gA, pixel ) + roomBevelAxis( vRoomBevel.y, vRoomBevel.w, gB, pixel );
+}
+#endif
+
+#ifdef ROOM_DETAIL
+uniform mediump sampler3D uRoomDetailNoise;
+#endif
+
 float sampleRoomShadowMask( int chan ) {
   if ( uRoomShadowMaskEnabled < 0.5 || vRoomLmUv.y < 0.0 || chan < 0 ) return 1.0;
   vec4 m = chan < 4 ? texture2D( uRoomShadowMask0, vRoomLmUv ) : texture2D( uRoomShadowMask1, vRoomLmUv );
@@ -270,6 +381,54 @@ float sampleRoomShadowMask( int chan ) {
   if ( c == 2 ) return m.b;
   return m.a;
 }`,
+          )
+          // 6. Fine grain in colour: the tiling noise at 2 mm a texel, plus a second
+          //    lookup ~3.7x coarser along swapped axes so the 12.8 cm repeat doesn't line up
+          .replace(
+            '#include <color_fragment>',
+            `#include <color_fragment>
+#ifdef ROOM_DETAIL
+vec2 roomGrain = texture( uRoomDetailNoise, vRoomObjPos * ${(1 / DETAIL_TILE).toFixed(4)} ).rg - 0.5;
+float roomGrainMid = texture( uRoomDetailNoise, vRoomObjPos.zxy * ${(1 / DETAIL_TILE / 3.7).toFixed(4)} + 0.37 ).r - 0.5;
+diffuseColor.rgb *= 1.0 + 0.08 * roomGrain.x + 0.05 * roomGrainMid;
+#endif`,
+          )
+          // ...and roughness (its own channel)
+          .replace(
+            '#include <roughnessmap_fragment>',
+            `#include <roughnessmap_fragment>
+#ifdef ROOM_DETAIL
+roughnessFactor = clamp( roughnessFactor + 0.1 * roomGrain.y, 0.0, 1.0 );
+#endif`,
+          )
+          // 5. Rounded box edges bend the normal (and the clearcoat's)
+          .replace(
+            '#include <normal_fragment_maps>',
+            `#include <normal_fragment_maps>
+#ifdef ROOM_BEVEL
+vec3 roomBevel = roomBevelOffset( nonPerturbedNormal );
+normal = normalize( normal + roomBevel );
+#endif`,
+          )
+          .replace(
+            '#include <clearcoat_normal_fragment_maps>',
+            `#include <clearcoat_normal_fragment_maps>
+#if defined( USE_CLEARCOAT ) && defined( ROOM_BEVEL )
+clearcoatNormal = normalize( clearcoatNormal + roomBevel );
+#endif`,
+          )
+          // 7. Specular anti-aliasing for what the normal map and the rounded edges add
+          .replace(
+            '#include <lights_physical_fragment>',
+            `#include <lights_physical_fragment>
+#if defined( ROOM_BEVEL ) || defined( USE_NORMALMAP )
+{
+  vec3 roomDnx = dFdx( normal - nonPerturbedNormal ), roomDny = dFdy( normal - nonPerturbedNormal );
+  float roomKernel = min( 0.5 * ( dot( roomDnx, roomDnx ) + dot( roomDny, roomDny ) ), 0.18 );
+  float roomA = material.roughness * material.roughness;
+  material.roughness = min( sqrt( sqrt( roomA * roomA + roomKernel ) ), 1.0 );
+}
+#endif`,
           )
           // 1. Box-projected (parallax-corrected) reflection lookup in getIBLRadiance.
           .replace(
@@ -363,7 +522,7 @@ if ( uRoomGiEnabled > 0.5 ) {
 }`,
           );
       };
-      mat.customProgramCacheKey = () => `room-box-env-surf-ao-sm-gi-occ-v5-${giGroups}`;
+      mat.customProgramCacheKey = () => `room-box-env-surf-ao-sm-gi-occ-bevel-v7-${giGroups}-${detail ? 'detail' : 'plain'}-${bevel ? 'bevel' : 'sharp'}`;
       mat.needsUpdate = true;
     }
   });

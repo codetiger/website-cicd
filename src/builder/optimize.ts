@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { BEVEL_ATTR } from './geometry';
 
 const movesAtRuntime = (o: THREE.Object3D) => !!o.userData?.animated || !!o.userData?.movable;
 
@@ -93,6 +94,7 @@ export function optimizeStaticMeshes(root: THREE.Object3D): { before: number; af
         if (g) prepared.push(g);
       }
       if (prepared.length === 0) continue;
+      matchBevels(prepared);
       const merged = mergeGeometries(prepared, false);
       for (const g of prepared) g.dispose();
       if (!merged) continue;
@@ -157,6 +159,7 @@ export function optimizeStaticMeshes(root: THREE.Object3D): { before: number; af
         if (g) prepared.push(g);
       }
       if (prepared.length === 0) continue;
+      matchBevels(prepared);
       const merged = mergeGeometries(prepared, false);
       for (const g of prepared) g.dispose();
       if (!merged) continue;
@@ -198,6 +201,20 @@ export function optimizeStaticMeshes(root: THREE.Object3D): { before: number; af
   return { before, after };
 }
 
+/**
+ * Every geometry of a merge needs the same attributes: where some carry rounded
+ * box edges (geometry.ts setBoxBevel), the rest get zeros (sharp). A merge with
+ * none keeps none (16 bytes a vertex).
+ */
+function matchBevels(geoms: THREE.BufferGeometry[]) {
+  if (!geoms.some((g) => g.getAttribute(BEVEL_ATTR))) return;
+  for (const g of geoms) {
+    if (!g.getAttribute(BEVEL_ATTR)) {
+      g.setAttribute(BEVEL_ATTR, new THREE.BufferAttribute(new Float32Array(g.getAttribute('position').count * 4), 4));
+    }
+  }
+}
+
 function prepareForMerge(src: THREE.BufferGeometry, matrix: THREE.Matrix4, keep: string[] = []): THREE.BufferGeometry | null {
   const posAttr = src.getAttribute('position');
   if (!posAttr || posAttr.count === 0) return null;
@@ -205,7 +222,7 @@ function prepareForMerge(src: THREE.BufferGeometry, matrix: THREE.Matrix4, keep:
   const g = src.index ? src.toNonIndexed() : src.clone();
 
   for (const name of Object.keys(g.attributes)) {
-    if (name !== 'position' && name !== 'normal' && name !== 'uv' && !keep.includes(name)) {
+    if (name !== 'position' && name !== 'normal' && name !== 'uv' && name !== BEVEL_ATTR && !keep.includes(name)) {
       g.deleteAttribute(name);
     }
   }
@@ -213,7 +230,6 @@ function prepareForMerge(src: THREE.BufferGeometry, matrix: THREE.Matrix4, keep:
   if (!g.getAttribute('uv')) {
     g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.getAttribute('position').count * 2), 2));
   }
-
   g.applyMatrix4(matrix);
 
   // Mirrored meshes have negative determinant; flip triangle winding so front faces stay outward.

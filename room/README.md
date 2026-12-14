@@ -118,7 +118,7 @@ Rules:
 
 | kind | fields |
 |---|---|
-| `box` | `size: [x, y, z]` |
+| `box` | `size: [x, y, z]`, `bevel` (edge radius in metres, default `quality.bevel` = 3 mm; `0` = sharp) |
 | `roundedBox` | `size`, `radius` |
 | `cylinder` | `r` or `rTop`/`rBottom`, `h`, `open` |
 | `cone`, `sphere`, `capsule`, `torus` | `r`, `h`, `tube`, `arc` as applicable |
@@ -137,6 +137,10 @@ and `texture: { proc: wood | marble | noise | fabric | checker | grid | cuttingM
 `rotate` turns the texture in degrees, e.g. `90` for vertical wood grain on a door.
 `scale` may be `[u, v]` for non-square prints (the cutting mat uses `[0.30, 0.45]` with `offset: [0.5, 0.5]`).
 For tiles, set `scale` to the tile size and add `grout: { color, width }` (metres).
+
+Box edges are rounded by shading alone: near an edge the normal bends towards the next face,
+so edges catch a thin highlight while the outline and the bake's flat faces stay as they are.
+Untextured materials (except glass) also get a faint variation in colour and roughness.
 
 A box can take a different material per face with `faces: { top, bottom, left, right, front, back }`
 (local axes: right = +x, top = +y, front = +z); faces not listed use `mat`.

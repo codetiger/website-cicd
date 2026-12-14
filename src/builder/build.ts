@@ -53,6 +53,7 @@ export function buildRoom(def: ResolvedRoomDef): BuiltRoom {
   root.name = def.name ?? 'room';
   const curveSegments = def.quality?.curveSegments ?? 32;
   const bevelSegments = def.quality?.bevelSegments ?? 3;
+  const bevel = def.quality?.bevel ?? 0.003;
   const seed = def.seed ?? 1;
 
   // ------------------------------------------------------------ variables
@@ -172,7 +173,7 @@ export function buildRoom(def: ResolvedRoomDef): BuiltRoom {
     let obj: THREE.Object3D;
     if (cur.geo && cur.generator) throw new NodeError('use either geo or generator, not both', yp);
     if (cur.geo) {
-      const gctx: GeoCtx = { scope: s, curveSegments, bevelSegments };
+      const gctx: GeoCtx = { scope: s, curveSegments, bevelSegments, bevel };
       let geometry: THREE.BufferGeometry;
       try {
         geometry = buildGeometry(cur.geo, gctx);

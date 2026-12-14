@@ -101,7 +101,7 @@ export const Shape2DS: z.ZodType<Shape2DDef> = z.lazy(() =>
 // ---------------------------------------------------------------- geometry
 
 export interface GeoDef {
-  box?: { size: Vec3 };
+  box?: { size: Vec3; bevel?: Num };
   roundedBox?: { size: Vec3; radius: Num; segments?: number };
   cylinder?: { r?: Num; rTop?: Num; rBottom?: Num; h: Num; segments?: number; open?: boolean };
   cone?: { r: Num; h: Num; segments?: number };
@@ -128,7 +128,12 @@ export const GEO_KINDS = [
 export const GeoS: z.ZodType<GeoDef> = z.lazy(() =>
   z
     .strictObject({
-      box: z.strictObject({ size: Vec3S.describe('[x, y, z] size, centred') }).optional(),
+      box: z
+        .strictObject({
+          size: Vec3S.describe('[x, y, z] size, centred'),
+          bevel: NumS.optional().describe('Edge radius (m) of the rounded edges, drawn by shading only (the outline stays sharp). 0 = sharp. Default quality.bevel'),
+        })
+        .optional(),
       roundedBox: z
         .strictObject({ size: Vec3S, radius: NumS, segments: Count.optional() })
         .optional(),
@@ -524,6 +529,11 @@ export const RoomS = z.strictObject({
     .strictObject({
       curveSegments: Count.optional().describe('Segments for round shapes, default 32'),
       bevelSegments: Count.optional().describe('Segments for bevels/rounded corners, default 3'),
+      bevel: z
+        .number()
+        .min(0)
+        .optional()
+        .describe('Edge radius (m) every box gets unless it sets its own bevel, drawn by shading only. Default 0.003'),
     })
     .optional(),
   vars: z.record(z.string(), NumS).optional().describe('Global variables, referenced as $name'),

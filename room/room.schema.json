@@ -33,6 +33,11 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 512
+        },
+        "bevel": {
+          "description": "Edge radius (m) every box gets unless it sets its own bevel, drawn by shading only. Default 0.003",
+          "type": "number",
+          "minimum": 0
         }
       },
       "additionalProperties": false
@@ -2732,6 +2737,13 @@
               "minItems": 3,
               "maxItems": 3,
               "description": "[x, y, z] size, centred"
+            },
+            "bevel": {
+              "description": "Edge radius (m) of the rounded edges, drawn by shading only (the outline stays sharp). 0 = sharp. Default quality.bevel",
+              "type": [
+                "number",
+                "string"
+              ]
             }
           },
           "required": [
