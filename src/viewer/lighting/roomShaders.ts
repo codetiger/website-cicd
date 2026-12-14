@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { MAX_GI_GROUPS } from './volumeGi';
-import { CASTER_GLSL, MAX_CASTERS, createCasterUniforms, type CasterUniforms } from './casterShadows';
+import { CASTER_LAYER, casterGlsl, createCasterUniforms, type CasterUniforms } from './casterShadows';
 
 export const MAX_SPOT_SHADOW_LIGHTS = 16;
 export const MAX_RECT_SHADOW_LIGHTS = 8;
@@ -46,9 +46,10 @@ export interface RoomShaderUniforms extends CasterUniforms {
   uRoomOccluderCount: { value: number };
   /**
    * The moving things, in one texture array (a sampler spared: there are 16): layers 0
-   * and 1 their shading of the static surfaces (occlusionMap.ts), in the surface atlas's
-   * layout, (ambient left, light group 0, 1, 2), (group 3, 4, 5, 6); then the pictures of
-   * the chair and the ball (casterShadows.ts).
+   * and 1 their shading of the atlas surfaces (occlusionMap.ts: the drawers and doors, and
+   * the loose things), in the surface atlas's layout, (ambient left, light group 0, 1, 2),
+   * (group 3, 4, 5, 6); then the loose things' pictures (casterShadows.ts), for the
+   * surfaces outside the atlas.
    */
   uRoomMovingTex: { value: THREE.Texture | null };
   uRoomOccMapEnabled: { value: number };
@@ -191,7 +192,16 @@ function replaceOnce(src: string, from: string, to: string): string {
  * almost nothing.
  */
 function patchLightLoops(): string {
-  let chunk = THREE.ShaderChunk.lights_fragment_begin;
+  // the loose things' shadows on this pixel are worked out here: a static surface off the
+  // atlas (on it they are in the occlusion map; moving things don't take them). Here the
+  // downlights count as one wide light overhead, at the ceiling: once a pixel, not once
+  // a light (a copy of that code for each light made every such program slow).
+  let chunk = `#ifdef ROOM_CASTERS
+bool roomCastersHere = uRoomCasterCount > 0 && vRoomLmUv.y < 0.0 && vRoomStatic > 0.5;
+float roomCastersDown = roomCastersHere
+  ? roomCastersVis( vRoomWorldPos, vec3( vRoomWorldPos.x, uRoomBoxMax.y, vRoomWorldPos.z ), ROOM_CASTER_OVERHEAD ) : 1.0;
+#endif
+` + THREE.ShaderChunk.lights_fragment_begin;
   const direct = 'RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );';
   const spotStart = chunk.indexOf('getSpotLightInfo( spotLight, geometryPosition, directLight );');
   const spotCall = spotStart < 0 ? -1 : chunk.indexOf(direct, spotStart);
@@ -202,9 +212,8 @@ function patchLightLoops(): string {
     `directLight.color *= sampleRoomShadowMask( uSpotShadowChan[ i ] );
 \t\tdirectLight.visible = directLight.visible && any( greaterThan( directLight.color, vec3( 0.0 ) ) )
 \t\t\t&& roomFacesLight( geometryNormal, geometryClearcoatNormal, directLight.direction );
-
-#if !defined( USE_SKINNING ) && !defined( ROOM_NO_CASTERS )
-\t\tif ( directLight.visible && uRoomCasterCount > 0 ) directLight.color *= roomCastersVis( vRoomWorldPos, roomViewToWorld( spotLight.position ), ROOM_SPOT_RADIUS );
+#ifdef ROOM_CASTERS
+\t\tdirectLight.color *= roomCastersDown;
 #endif
 \t\tif ( directLight.visible ) ` +
     chunk.slice(spotCall);
@@ -215,10 +224,6 @@ function patchLightLoops(): string {
     `rectAreaLight.color *= sampleRoomShadowMask( uRectShadowChan[ i ] );
 \t\tif ( any( greaterThan( rectAreaLight.color, vec3( 0.0 ) ) ) && roomRectReaches( rectAreaLight.position,
 \t\t\trectAreaLight.halfWidth, rectAreaLight.halfHeight, geometryPosition, geometryNormal, geometryClearcoatNormal ) ) {
-#if !defined( USE_SKINNING ) && !defined( ROOM_NO_CASTERS )
-\t\t\tif ( uRoomCasterCount > 0 ) rectAreaLight.color *= roomCastersVis( vRoomWorldPos, roomViewToWorld( rectAreaLight.position ),
-\t\t\t\t0.6 * max( length( rectAreaLight.halfWidth ), length( rectAreaLight.halfHeight ) ) );
-#endif
 \t\t\t${rectCall}
 \t\t}`,
   );
@@ -243,6 +248,10 @@ function patchLightLoops(): string {
  *  7. Specular anti-aliasing (Tokuyoshi & Kaplanyan): what the normal map or the
  *     rounded edges bend the normal by within a pixel widens the roughness, so
  *     small highlights blur instead of sparkling.
+ *  8. The loose things' shadows and AO (casterShadows.ts) where the occlusion map can't
+ *     hold them: on static surfaces outside the atlas (the mattress, the cushions), from
+ *     the downlights as one light overhead. Only the materials drawn on such surfaces
+ *     get that code (ROOM_CASTERS).
  */
 export function patchRoomMaterials(root: THREE.Object3D, uniforms: RoomShaderUniforms) {
   const giGroups = Math.max(0, Math.min(MAX_GI_GROUPS, Math.round(uniforms.uRoomGiGroupCount.value)));
@@ -252,9 +261,21 @@ export function patchRoomMaterials(root: THREE.Object3D, uniforms: RoomShaderUni
 
   // materials drawn on boxes with rounded edges: only they pay for the attribute
   const bevelled = new Set<THREE.Material>();
+  // ...and on static surfaces outside the atlas (aRoomLmUv.y < 0): only they follow rays to the loose things
+  const outsideAtlas = new Set<THREE.Material>();
   root.traverse((o) => {
     const mesh = o as THREE.Mesh;
-    if (mesh.isMesh && mesh.geometry?.getAttribute('aRoomBevel')) [mesh.material].flat().forEach((m) => bevelled.add(m));
+    if (!mesh.isMesh) return;
+    if (mesh.geometry?.getAttribute('aRoomBevel')) [mesh.material].flat().forEach((m) => bevelled.add(m));
+    const lm = mesh.geometry?.getAttribute('aRoomLmUv');
+    if (lm && !(mesh as THREE.SkinnedMesh).isSkinnedMesh) {
+      for (let i = 0; i < lm.count; i++) {
+        if (lm.getY(i) < 0) {
+          [mesh.material].flat().forEach((m) => outsideAtlas.add(m));
+          break;
+        }
+      }
+    }
   });
 
   const seen = new Set<THREE.Material>();
@@ -271,8 +292,8 @@ export function patchRoomMaterials(root: THREE.Object3D, uniforms: RoomShaderUni
       // a texture already varies; glass would look dirty
       const detail = !(mat as THREE.MeshStandardMaterial).map && !mat.userData.glass;
       const bevel = bevelled.has(mat);
-      const noCasters = !!mat.userData.roomNoCasters; // the chair's and ball's own (casterShadows.ts)
-      const defines = `${detail ? '#define ROOM_DETAIL\n' : ''}${bevel ? '#define ROOM_BEVEL\n' : ''}${noCasters ? '#define ROOM_NO_CASTERS\n' : ''}`;
+      const casters = outsideAtlas.has(mat);
+      const defines = `${detail ? '#define ROOM_DETAIL\n' : ''}${bevel ? '#define ROOM_BEVEL\n' : ''}${casters ? '#define ROOM_CASTERS\n' : ''}`;
       const prevCompile = mat.onBeforeCompile;
       mat.onBeforeCompile = (shader, renderer) => {
         prevCompile?.call(mat, shader, renderer);
@@ -294,6 +315,9 @@ varying vec4 vRoomBevel;
 #endif
 #ifdef ROOM_DETAIL
 varying vec3 vRoomObjPos;
+#endif
+#ifdef ROOM_CASTERS
+varying float vRoomStatic;
 #endif`,
           )
           .replace(
@@ -308,6 +332,14 @@ vRoomBevel = aRoomBevel;
 #ifdef ROOM_DETAIL
 // before skinning: moving things keep their pattern
 vRoomObjPos = position;
+#endif
+#ifdef ROOM_CASTERS
+// (three defines USE_SKINNING in the vertex shader only)
+#ifdef USE_SKINNING
+vRoomStatic = 0.0;
+#else
+vRoomStatic = 1.0;
+#endif
 #endif`,
           );
 
@@ -324,6 +356,9 @@ varying vec4 vRoomBevel;
 #endif
 #ifdef ROOM_DETAIL
 varying vec3 vRoomObjPos;
+#endif
+#ifdef ROOM_CASTERS
+varying float vRoomStatic;
 #endif
 uniform vec3 uRoomBoxMin;
 uniform vec3 uRoomBoxMax;
@@ -358,16 +393,11 @@ uniform vec4 uRoomOccluders[ ${MAX_OCCLUDERS} ];
 uniform int uRoomOccluderCount;
 uniform highp sampler2DArray uRoomMovingTex;
 uniform float uRoomOccMapEnabled;
-uniform int uRoomCasterCount;
-uniform mat4 uRoomCasterToLocal[ ${MAX_CASTERS} ];
-uniform vec4 uRoomCasterBox[ ${MAX_CASTERS} ];
-uniform vec4 uRoomCasterSphere[ ${MAX_CASTERS} ];
-${CASTER_GLSL}
-// three's light positions are in view space
-vec3 roomViewToWorld( vec3 v ) {
-  return ( v - viewMatrix[ 3 ].xyz ) * mat3( viewMatrix );
-}
-#define ROOM_SPOT_RADIUS 0.03
+#ifdef ROOM_CASTERS
+${casterGlsl('uRoomMovingTex', CASTER_LAYER, true)}
+// the downlights as one (roomCastersDown): about half their spread
+#define ROOM_CASTER_OVERHEAD 0.75
+#endif
 #define ROOM_GI_GROUPS ${giGroups}
 #define ROOM_GI_MAX ${giMax}
 #define ROOM_ATLAS_AO ${ATLAS_AO_STRENGTH.toFixed(2)}
@@ -639,9 +669,9 @@ if ( roomAtlasGi ) {
     reflectedLight.indirectDiffuse *= occ;
     reflectedLight.indirectSpecular *= occ;
   }
-#if !defined( USE_SKINNING ) && !defined( ROOM_NO_CASTERS )
-  // the chair and the ball (casterShadows.ts); not on moving things, nor themselves
-  if ( uRoomCasterCount > 0 ) {
+#ifdef ROOM_CASTERS
+  // the loose things, off the atlas (on it they are in the occlusion map)
+  if ( roomCastersHere ) {
     float cao = roomCastersAo( vRoomWorldPos, normalize( transformNormalByInverseViewMatrix( normal, viewMatrix ) ) );
     reflectedLight.indirectDiffuse *= cao;
     reflectedLight.indirectSpecular *= cao;
@@ -650,7 +680,7 @@ if ( roomAtlasGi ) {
 }`,
           );
       };
-      mat.customProgramCacheKey = () => `room-box-env-surf-ao-sm-gi-occ-bevel-giatlas-occmap-caster-v10-${giGroups}-${detail ? 'detail' : 'plain'}-${bevel ? 'bevel' : 'sharp'}${noCasters ? '-nocast' : ''}`;
+      mat.customProgramCacheKey = () => `room-box-env-surf-ao-sm-gi-occ-bevel-giatlas-occmap-v11-${giGroups}-${detail ? 'detail' : 'plain'}-${bevel ? 'bevel' : 'sharp'}${casters ? '-casters' : ''}`;
       mat.needsUpdate = true;
     }
   });

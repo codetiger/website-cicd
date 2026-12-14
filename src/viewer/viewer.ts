@@ -147,9 +147,9 @@ export class Viewer {
   private occlusionMap: OcclusionMap | null = null;
   private occlusionLights: OcclusionLight[] = [];
   private occlusionDirty = false;
-  /** Top-down pictures of the chair and the ball, for their shadows (casterShadows.ts). */
+  /** Top-down pictures of the loose things, for their shadows (casterShadows.ts). */
   private casters: CasterShadows | null = null;
-  /** The moving things' texture array: the occlusion map's two layers, then the caster pictures. */
+  /** The moving things' texture array: the occlusion map's two layers, then the loose things' pictures. */
   private movingTarget: THREE.WebGLArrayRenderTarget | null = null;
   private sunDir = new THREE.Vector3(0, 1, 0);
   private atlasPrep: SurfaceAtlasPrep | null = null;
@@ -392,13 +392,13 @@ export class Viewer {
     this.occlusionMap?.dispose();
     this.occlusionMap = null;
     this.roomUniforms.uRoomOccMapEnabled.value = 0;
-    if (this.atlasPrep && this.occluders && this.occluders.size > 0) {
+    if (this.atlasPrep && this.occluders && (this.occluders.size > 0 || this.casters.count > 0)) {
       const t0 = performance.now();
-      this.occlusionMap = new OcclusionMap(this.movingTarget!, this.atlasPrep.rasterTris);
+      this.occlusionMap = new OcclusionMap(this.movingTarget!, this.atlasPrep.rasterTris, this.roomUniforms, this.casters.texture);
       this.occlusionMap.setLights(this.occlusionLights);
       this.roomUniforms.uRoomOccMapEnabled.value = 1;
       this.occlusionDirty = true;
-      console.info(`[room] ${this.occluders.size} boxes for moving things, ${this.occlusionMap.size}px shadow map (${(performance.now() - t0).toFixed(0)} ms)`);
+      console.info(`[room] ${this.occluders.size} boxes and ${this.casters.count} loose things for moving things, ${this.occlusionMap.size}px shadow map (${(performance.now() - t0).toFixed(0)} ms)`);
     }
 
     patchRoomMaterials(room.root, this.roomUniforms);
@@ -963,7 +963,7 @@ export class Viewer {
       active = this.onFrame?.(dt) ?? false;
     }
     // the moving things where they are now (drawn by the shadows they cast)
-    if (this.casters?.update()) this.needsRender = true;
+    if (this.casters?.update()) this.occlusionDirty = true;
     if (this.occluders?.update() || this.occlusionDirty) {
       this.occlusionDirty = false;
       if (this.occluders && this.occlusionMap) {

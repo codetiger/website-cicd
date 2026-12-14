@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { rasterizeAtlas } from './surfaceBake';
 import type { OccluderSet } from './occluders';
+import { casterGlsl, createCasterUniforms, type CasterUniforms } from './casterShadows';
 
 /**
  * The moving things' shadows and ambient occlusion on the static surfaces, in the
@@ -11,6 +12,10 @@ import type { OccluderSet } from './occluders';
  * light gives the texel). The room shader multiplies them into the baked AO and
  * shadowmasks: two texture reads a pixel. They are worked out here, a texel at a
  * time from its world position and normal, only when something has moved.
+ *
+ * The moving things are the boxes fitted to drawers and doors (occluders.ts) and the
+ * loose things' pictures (casterShadows.ts): each of these takes away half what it
+ * covers.
  *
  * Surfaces outside the atlas (curved meshes, moving things) get none of it.
  */
@@ -40,6 +45,8 @@ uniform vec4 uSampleDir[ ${MAX_SAMPLES} ];  // the way it shines, cos of the out
 uniform vec4 uSampleInfo[ ${MAX_SAMPLES} ]; // group, intensity, cos of the inner cone
 out vec4 outColor;
 // (no arrays indexed by a variable, nor vector components: ANGLE on Metal makes those slow)
+uniform highp sampler2DArray uRoomCasterTex;
+${casterGlsl('uRoomCasterTex', 0)}
 
 float roomSdBox( vec3 q, vec3 r ) {
   vec3 d = abs( q ) - r;
@@ -193,7 +200,7 @@ float roomOccShadow( vec3 p, vec3 lp, float lr ) {
     if ( ( o.sph ? length( dc ) - o.r.x : roomSdBox( q, o.r ) ) < 0.002 ) continue; // its own surface
     vis *= 1.0 - o.w * ( o.sph ? roomSphereCover( dc, o.r.x, ld, a ) : roomBoxCover( q, o.r, ld * o.axes, a ) );
   }
-  return vis;
+  return uRoomCasterCount > 0 ? vis * roomCastersVis( p, lp, lr ) : vis;
 }
 void main() {
   ivec2 t = ivec2( gl_FragCoord.xy );
@@ -227,7 +234,7 @@ void main() {
   if ( den.y > 0.0 ) vis.y = num.y / den.y;
   if ( den.z > 0.0 ) vis.z = num.z / den.z;
   if ( den.w > 0.0 ) vis.w = num.w / den.w;
-  if ( uPart == 0 ) vis.x = roomOccAo( p, n );
+  if ( uPart == 0 ) vis.x = roomOccAo( p, n ) * ( uRoomCasterCount > 0 ? roomCastersAo( p, n ) : 1.0 );
   outColor = vis;
 }
 `;
@@ -240,10 +247,15 @@ export class OcclusionMap {
 
   readonly size: number;
 
-  /** Draws into layers 0 and 1 of `target` (the moving-things texture array). */
+  /**
+   * Draws into layers 0 and 1 of `target` (the moving-things texture array). The loose
+   * things: their uniforms (shared with the room shader) and pictures from layer 0.
+   */
   constructor(
     private target: THREE.WebGLArrayRenderTarget,
     rasterTris: Float32Array,
+    casters: CasterUniforms = createCasterUniforms(),
+    casterTex: THREE.Texture | null = null,
   ) {
     const size = (this.size = target.width);
     const { pos, nor } = gbuffer(size, rasterTris);
@@ -258,6 +270,12 @@ export class OcclusionMap {
     this.material = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
       uniforms: {
+        // the same objects as the room shader's: CasterShadows.update moves both
+        uRoomCasterCount: casters.uRoomCasterCount,
+        uRoomCasterToLocal: casters.uRoomCasterToLocal,
+        uRoomCasterBox: casters.uRoomCasterBox,
+        uRoomCasterSphere: casters.uRoomCasterSphere,
+        uRoomCasterTex: { value: casterTex },
         uPos: { value: this.posTex },
         uNor: { value: this.norTex },
         uRoomOccTex: { value: null },
@@ -319,7 +337,7 @@ export class OcclusionMap {
     u.uSampleCount.value = k;
   }
 
-  /** Works the two textures out again for the occluders where they are now. */
+  /** Works the two textures out again for the occluders and the loose things where they are now. */
   render(renderer: THREE.WebGLRenderer, occluders: OccluderSet) {
     const u = this.material.uniforms;
     u.uRoomOccTex.value = occluders.texture;

@@ -178,10 +178,13 @@ added to its repo and its private key appended to one of these secrets. Other se
   merge and the bake. Meshes whose vertices change need `userData.cloth` or
   `userData.dynamicGeometry`. They still shade the room. The loose things (`physics:`: the
   chair's base and seat, the ball, the two pillows on the cot) by a top-down picture of each, taken once at load in four
-  height slices with mipmaps (`casterShadows.ts`): the room shader follows each pixel's ray
-  to each light through it, so they cost a matrix when they move. Each takes away half
-  what it covers (`ROOM_CASTER_DARKNESS`); their own materials (`roomNoCasters`) and moving
-  receivers don't take them. The ball's picture follows its centre, not its origin (at its
+  height slices with mipmaps (`casterShadows.ts`). Rays to each light are followed through
+  them by the occlusion map (below) on the atlas surfaces, only when one has moved; on static
+  surfaces off the atlas (the mattress, the cushions) by the room shader, once a pixel, the
+  downlights taken as one overhead light, in just the materials drawn there (`ROOM_CASTERS`).
+  Doing it a pixel and a light at a time everywhere cost ~11 ms a frame. Each takes away
+  half what it covers (`ROOM_CASTER_DARKNESS`); moving receivers don't take them (three
+  defines `USE_SKINNING` only in the vertex shader: the fragment learns it from a varying). The ball's picture follows its centre, not its origin (at its
   bottom), so it doesn't swing as the ball rolls; a picture seen upside down (a pillow on its
   back) is read from below. At most `MAX_CASTERS` (5) of them.
   `carry: true` (default for `shape: sphere`) makes a loose thing one you pick up and throw,

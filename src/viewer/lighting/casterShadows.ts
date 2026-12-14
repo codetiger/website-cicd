@@ -4,17 +4,24 @@ import * as THREE from 'three';
  * Shadows of the loose things (`physics:`: the chair, the ball, the pillows) from the room lights,
  * from a top-down picture of each taken once, at load. The picture is the thing's
  * coverage seen from above in its own frame, in four height slices (RGBA), with
- * mipmaps for blur. The room shader follows each pixel's ray to a light through
- * the slices, reading each where the ray crosses it at the blur its penumbra calls for
- * (sharp where the thing nearly touches, soft higher up), so moving the thing moves
- * only a matrix. A swivel chair is two: its base and its seat, which turn apart.
- * The ball is a sphere: its picture is taken in the world's axes and follows only
- * its centre, so it doesn't turn as the ball rolls.
+ * mipmaps for blur. A ray from a point to a light is followed through the slices,
+ * reading each where the ray crosses it at the blur its penumbra calls for (sharp where
+ * the thing nearly touches, soft higher up), so moving the thing moves only a matrix.
+ * A swivel chair is two: its base and its seat, which turn apart. The ball is a sphere:
+ * its picture is taken in the world's axes and follows only its centre, so it doesn't
+ * turn as the ball rolls.
+ *
+ * Who follows the rays: on the atlas surfaces, the occlusion map (occlusionMap.ts), a
+ * texel at a time when one of them has moved; the room shader only reads the result.
+ * On the static surfaces outside the atlas (curved: the mattress, the cushions), the
+ * room shader itself, a pixel and a light at a time, and only in the materials drawn on
+ * them (ROOM_CASTERS in roomShaders.ts). Doing that on every surface was ~11 ms of a
+ * 36 ms frame (M2 Pro, Chrome, 2880x1361, every light on).
  */
 
-export const MAX_CASTERS = 5;
 /** The pictures' first layer in the moving-things texture array (occlusionMap.ts has 0 and 1). */
 export const CASTER_LAYER = 2;
+export const MAX_CASTERS = 5;
 
 interface Caster {
   object: THREE.Object3D;
@@ -81,11 +88,26 @@ const captureMaterial = () =>
 export class CasterShadows {
   private casters: Caster[] = [];
   private uniforms: CasterUniforms;
+  /**
+   * The pictures again, a layer each from 0, for the occlusion map: it draws into the
+   * moving-things array, so it can't read them there.
+   */
+  private own: THREE.WebGLArrayRenderTarget;
   private last: number[] = [];
 
-  /** Takes the pictures; call before optimizeStaticMeshes (it reads the meshes where they are). */
+  /**
+   * Takes the pictures, into `target` from CASTER_LAYER (mipmapped) and into a texture
+   * of their own; call before optimizeStaticMeshes (it reads the meshes where they are).
+   */
   constructor(renderer: THREE.WebGLRenderer, root: THREE.Object3D, uniforms: CasterUniforms, target: THREE.WebGLArrayRenderTarget) {
     this.uniforms = uniforms;
+    this.own = new THREE.WebGLArrayRenderTarget(target.width, target.height, MAX_CASTERS, {
+      type: THREE.UnsignedByteType,
+      minFilter: THREE.LinearMipmapLinearFilter,
+      magFilter: THREE.LinearFilter,
+      generateMipmaps: true,
+      depthBuffer: false,
+    });
     root.updateMatrixWorld(true);
     const parts: { object: THREE.Object3D; centreOnly: boolean }[] = [];
     root.traverse((o) => {
@@ -116,15 +138,6 @@ export class CasterShadows {
         const m = c as THREE.Mesh;
         if (m.isMesh && m.visible && m.castShadow && m.geometry) own.push(m);
       });
-      // its own surfaces don't take its shadows (the material says so: patchRoomMaterials)
-      for (const m of own) {
-        m.material = [m.material].flat().map((mat) => {
-          const c = mat.clone();
-          c.userData.roomNoCasters = true;
-          return c;
-        }) as THREE.Material[];
-        if ((m.material as THREE.Material[]).length === 1) m.material = (m.material as THREE.Material[])[0];
-      }
       // the frame: the object's own (upright), or the world's axes at its centre (a ball
       // rolls about its centre, wherever the object's origin is)
       inv.copy(object.matrixWorld).invert();
@@ -168,9 +181,11 @@ export class CasterShadows {
       material.uniforms.uHalf.value = half;
       material.uniforms.uSlice.value = slice;
       const i = this.casters.length;
-      renderer.setRenderTarget(target, CASTER_LAYER + i);
-      renderer.clear();
-      renderer.render(scene, camera);
+      for (const [t, layer] of [[target, CASTER_LAYER + i], [this.own, i]] as const) {
+        renderer.setRenderTarget(t, layer);
+        renderer.clear();
+        renderer.render(scene, camera);
+      }
       scene.clear();
 
       uniforms.uRoomCasterBox.value[i].set(half, slice, (2 * half) / SIZE, Math.log2(SIZE) - 2);
@@ -185,6 +200,9 @@ export class CasterShadows {
     renderer.setRenderTarget(prevTarget);
     renderer.setClearColor(prevClear, prevAlpha);
     material.dispose();
+    // their mipmaps are made: later draws into the target (the occlusion map, at level 0)
+    // needn't redo them (without pictures it isn't allocated yet: it needs its levels then)
+    if (this.casters.length > 0) target.texture.generateMipmaps = false;
 
     uniforms.uRoomCasterCount.value = this.casters.length;
     this.update();
@@ -192,6 +210,11 @@ export class CasterShadows {
 
   get count() {
     return this.casters.length;
+  }
+
+  /** The pictures from layer 0 (for the occlusion map). */
+  get texture(): THREE.Texture {
+    return this.own.texture;
   }
 
   describe() {
@@ -227,11 +250,22 @@ export class CasterShadows {
   dispose() {
     this.casters = [];
     this.uniforms.uRoomCasterCount.value = 0;
+    this.own.dispose();
   }
 }
 
-/** The shader side: what the loose things leave of a light at a point. */
-export const CASTER_GLSL = /* glsl */ `
+/**
+ * The shader side: what the loose things leave of a light at a point. `sampler`, a
+ * sampler2DArray declared by the shader, holds the pictures from layer `first`. `loop`:
+ * the casters in a loop rather than written out, a smaller program (the room shader's:
+ * it is drawn everywhere, and its size slows it; the occlusion map's keeps them written
+ * out, ANGLE on Metal being slow with arrays indexed by a variable).
+ */
+export const casterGlsl = (sampler: string, first: number, loop = false) => /* glsl */ `
+uniform int uRoomCasterCount;
+uniform mat4 uRoomCasterToLocal[ ${MAX_CASTERS} ];
+uniform vec4 uRoomCasterBox[ ${MAX_CASTERS} ];
+uniform vec4 uRoomCasterSphere[ ${MAX_CASTERS} ];
 // One slice (k: its middle, in slices; mask: its channel) of a caster, for the ray from
 // a (in the picture's frame) along d to the light.
 float roomCasterSlice( float layer, vec4 box, vec3 a, vec3 d, float slope, float r, float k, vec4 mask ) {
@@ -243,7 +277,7 @@ float roomCasterSlice( float layer, vec4 box, vec3 a, vec3 d, float slope, float
   // penumbra (from the light's size), and the slice's thickness seen along the ray
   float w = r * t / max( 1.0 - t, 1e-3 ) + 0.5 * box.y * slope;
   float lod = clamp( log2( max( w, box.z ) / box.z ), 0.0, box.w );
-  return 1.0 - dot( textureLod( uRoomMovingTex, vec3( uv, layer ), lod ), mask );
+  return 1.0 - dot( textureLod( ${sampler}, vec3( uv, layer ), lod ), mask );
 }
 
 // What one caster leaves of the light from L (disc radius r) at p (world).
@@ -280,8 +314,11 @@ float roomCasterVis( float layer, mat4 toLocal, vec4 box, vec4 sph, vec3 p, vec3
 #define ROOM_CASTER_DARKNESS 0.5
 float roomCastersVis( vec3 p, vec3 L, float r ) {
   float v = 1.0;
-${Array.from({ length: MAX_CASTERS }, (_, i) =>
-  `  if ( uRoomCasterCount > ${i} ) v *= ( 1.0 - ROOM_CASTER_DARKNESS * ( 1.0 - roomCasterVis( ${(CASTER_LAYER + i).toFixed(1)}, uRoomCasterToLocal[ ${i} ], uRoomCasterBox[ ${i} ], uRoomCasterSphere[ ${i} ], p, L, r ) ) );`,
+${loop ? `  for ( int i = 0; i < ${MAX_CASTERS}; i++ ) {
+    if ( i >= uRoomCasterCount ) break;
+    v *= 1.0 - ROOM_CASTER_DARKNESS * ( 1.0 - roomCasterVis( float( ${first} + i ), uRoomCasterToLocal[ i ], uRoomCasterBox[ i ], uRoomCasterSphere[ i ], p, L, r ) );
+  }` : Array.from({ length: MAX_CASTERS }, (_, i) =>
+  `  if ( uRoomCasterCount > ${i} ) v *= ( 1.0 - ROOM_CASTER_DARKNESS * ( 1.0 - roomCasterVis( ${(first + i).toFixed(1)}, uRoomCasterToLocal[ ${i} ], uRoomCasterBox[ ${i} ], uRoomCasterSphere[ ${i} ], p, L, r ) ) );`,
 ).join('\n')}
   return v;
 }
