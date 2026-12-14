@@ -158,7 +158,8 @@ added to its repo and its private key appended to one of these secrets. Other se
   `{ action: drawer, travel }` (sliding), both in `src/interaction/interactions.ts`. The wall
   cupboard's three doors open (the right one hinged on its right, into the W2 curtain: a door in
   a curtain's `cloth.colliders` pushes the cloth); each `bay` in `wallCupboard.yaml` is one
-  cupboard (a shelf, two layers) and is where its contents go.
+  cupboard (a shelf, two layers) and is where its contents go. The F10 loft's six doors open in pairs
+  in front of one open space (`inside` in `loft.yaml`); its leftmost door stops at 33°, against the W1 curtain rail's end.
 - **Moving things** must be `movable` (or cloth, or `physics:`). They stay out of the static
   merge and the bake. Meshes whose vertices change need `userData.cloth` or
   `userData.dynamicGeometry`.

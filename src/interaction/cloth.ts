@@ -19,13 +19,16 @@ export interface ClothToucher {
  * `reach` is where it can be (half frame). One that moves (a cupboard door) follows its
  * object and remembers which face each particle was last outside of (`side`, -1 none), so
  * the cloth is pushed out on the side it came from: a thin door sweeping through a fold, or
- * the folds pulling back against it, never pass it through.
+ * the folds pulling back against it, never pass it through. `wallFace` is the face that looks
+ * at the wall (-1 none): the cloth hangs in front of the wall, so it is never pushed out
+ * through that one, behind the box (a curtain at rest dipping into a headrest).
  */
 interface ColBox {
   m: number[];
   inv: number[];
   box: THREE.Box3;
   reach: THREE.Box3;
+  wallFace: number;
   moving?: { object: THREE.Object3D; last: THREE.Matrix4; here: THREE.Box3; side: Int8Array };
 }
 
@@ -36,6 +39,7 @@ const ITERATIONS = 5;
 const THICKNESS = 0.008; // keeps the cloth this far off surfaces
 const DRAW_TIME = 2.4; // seconds to draw a half fully open or closed
 const DRAG = 3; // air drag (1/s): heavy curtain fabric loses a swing in about a second
+const SLEEP_DRIFT = 0.001; // it sleeps once it keeps within this of where it came to rest for half a second
 
 /**
  * Position-based cloth for one curtain half (the curtain generator's grid).
@@ -68,7 +72,7 @@ export class ClothSim {
   private rows: number;
   private pos: Float32Array;
   private prev: Float32Array;
-  private start: Float32Array; // pos at the start of the frame, to tell real motion
+  private start: Float32Array; // pos when it last moved more than SLEEP_DRIFT, to tell real motion
   private out: Float32Array; // the mesh's position attribute (full grid)
   private normals: Float32Array;
   private normalSign = 1;
@@ -153,7 +157,14 @@ export class ClothSim {
       const m = new THREE.Matrix4().copy(col.object.matrixWorld).invert().multiply(halfWorld); // half -> collider
       const inv = m.clone().invert();
       const box = col.box.clone().expandByScalar(THICKNESS);
-      const c: ColBox = { m: m.elements.slice(), inv: inv.elements.slice(), box, reach: box.clone().applyMatrix4(inv) };
+      // the face whose outward normal points at the wall (-z in the half's frame)
+      let wallFace = -1;
+      const n = new THREE.Vector3();
+      for (let f = 0; f < 6; f++) {
+        n.set(0, 0, 0).setComponent(f >> 1, f & 1 ? 1 : -1).transformDirection(inv);
+        if (n.z < -0.7) wallFace = f;
+      }
+      const c: ColBox = { m: m.elements.slice(), inv: inv.elements.slice(), box, reach: box.clone().applyMatrix4(inv), wallFace };
       let moves = false;
       for (let a: THREE.Object3D | null = col.object; a; a = a.parent) if (a.userData.movable) moves = true;
       if (moves) {
@@ -162,6 +173,9 @@ export class ClothSim {
       }
       this.toCol.push(c);
     }
+    // a cloth that starts out dipping into something (a stack drawn back over the
+    // headrest) settles out of it when the room opens
+    if (this.toCol.some((c) => !c.moving && this.dipsInto(c))) this.awake = true;
 
     // Grid normals from neighbour differences (much cheaper than computeVertexNormals);
     // match the sign of the generator's normals once.
@@ -298,7 +312,6 @@ export class ClothSim {
     this.layout.shapeAt(this.draw, this.target);
 
     const { pos, prev, target, cons, rest, cols, rows } = this;
-    this.start.set(pos);
     const fullCols = this.layout.cols;
     const h = dt / SUBSTEPS;
     const gx = this.gravity.x * h * h, gy = this.gravity.y * h * h, gz = this.gravity.z * h * h;
@@ -371,7 +384,9 @@ export class ClothSim {
       this.attach();
       this.collide();
     }
-    // how far it really moved this frame (pos - prev also holds the corrections of a cloth at rest)
+    // how far it has really moved since it last came to rest (pos - prev also holds the
+    // corrections of a cloth at rest): it sleeps after keeping within SLEEP_DRIFT for a
+    // while, even when a fold pressed into a corner keeps trembling by a fraction of that
     let moved = 0;
     for (let p = cols * 3; p < pos.length; p++) {
       const d = Math.abs(pos[p] - this.start[p]);
@@ -379,8 +394,11 @@ export class ClothSim {
     }
 
     this.writeMesh();
-    if (this.held < 0 && this.t >= 1 && moved < 0.004 * dt) this.still += dt;
-    else this.still = 0;
+    if (this.held < 0 && this.t >= 1 && moved < SLEEP_DRIFT) this.still += dt;
+    else {
+      this.still = 0;
+      this.start.set(pos);
+    }
     this.updateBounds();
     if (this.still > 0.5) this.awake = false;
     return true;
@@ -451,6 +469,20 @@ export class ClothSim {
     }
   }
 
+  /** Whether any of the cloth is inside a collider box. */
+  private dipsInto(col: ColBox): boolean {
+    const { pos } = this;
+    const e = col.m, lo = col.box.min, hi = col.box.max;
+    for (let p = this.cols * 3; p < pos.length; p += 3) {
+      const x = pos[p], y = pos[p + 1], z = pos[p + 2];
+      const cx = e[0] * x + e[4] * y + e[8] * z + e[12];
+      const cy = e[1] * x + e[5] * y + e[9] * z + e[13];
+      const cz = e[2] * x + e[6] * y + e[10] * z + e[14];
+      if (cx > lo.x && cx < hi.x && cy > lo.y && cy < hi.y && cz > lo.z && cz < hi.z) return true;
+    }
+    return false;
+  }
+
   private collide() {
     const { pos, prev, wallZ } = this;
     const minZ = wallZ + THICKNESS;
@@ -510,10 +542,10 @@ export class ClothSim {
           }
         }
         if (side < 0) {
-          // push out through the nearest face
+          // push out through the nearest face, never the one facing the wall
           const d = [c[0] - lo.x, hi.x - c[0], c[1] - lo.y, hi.y - c[1], c[2] - lo.z, hi.z - c[2]];
-          side = 0;
-          for (let k = 1; k < 6; k++) if (d[k] < d[side]) side = k;
+          side = col.wallFace === 0 ? 1 : 0;
+          for (let k = side + 1; k < 6; k++) if (k !== col.wallFace && d[k] < d[side]) side = k;
         }
         c[side >> 1] = side & 1 ? hi.getComponent(side >> 1) : lo.getComponent(side >> 1);
         const v = col.inv;

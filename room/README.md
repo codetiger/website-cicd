@@ -236,12 +236,19 @@ Everything is driven from the room files; `src/interaction/` has no room ids in 
   cloth too. The F11 wall cupboard (`wallCupboard.yaml`) has one per `bay`: each bay is the
   cupboard behind its door, so things kept in it belong under that bay. Its right door is hinged
   on its right and swings into the W2 curtain, which it presses back against the wall.
+  The F10 loft (`loft.yaml`) has six, opening in pairs to 90° (further, neighbours would meet),
+  in front of one open space with no partitions (`inside`), a 3" stopper along its top and 3"
+  dividers behind the seams that hold a pair's hinges; its leftmost door, hinged at the left
+  wall, opens 33° before it meets the W1 curtain rail's end cap (`swingFirst` in `room.yaml`).
 - **Curtains**: `interact: { action: curtain }` on a cloth half. A click draws it open or
   closed: the hooks slide along the rail and the cloth is simulated (it cannot stretch, it
   swings, and it settles into the generator's folds), colliding with the wall and the boxes of
   the objects in `cloth.colliders` (on the half or an ancestor). A collider that is `movable`
-  (a door) is followed as it moves, and the cloth stays on the side of it it came from. Closing curtains dims the
-  baked skylight.
+  (a door) is followed as it moves, and the cloth stays on the side of it it came from. The cloth
+  is never pushed out of a box towards the wall, so a curtain that starts out dipping into one
+  (W1's drawn-back stack over the headrest) settles in front of it when the room opens. It
+  sleeps once it has kept within 1 mm of where it came to rest for half a second. Closing
+  curtains dims the baked skylight.
 - **Physics** (`src/physics/`, [Jolt Physics](https://github.com/jrouwe/JoltPhysics) as
   [jolt-physics](https://github.com/jrouwe/JoltPhysics.js) WebAssembly, loaded after the first frame):
   - Every static mesh is a box collider in its own frame; `collider:` on a node replaces its

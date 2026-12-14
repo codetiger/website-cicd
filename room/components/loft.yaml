@@ -5,11 +5,21 @@
 # Local frame: origin at the loft's underside, centred on its length, at the
 # wall. x = length, +z points into the room, y up.
 #
-# Only the outside is modelled: the laminated underside, the six doors and a
-# dark backing that shows through the 3 mm gaps between them.
+# Inside it is one long space with no partitions: the room's walls at the back
+# and ends, the ceiling above, and the bottom panel (white on top) as its floor.
+# Just behind the doors a 3" deep stopper runs along the top, which they close
+# against, and a 3" deep plywood divider stands behind each seam where a pair's
+# hinges are. Things kept in the loft go in `inside`.
+#
+# Interactive: the doors open in pairs from the seam between them (the first
+# of each pair hinged on its left edge, the second on its right), each at its
+# front face, so the end doors hinge at the room's walls. A click swings a door
+# open by $swing degrees or shut again; $swingFirst / $swingLast limit the end
+# ones where the room is in the way. Past 90 degrees a pair's doors would meet
+# their neighbours' and the end doors the walls.
 
 component: loft
-note: Wall-to-wall loft cupboards, six handleless doors (F10)
+note: Wall-to-wall loft cupboards, six handleless hinged doors opening in pairs, one open space inside with a top stopper and hinge dividers (F10)
 params:
   length: "11ft"    # wall to wall
   depth: "2ft"      # overall including the doors (assumed, matches the wardrobe)
@@ -18,21 +28,49 @@ params:
   ply: "18mm"       # bottom panel (assumed)
   doorT: "18mm"     # door board (assumed)
   seam: "3mm"       # gap between doors (assumed)
+  stop: "3in"       # depth of the stopper along the top and of the hinge dividers (given)
+  swing: 90         # how far a door opens, degrees
+  swingFirst: 90    # how far the first (leftmost) door opens (the room may stop it short)
+  swingLast: 90     # how far the last (rightmost) door opens
 materials:
-  laminate:   { base: "#AB9B91", rough: 0.55, clearcoat: 0.1 }   # F10 / F1.6 same laminate as the desk
-  seamShadow: { base: "#2a2724", rough: 0.9 }                    # seen through the door gaps
+  laminate:      { base: "#AB9B91", rough: 0.55, clearcoat: 0.1 }   # F10 / F1.6 same laminate as the desk
+  cupboardWhite: { base: "#f5f4f0", rough: 0.45, clearcoat: 0.15 }  # white laminate inside (assumed, as F11)
 children:
   - id: bottom
     geo: { box: { size: [$length, $ply, "$depth - $doorT"] } }
     at: [0, "$ply / 2", "($depth - $doorT) / 2"]
     mat: laminate
-  - id: backing
-    geo: { box: { size: [$length, "$height - $ply", "2mm"] } }
-    at: [0, "$ply + ($height - $ply) / 2", "$depth - $doorT - 1mm"]
-    mat: seamShadow
-  - id: door
+    faces: { top: cupboardWhite }
+  - id: stopper
+    note: along the top behind the doors, wall to wall; they close against it
+    geo: { box: { size: [$length, $ply, $stop] } }
+    at: [0, "$height - $ply / 2", "$depth - $doorT - $stop / 2"]
+    mat: cupboardWhite
+  - id: divider
+    note: behind each seam where a pair's hinges are (doors 2|3, 4|5), from the bottom panel to the stopper
     params: { dw: "($length - ($count + 1) * $seam) / $count" }
+    array: { count: "floor($count / 2) - 1", step: [0, 0, 0] }
+    geo: { box: { size: [$ply, "$height - 2 * $ply", $stop] } }
+    at: ["-$length / 2 + (2 * $i + 2) * ($dw + $seam) + $seam / 2", "$height / 2", "$depth - $doorT - $stop / 2"]
+    mat: cupboardWhite
+  - id: inside
+    note: the one open space behind the doors (on the bottom panel, wall to wall); its contents go here
+    at: [0, $ply, 0]
+  - id: door
+    note: origin on the hinge line (outer edge, front face); hs = +1 hinged on its left edge, -1 on its right; the swing turns its free edge into the room
+    params: { dw: "($length - ($count + 1) * $seam) / $count" }   # door width
     array: { count: $count, step: [0, 0, 0] }
-    geo: { box: { size: [$dw, "$height - $seam", $doorT] } }   # flat box so it bakes like the other laminate
-    at: ["-$length / 2 + $seam + $dw / 2 + $i * ($dw + $seam)", "($height - $seam) / 2", "$depth - $doorT / 2"]
-    mat: laminate
+    children:
+      - id: leaf
+        params:
+          hs: "1 - 2 * ($i % 2)"                     # pairs: even doors hinged on the left, odd on the right
+          first: "1 - min($i, 1)"                    # 1 for the first door
+          last: "floor($i / max($count - 1, 1))"     # 1 for the last door
+        interact: { action: door, hint: "Loft cupboard", swing: "-$hs * ($swing + ($swingFirst - $swing) * $first + ($swingLast - $swing) * $last)" }
+        movable: true
+        at: ["-$length / 2 + $seam + $i * ($dw + $seam) + $dw * (1 - $hs) / 2", 0, $depth]
+        children:
+          - id: panel
+            geo: { box: { size: [$dw, "$height - $seam", $doorT] } }   # flat box so it bakes like the other laminate
+            at: ["$hs * $dw / 2", "($height - $seam) / 2", "-$doorT / 2"]
+            mat: laminate

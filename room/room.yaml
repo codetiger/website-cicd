@@ -286,17 +286,17 @@ scene:
     at: [$w2X, "$sill + $winH / 2", $L]
     rot: [0, 180, 0]
   - id: curtainLeft
-    note: W1 curtains, a pair of brown curtains with white branch embroidery on hooks from a white metal rail, 2" above to 5" below the opening, 3" past it on the headrest side (in front of the F27 headrest's top), and on the F9 wardrobe side up to the rail's end cap at the wardrobe's end (about 1.3")
+    note: W1 curtains, a pair of brown curtains with white branch embroidery on hooks from a white metal rail, 2" above to 5" below the opening, 3" past it on the headrest side (drawn back, it drapes over the F27 headrest's end), and on the F9 wardrobe side to the rail's end, whose end cap is 1.5" short of the wardrobe and the F10 loft; rail 2" off the wall
     use: curtain
     params:
       w: $winW
       h: $winH
-      standoff: "$headOff + 2.1in"   # long brackets: the drawn-back stack clears the headrest cushions
-      sideR: "$w1Free - 0.25in"      # wardrobe side (local +x = towards TL)
-      extR: "0.25in - 5mm"           # end cap 1 mm short of the wardrobe
+      standoff: "2in"                # given: the rail 2" off the wall
+      sideR: "$w1Free - 1.5in - 4mm - 0.25in"   # wardrobe side (local +x = towards TL): the end cap (4 mm) 1.5" short of the wardrobe and loft (given)
+      extR: "0.25in"
     at: [0, "$sill + $winH / 2", $w1Z]
     rot: [0, 90, 0]
-    cloth: { colliders: [headrest, wardrobe] }   # drawn back, it hangs in front of the headrest top
+    cloth: { colliders: [headrest, wardrobe] }   # drawn back, it drapes over the headrest's end (the loft's left door stops at the rail's end cap, short of the fabric)
   - id: curtainBottom
     note: W2 curtains, as W1, 3" past the opening on both sides (over the F1 desk's corner on the right)
     use: curtain
@@ -313,9 +313,13 @@ scene:
     at: ["$gap + $wardLen / 2", 0, $gap]
     collider: box
   - id: loft
-    note: F10 loft cupboards along the entire top wall, on top of the wardrobe up to the ceiling, six handleless doors
+    note: F10 loft cupboards along the entire top wall, on top of the wardrobe up to the ceiling, six handleless doors opening in pairs, one open space inside
     use: loft
-    params: { length: "$W - 2mm", depth: "$wardDepth + $gap", height: "$H - $wardH" }
+    params:
+      length: "$W - 2mm"
+      depth: "$wardDepth + $gap"
+      height: "$H - $wardH"
+      swingFirst: 33   # hinged at the left wall, it meets the W1 curtain rail's end cap at 33.4 degrees
     at: ["$W / 2", $wardH, 0]
 
   # ------------------------------------------------------------ F13 TV unit
