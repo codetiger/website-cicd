@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { MeshBVH } from 'three-mesh-bvh';
 import type { GiLightGroup } from './volumeGi';
+import { GI_ATLAS_SIZE } from './giAtlas';
 
 export const ATLAS_SIZE = 512;
 export const MAX_SHADOW_GROUPS = 8;
@@ -38,8 +39,20 @@ export interface SurfaceAtlasPrep {
   texelsPerMeter: number;
   /** 19 floats per triangle: [u0,v0, u1,v1, u2,v2, p0x..p2z (9), nx,ny,nz, chartId] */
   rasterTris: Float32Array;
+  /** The bounced-light atlas (giAtlas.ts): the same charts packed again, coarser, as `aRoomGiUv`. */
+  giAtlasSize: number;
+  giTexelsPerMeter: number;
+  /** As rasterTris, in the bounced-light atlas. */
+  giRasterTris: Float32Array;
   curvedPositions: Float32Array;
   curvedNormals: Float32Array;
+  /**
+   * Points spread evenly (one per ~8 cm square) over the curved and small static meshes
+   * that cast shadows, with their normals: they stand for those surfaces in the
+   * bounced-light bake (their vertices are too uneven: a mattress has them on its edges).
+   */
+  giSamplePositions: Float32Array;
+  giSampleNormals: Float32Array;
   /** Applies the baked per-vertex AO array back onto curved static meshes. */
   applyCurvedAo(aoValues: Float32Array): void;
 }
@@ -65,6 +78,8 @@ export interface SurfaceBakeTextures {
 }
 
 const GUTTER = 2;
+/** Spacing of the bounced-light sample points on curved meshes (m). */
+const GI_SAMPLE_SPACING = 0.08;
 const MIN_CHART_AREA = 0.015; // ~12cm x 12cm; tiny hardware parts sample the 3D AO volume
 
 interface PlanarTri {
@@ -187,7 +202,7 @@ export function serializeLightGroups(groups: GiLightGroup[]): SerializedLight[][
  *   trilinear 3D AO/GI volumes — completely preventing 1-texel bevel seams, jagged
  *   45-degree chart-boundary artifacts, and bleached rounded corners.
  */
-export function prepareSurfaceAtlas(root: THREE.Object3D, atlasSize = ATLAS_SIZE): SurfaceAtlasPrep {
+export function prepareSurfaceAtlas(root: THREE.Object3D, atlasSize = ATLAS_SIZE, giAtlasSize = GI_ATLAS_SIZE): SurfaceAtlasPrep {
   root.updateMatrixWorld(true);
 
   const staticMeshes: { mesh: THREE.Mesh; lmAttr: THREE.BufferAttribute }[] = [];
@@ -199,6 +214,10 @@ export function prepareSurfaceAtlas(root: THREE.Object3D, atlasSize = ATLAS_SIZE
   const curvedPosList: number[] = [];
   const curvedNorList: number[] = [];
   const curvedMeshTargets: { attr: THREE.BufferAttribute; map: Uint32Array }[] = [];
+  const giSamplePos: number[] = [];
+  const giSampleNor: number[] = [];
+  let giSampleDue = 0;
+  let giSampleIndex = 0;
 
   const v0 = new THREE.Vector3();
   const v1 = new THREE.Vector3();
@@ -269,6 +288,53 @@ export function prepareSurfaceAtlas(root: THREE.Object3D, atlasSize = ATLAS_SIZE
       map[i] = uid;
     }
     curvedMeshTargets.push({ attr: lmAttr, map });
+    if (mesh.castShadow) sampleCurvedSurface(mesh);
+  }
+
+  /**
+   * Spreads bounced-light sample points over a mesh: each triangle is owed
+   * area / GI_SAMPLE_SPACING^2 points (carried over between triangles, so small
+   * ones add up), placed by a Kronecker sequence: deterministic, even.
+   */
+  function sampleCurvedSurface(mesh: THREE.Mesh) {
+    const geo = mesh.geometry;
+    const pos = geo.getAttribute('position');
+    const nor = geo.getAttribute('normal');
+    const index = geo.index;
+    const m = mesh.matrixWorld;
+    normalMat.getNormalMatrix(m);
+    const tris = index ? index.count / 3 : pos.count / 3;
+    for (let t = 0; t < tris; t++) {
+      const i0 = index ? index.getX(t * 3) : t * 3;
+      const i1 = index ? index.getX(t * 3 + 1) : t * 3 + 1;
+      const i2 = index ? index.getX(t * 3 + 2) : t * 3 + 2;
+      v0.fromBufferAttribute(pos, i0).applyMatrix4(m);
+      v1.fromBufferAttribute(pos, i1).applyMatrix4(m);
+      v2.fromBufferAttribute(pos, i2).applyMatrix4(m);
+      e1.subVectors(v1, v0);
+      e2.subVectors(v2, v0);
+      giSampleDue += (0.5 * fn.crossVectors(e1, e2).length()) / (GI_SAMPLE_SPACING * GI_SAMPLE_SPACING);
+      if (giSampleDue < 1) continue;
+      vn0.fromBufferAttribute(nor, i0).applyMatrix3(normalMat);
+      vn1.fromBufferAttribute(nor, i1).applyMatrix3(normalMat);
+      vn2.fromBufferAttribute(nor, i2).applyMatrix3(normalMat);
+      for (; giSampleDue >= 1; giSampleDue--) {
+        const k = giSampleIndex++;
+        let a = (0.5 + k * 0.7548776662466927) % 1;
+        let b = (0.5 + k * 0.5698402909980532) % 1;
+        if (a + b > 1) {
+          a = 1 - a;
+          b = 1 - b;
+        }
+        const c = 1 - a - b;
+        giSamplePos.push(v0.x * c + v1.x * a + v2.x * b, v0.y * c + v1.y * a + v2.y * b, v0.z * c + v1.z * a + v2.z * b);
+        const nx = vn0.x * c + vn1.x * a + vn2.x * b;
+        const ny = vn0.y * c + vn1.y * a + vn2.y * b;
+        const nz = vn0.z * c + vn1.z * a + vn2.z * b;
+        const l = Math.hypot(nx, ny, nz) || 1;
+        giSampleNor.push(nx / l, ny / l, nz / l);
+      }
+    }
   }
 
   function visit(obj: THREE.Object3D, isDynamic: boolean) {
@@ -493,7 +559,48 @@ export function prepareSurfaceAtlas(root: THREE.Object3D, atlasSize = ATLAS_SIZE
 
   visit(root, false);
 
-  // Binary search the highest texel density that packs cleanly into atlasSize x atlasSize.
+  const texelsPerMeter = packCharts(charts, atlasSize);
+  const rasterTris = writeChartUvs(charts, atlasSize, staticMeshes.map((m) => m.lmAttr));
+  // the bounced-light atlas: the same charts again, coarser (after the main atlas is written)
+  const giAttrs = staticMeshes.map(({ mesh, lmAttr }) => {
+    const attr = new THREE.BufferAttribute(new Float32Array(lmAttr.count * 2).fill(-1), 2);
+    mesh.geometry.setAttribute('aRoomGiUv', attr);
+    return attr;
+  });
+  const giTexelsPerMeter = packCharts(charts, giAtlasSize);
+  const giRasterTris = writeChartUvs(charts, giAtlasSize, giAttrs);
+
+  return {
+    atlasSize,
+    chartCount: charts.length,
+    texelsPerMeter,
+    rasterTris,
+    giAtlasSize,
+    giTexelsPerMeter,
+    giRasterTris,
+    curvedPositions: new Float32Array(curvedPosList),
+    curvedNormals: new Float32Array(curvedNorList),
+    giSamplePositions: new Float32Array(giSamplePos),
+    giSampleNormals: new Float32Array(giSampleNor),
+    applyCurvedAo(aoValues: Float32Array) {
+      for (const { attr, map } of curvedMeshTargets) {
+        const arr = attr.array as Float32Array;
+        for (let i = 0; i < map.length; i++) {
+          const uid = map[i];
+          if (uid < aoValues.length) {
+            arr[i * 2] = aoValues[uid];
+            arr[i * 2 + 1] = -1; // sentinel: use x as per-vertex AO
+          }
+        }
+        attr.needsUpdate = true;
+      }
+    },
+  };
+}
+
+/** Packs the charts at the highest texel density that fits atlasSize x atlasSize; returns it. */
+function packCharts(charts: Chart[], atlasSize: number): number {
+  // binary search
   let lo = 6;
   let hi = 96;
   let bestScale = lo;
@@ -507,8 +614,14 @@ export function prepareSurfaceAtlas(root: THREE.Object3D, atlasSize = ATLAS_SIZE
     }
   }
   tryPackCharts(charts, bestScale, atlasSize);
+  return bestScale;
+}
 
-  // Assign final chart IDs (1-based; 0 = empty texel) and write UV2 + flat raster triangle buffer.
+/**
+ * Writes the packed charts' UVs into `attrs` (one per static mesh) and returns the
+ * flat raster triangle buffer. Chart ids are 1-based (0 = empty texel).
+ */
+function writeChartUvs(charts: Chart[], atlasSize: number, attrs: THREE.BufferAttribute[]): Float32Array {
   let totalPackedTris = 0;
   for (let c = 0; c < charts.length; c++) {
     charts[c].id = c + 1;
@@ -526,8 +639,7 @@ export function prepareSurfaceAtlas(root: THREE.Object3D, atlasSize = ATLAS_SIZE
     const innerH = Math.max(1, chart.rh - 1);
 
     for (const tri of chart.tris) {
-      const attr = staticMeshes[tri.meshIdx].lmAttr;
-      const arr = attr.array as Float32Array;
+      const arr = attrs[tri.meshIdx].array as Float32Array;
       const pts = [tri.p0, tri.p1, tri.p2];
       const uvs: [number, number][] = [];
 
@@ -564,30 +676,8 @@ export function prepareSurfaceAtlas(root: THREE.Object3D, atlasSize = ATLAS_SIZE
       rasterTris[rOff++] = chart.id;
     }
   }
-
-  for (const { lmAttr } of staticMeshes) lmAttr.needsUpdate = true;
-
-  return {
-    atlasSize,
-    chartCount: charts.length,
-    texelsPerMeter: bestScale,
-    rasterTris,
-    curvedPositions: new Float32Array(curvedPosList),
-    curvedNormals: new Float32Array(curvedNorList),
-    applyCurvedAo(aoValues: Float32Array) {
-      for (const { attr, map } of curvedMeshTargets) {
-        const arr = attr.array as Float32Array;
-        for (let i = 0; i < map.length; i++) {
-          const uid = map[i];
-          if (uid < aoValues.length) {
-            arr[i * 2] = aoValues[uid];
-            arr[i * 2 + 1] = -1; // sentinel: use x as per-vertex AO
-          }
-        }
-        attr.needsUpdate = true;
-      }
-    },
-  };
+  for (const a of attrs) a.needsUpdate = true;
+  return rasterTris;
 }
 
 function tryPackCharts(charts: Chart[], texelsPerMeter: number, atlasSize: number): boolean {

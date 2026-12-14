@@ -6,9 +6,11 @@
  *  2. 3D Volume GI (sky L1 + per-switch-group L0 bounce with shadow-ray occlusion).
  *  3. High-resolution UV2 Surface AO + Bent Normals + Per-Circuit Soft Shadowmasks
  *     + Per-vertex AO for small curved static meshes.
+ *  4. The bounced-light atlas (giAtlas.ts).
  */
 import { runBake, type BakeData, type BakeQuality, type Endpoint } from './bakeJobs';
 import type { SerializedLight } from './surfaceBake';
+import type { SunSite } from './giAtlas';
 
 export interface BakeWorkerRequest {
   jobId: number;
@@ -18,10 +20,15 @@ export interface BakeWorkerRequest {
   boundsMax: [number, number, number];
   atlasSize: number;
   rasterTris: Float32Array;
+  giAtlasSize: number;
+  giRasterTris: Float32Array;
+  giSamplePositions: Float32Array;
+  giSampleNormals: Float32Array;
   curvedPositions: Float32Array;
   curvedNormals: Float32Array;
   lightGroups: SerializedLight[][];
   skyColor: string;
+  sun: SunSite | null;
 }
 
 export interface BakeWorkerResponse extends BakeData {
@@ -38,6 +45,7 @@ const LIVE_QUALITY: BakeQuality = {
   aoRays: 32,
   aoDist: 0.65,
   curvedRays: 16,
+  giAtlas: { rays: 48, curvedRays: 12, bounces: 3 },
 };
 
 /** Chunk workers for the parallel bake, if this browser allows workers inside a worker. */
@@ -71,5 +79,6 @@ self.onmessage = async (e: MessageEvent<BakeWorkerRequest>) => {
     resp.shadowMask0.buffer,
     resp.shadowMask1.buffer,
     resp.curvedAo.buffer,
+    resp.giAtlasData.buffer as ArrayBuffer,
   ]);
 };

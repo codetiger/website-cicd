@@ -15,7 +15,19 @@
 import * as THREE from 'three';
 import { MeshBVH } from 'three-mesh-bvh';
 import { finishVolumeAo, traceVolumeAo } from './volumeAo';
-import { finishVolumeGi, traceVolumeGi, type GiTrace } from './volumeGi';
+import { finishVolumeGi, gatherVolumeGi, traceVolumeHits } from './volumeGi';
+import {
+  GiNodeHash,
+  buildGiNodes,
+  hitOffset,
+  solveGiAtlas,
+  sunGridDirs,
+  traceGiNodes,
+  type GiAtlasOptions,
+  type GiNodeTrace,
+  type GiNodes,
+  type SunSite,
+} from './giAtlas';
 import {
   MAX_SHADOW_GROUPS,
   finishAtlas,
@@ -33,6 +45,8 @@ export interface BakeQuality extends SurfaceBakeOptions {
   aoVolRays: number;
   giVolDims: [number, number, number];
   giRays: number;
+  /** The bounced-light atlas (giAtlas.ts). */
+  giAtlas: GiAtlasOptions;
 }
 
 /** Everything the bake reads (plain data, so it can be posted to workers). */
@@ -43,10 +57,16 @@ export interface BakeInputs {
   boundsMax: [number, number, number];
   atlasSize: number;
   rasterTris: Float32Array;
+  giAtlasSize: number;
+  giRasterTris: Float32Array;
+  giSamplePositions: Float32Array;
+  giSampleNormals: Float32Array;
   curvedPositions: Float32Array;
   curvedNormals: Float32Array;
   lightGroups: SerializedLight[][];
   skyColor: string;
+  /** Where the room is, for the sun's grid of directions; null: no sun. */
+  sun: SunSite | null;
   quality: BakeQuality;
 }
 
@@ -67,23 +87,22 @@ export interface BakeData {
   shadowMask1: Uint8Array;
   curvedAo: Float32Array;
   activeTexels: number;
+  giAtlasSize: number;
+  giAtlasLayers: number;
+  /** RGB half floats, layer-major (giAtlas.ts). */
+  giAtlasData: Uint16Array;
 }
 
 export type BakeTask =
   | { kind: 'aoVol'; from: number; to: number }
   | { kind: 'giVol'; from: number; to: number }
   | { kind: 'atlas'; from: number; to: number }
-  | { kind: 'curved'; from: number; to: number };
+  | { kind: 'curved'; from: number; to: number }
+  | { kind: 'giNodes'; from: number; to: number };
 
-export type BakeTaskResult = Float32Array | GiTrace | AtlasTrace;
+export type BakeTaskResult = Float32Array | Int32Array | AtlasTrace | GiNodeTrace;
 
-const GI_OPTS = (q: BakeQuality, skyColor: string) => ({
-  dims: q.giVolDims,
-  rays: q.giRays,
-  skyColor,
-  skyIntensity: 1,
-  interiorBoost: 1,
-});
+const GI_OPTS = (q: BakeQuality) => ({ dims: q.giVolDims, rays: q.giRays });
 
 const boundsOf = (inputs: BakeInputs) =>
   new THREE.Box3(new THREE.Vector3(...inputs.boundsMin), new THREE.Vector3(...inputs.boundsMax));
@@ -93,6 +112,7 @@ export class BakeContext {
   private bvh: MeshBVH;
   private geometry: THREE.BufferGeometry;
   private gbuf: AtlasGBuffer | null = null;
+  private giNodes: { nodes: GiNodes; hash: GiNodeHash; sunDirs: Float32Array } | null = null;
   private bounds: THREE.Box3;
 
   constructor(private inputs: BakeInputs) {
@@ -109,12 +129,18 @@ export class BakeContext {
       case 'aoVol':
         return traceVolumeAo(this.bvh, this.bounds, q.aoVolDims, q.aoVolRays, task.from, task.to);
       case 'giVol':
-        return traceVolumeGi({ bvh: this.bvh, albedo: inputs.albedo }, this.bounds, inputs.lightGroups, GI_OPTS(q, inputs.skyColor), task.from, task.to);
+        this.giNodes ??= giNodesOf(inputs);
+        return traceVolumeHits(this.bvh, this.giNodes.hash, this.bounds, GI_OPTS(q), task.from, task.to);
       case 'atlas':
         this.gbuf ??= rasterizeAtlas(inputs.atlasSize, inputs.rasterTris);
         return traceAtlasTexels(this.bvh, this.gbuf, inputs.lightGroups, q, task.from, task.to);
       case 'curved':
         return traceCurvedAo(this.bvh, inputs.curvedPositions, inputs.curvedNormals, q, task.from, task.to);
+      case 'giNodes': {
+        this.giNodes ??= giNodesOf(inputs);
+        const { nodes, hash, sunDirs } = this.giNodes;
+        return traceGiNodes(this.bvh, inputs.albedo, nodes, hash, inputs.lightGroups, sunDirs, skyRadiance(inputs), q.giAtlas, task.from, task.to);
+      }
     }
   }
 
@@ -123,10 +149,23 @@ export class BakeContext {
   }
 }
 
+/** Linear RGB of the light coming in through the windows and the door. */
+function skyRadiance(inputs: BakeInputs): [number, number, number] {
+  const sky = new THREE.Color(inputs.skyColor);
+  return [sky.r, sky.g, sky.b];
+}
+
+/** The bounced-light atlas's nodes, their hash and the sun's directions (deterministic, so every worker builds the same). */
+function giNodesOf(inputs: BakeInputs) {
+  const gbuf = rasterizeAtlas(inputs.giAtlasSize, inputs.giRasterTris);
+  const nodes = buildGiNodes(gbuf, inputs.giSamplePositions, inputs.giSampleNormals);
+  return { nodes, hash: new GiNodeHash(nodes), sunDirs: inputs.sun ? sunGridDirs(inputs.sun) : new Float32Array(0), chartBuf: gbuf.chartBuf };
+}
+
 /** Buffers in a task result, to transfer rather than copy back from a worker. */
 export function resultTransferables(r: BakeTaskResult): ArrayBuffer[] {
-  if (r instanceof Float32Array) return [r.buffer as ArrayBuffer];
-  if ('sky' in r) return [r.sky.buffer as ArrayBuffer, ...r.interior.map((a) => a.buffer as ArrayBuffer)];
+  if (r instanceof Float32Array || r instanceof Int32Array) return [r.buffer as ArrayBuffer];
+  if ('hits' in r) return [r.albedo.buffer, r.direct.buffer, r.hits.buffer, r.buried.buffer] as ArrayBuffer[];
   return [r.ao.buffer as ArrayBuffer, r.bent.buffer as ArrayBuffer, r.shadow.buffer as ArrayBuffer];
 }
 
@@ -136,6 +175,13 @@ export function resultTransferables(r: BakeTaskResult): ArrayBuffer[] {
 function planTasks(inputs: BakeInputs): BakeTask[] {
   const N = inputs.atlasSize;
   const tasks: BakeTask[] = [];
+  // bounced-light nodes: atlas texels, then curved vertices (cheaper: fewer rays)
+  const giGbuf = rasterizeAtlas(inputs.giAtlasSize, inputs.giRasterTris);
+  let texels = 0;
+  for (const c of giGbuf.chartBuf) if (c !== 0) texels++;
+  const nodeCount = texels + inputs.giSamplePositions.length / 3;
+  const NODES = 512;
+  for (let i = 0; i < nodeCount; i += NODES) tasks.push({ kind: 'giNodes', from: i, to: Math.min(nodeCount, i + NODES) });
   const ROWS = 16; // atlas rows per task (64 tasks at 1024 px)
   for (let y = 0; y < N; y += ROWS) tasks.push({ kind: 'atlas', from: y * N, to: Math.min(N, y + ROWS) * N });
   for (let z = 0; z < inputs.quality.giVolDims[2]; z++) tasks.push({ kind: 'giVol', from: z, to: z + 1 });
@@ -144,6 +190,16 @@ function planTasks(inputs: BakeInputs): BakeTask[] {
   for (let i = 0; i < curvedCount; i += VERTS) tasks.push({ kind: 'curved', from: i, to: Math.min(curvedCount, i + VERTS) });
   for (let z = 0; z < inputs.quality.aoVolDims[2]; z++) tasks.push({ kind: 'aoVol', from: z, to: z + 1 });
   return tasks;
+}
+
+function concatTyped<T extends Int32Array | Uint8Array>(parts: T[], Ctor: { new (n: number): T }): T {
+  const out = new Ctor(parts.reduce((s, p) => s + p.length, 0));
+  let o = 0;
+  for (const p of parts) {
+    out.set(p, o);
+    o += p.length;
+  }
+  return out;
 }
 
 function concatFloat(parts: Float32Array[]): Float32Array {
@@ -296,12 +352,22 @@ export async function runBake(inputs: BakeInputs, opts: RunBakeOptions = {}): Pr
 
   const volAo = finishVolumeAo(concatFloat(ofKind<Float32Array>('aoVol')), bounds, q.aoVolDims);
 
-  const giParts = ofKind<GiTrace>('giVol');
-  const gi: GiTrace = {
-    sky: concatFloat(giParts.map((p) => p.sky)),
-    interior: inputs.lightGroups.map((_, g) => concatFloat(giParts.map((p) => p.interior[g]))),
+  const giParts = ofKind<GiNodeTrace>('giNodes');
+  const { nodes, chartBuf: giChartBuf } = giNodesOf(inputs);
+  const giTrace: GiNodeTrace = {
+    albedo: concatFloat(giParts.map((p) => p.albedo)),
+    direct: concatFloat(giParts.map((p) => p.direct)),
+    hits: concatTyped(giParts.map((p) => p.hits), Int32Array),
+    buried: concatTyped(giParts.map((p) => p.buried), Uint8Array),
   };
-  const volGi = finishVolumeGi(gi, bounds, inputs.lightGroups.length, GI_OPTS(q, inputs.skyColor), traceMs);
+  if (giTrace.hits.length !== hitOffset(nodes, q.giAtlas, nodes.count)) throw new Error('[bake] bounced-light records out of step');
+  const suns = inputs.sun ? sunGridDirs(inputs.sun).length / 3 : 0;
+  const giAtlas = solveGiAtlas(inputs.giAtlasSize, giChartBuf, nodes, giTrace, inputs.lightGroups.length, suns, q.giAtlas);
+
+  // the GI volume, from the same solution: sky L1, then the light groups and the sun grid as L0
+  const volHits = concatTyped(ofKind<Int32Array>('giVol'), Int32Array);
+  const volTrace = gatherVolumeGi(volHits, giAtlas.radiosity, giAtlas.layers, skyRadiance(inputs), GI_OPTS(q));
+  const volGi = finishVolumeGi(volTrace, bounds, giAtlas.layers - 1, GI_OPTS(q), traceMs);
 
   const atlasParts = ofKind<AtlasTrace>('atlas');
   const { chartBuf } = rasterizeAtlas(inputs.atlasSize, inputs.rasterTris);
@@ -330,5 +396,8 @@ export async function runBake(inputs: BakeInputs, opts: RunBakeOptions = {}): Pr
     shadowMask1: atlas.shadowMask1,
     curvedAo: concatFloat(ofKind<Float32Array>('curved')),
     activeTexels: atlas.activeTexels,
+    giAtlasSize: inputs.giAtlasSize,
+    giAtlasLayers: giAtlas.layers,
+    giAtlasData: giAtlas.data,
   };
 }

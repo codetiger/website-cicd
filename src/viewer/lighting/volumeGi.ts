@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { blurRgb3D, fibonacciSphere, type BakeGeometry } from './volumeBake';
-import { serializeLightGroups, type SerializedLight } from './surfaceBake';
+import type { MeshBVH } from 'three-mesh-bvh';
+import { blurRgb3D, fibonacciSphere } from './volumeBake';
+import { GROUND_SHARE, HIT_NONE, HIT_SKY, type GiNodeHash } from './giAtlas';
 
 /** Runtime-switchable light group used by the GI bake and the shader weights. */
 export interface GiLightGroup {
@@ -23,12 +24,6 @@ export interface VolumeGiResult {
 export interface VolumeGiOptions {
   dims?: [number, number, number];
   rays?: number;
-  /** Linear or sRGB colour of the light entering through windows/doors. */
-  skyColor?: THREE.ColorRepresentation;
-  /** Multiplier applied to `skyColor` before baking. */
-  skyIntensity?: number;
-  /** Extra multiplier on the one-bounce interior term. */
-  interiorBoost?: number;
 }
 
 /** Keep in sync with the GLSL `ROOM_GI_MAX` define in roomShaders.ts. */
@@ -78,208 +73,121 @@ export function collectGiLightGroups(root: THREE.Object3D): GiLightGroup[] {
   return groups;
 }
 
-/**
- * Bakes diffuse one-bounce GI and sky visibility into a compact 3D volume.
- *
- * - Sky term: rays that escape the room add the sky colour, so windows and door
- *   openings naturally shape the daylight gradient. Stored as L1 SH (4 slices).
- * - Interior term: for each switchable light group, rays that hit a surface add
- *   `albedo * directIrradiance / PI` as the single bounce. Stored as L0 (1
- *   slice per group), which keeps the per-fragment texture fetch count low.
- *
- * The sun stays live (its direct lighting already handles the moving shadows);
- * this volume only replaces the flat hemisphere/ambient fill and adds colour
- * bleeding from the room surfaces.
- */
-export function bakeVolumeGi(
-  geom: BakeGeometry,
-  bounds: THREE.Box3,
-  groups: GiLightGroup[],
-  opts: VolumeGiOptions = {},
-): VolumeGiResult {
-  const res = bakeVolumeGiSerialized(geom, bounds, serializeLightGroups(groups), opts);
-  res.groups = groups.map((g) => g.name);
-  return res;
-}
-
-/** Pure-data GI volume baker safe to run inside a Web Worker (single-threaded). */
-export function bakeVolumeGiSerialized(
-  geom: BakeGeometry,
-  bounds: THREE.Box3,
-  groupLights: SerializedLight[][],
-  opts: VolumeGiOptions = {},
-): VolumeGiResult {
-  const nz = (opts.dims ?? [12, 8, 16])[2];
-  const traced = traceVolumeGi(geom, bounds, groupLights, opts, 0, nz);
-  return finishVolumeGi(traced, bounds, groupLights.length, opts);
-}
-
-/** Traced GI terms for some z-slices: sky L1 [cell][coefficient][rgb], interior L0 per group [cell][rgb]. */
+/** Traced GI terms: sky L1 [cell][coefficient][rgb], then L0 [cell][rgb] for each other layer (light groups, the sun grid). */
 export interface GiTrace {
   sky: Float32Array;
   interior: Float32Array[];
 }
 
 /**
- * Traces z-slices [z0, z1) of the GI volume. Cells are independent, so the
- * parallel bake (bakeJobs.ts) splits the volume into slices; finishVolumeGi
- * takes all of them, in order.
+ * The GI volume, for what isn't in the bounced-light atlas (curved and moving
+ * things), gathered from the same solution (giAtlas.ts): each cell casts rays in
+ * every direction and records the node each lands on (or the sky) here, in
+ * parallel by z-slices; gatherVolumeGi then reads the solved light off them.
  */
-export function traceVolumeGi(
-  geom: Pick<BakeGeometry, 'bvh' | 'albedo'>,
+export function traceVolumeHits(
+  bvh: MeshBVH,
+  hash: GiNodeHash,
   bounds: THREE.Box3,
-  groupLights: SerializedLight[][],
   opts: VolumeGiOptions,
   z0: number,
   z1: number,
-): GiTrace {
+): Int32Array {
   const [nx, ny, nz] = opts.dims ?? [12, 8, 16];
-  const rayCount = opts.rays ?? 48;
-  const dirs = fibonacciSphere(rayCount);
-  const invN = (4 * Math.PI) / rayCount;
-
-  const boxMin = bounds.min;
-  const size = bounds.max.clone().sub(boxMin);
-  const cells = nx * ny * (z1 - z0);
-
-  // Sky L1: [cell][coefficient][rgb]
-  const skyData = new Float32Array(cells * 4 * 3);
-  // Interior L0 per group: [cell][rgb]
-  const interior = groupLights.map(() => new Float32Array(cells * 3));
-
-  const skyRadiance = new THREE.Color(opts.skyColor ?? '#a9cdee').multiplyScalar(opts.skyIntensity ?? 1);
-  const interiorBoost = opts.interiorBoost ?? 1;
-
-  const bvh = geom.bvh;
-  const albedo = geom.albedo;
+  const dirs = fibonacciSphere(opts.rays ?? 48);
+  const size = bounds.max.clone().sub(bounds.min);
+  const hits = new Int32Array(nx * ny * (z1 - z0) * dirs.length);
   const ray = new THREE.Ray();
-  const shadowRay = new THREE.Ray();
-  const hitNormal = new THREE.Vector3();
-  const inv = 1 / Math.PI;
-  const gr = new Float32Array(groupLights.length * 3);
-
-  const k0 = invN * Y00;
-  const k1 = invN * Y1;
-
+  let h = 0;
   for (let iz = z0; iz < z1; iz++) {
-    const cz = boxMin.z + ((iz + 0.5) / nz) * size.z;
     for (let iy = 0; iy < ny; iy++) {
-      const cy = boxMin.y + ((iy + 0.5) / ny) * size.y;
       for (let ix = 0; ix < nx; ix++) {
-        const cx = boxMin.x + ((ix + 0.5) / nx) * size.x;
-        const cell = ((iz - z0) * ny + iy) * nx + ix;
-        ray.origin.set(cx, cy, cz);
-
-        let s0r = 0, s0g = 0, s0b = 0;
-        let s1r = 0, s1g = 0, s1b = 0;
-        let s2r = 0, s2g = 0, s2b = 0;
-        let s3r = 0, s3g = 0, s3b = 0;
-        gr.fill(0);
-
-        for (let d = 0; d < rayCount; d++) {
-          const dir = dirs[d];
-          ray.direction.copy(dir);
-          const hit = bvh.raycastFirst(ray, THREE.DoubleSide, 0.015);
+        ray.origin.set(
+          bounds.min.x + ((ix + 0.5) / nx) * size.x,
+          bounds.min.y + ((iy + 0.5) / ny) * size.y,
+          bounds.min.z + ((iz + 0.5) / nz) * size.z,
+        );
+        for (const d of dirs) {
+          ray.direction.copy(d);
+          const hit = bvh.raycastFirst(ray, THREE.DoubleSide, 0.015, 30);
           if (!hit) {
-            // Sky seen through a window / door: L1 projection.
-            s0r += skyRadiance.r * k0; s0g += skyRadiance.g * k0; s0b += skyRadiance.b * k0;
-            const y = dir.y * k1, z = dir.z * k1, x = dir.x * k1;
-            s1r += skyRadiance.r * y; s1g += skyRadiance.g * y; s1b += skyRadiance.b * y;
-            s2r += skyRadiance.r * z; s2g += skyRadiance.g * z; s2b += skyRadiance.b * z;
-            s3r += skyRadiance.r * x; s3g += skyRadiance.g * x; s3b += skyRadiance.b * x;
+            hits[h++] = HIT_SKY;
             continue;
           }
-
-          const hx = ray.origin.x + dir.x * hit.distance;
-          const hy = ray.origin.y + dir.y * hit.distance;
-          const hz = ray.origin.z + dir.z * hit.distance;
-          hitNormal.copy(hit.face?.normal ?? THREE.Object3D.DEFAULT_UP);
-          if (hitNormal.dot(dir) > 0) hitNormal.negate();
-          const nX = hitNormal.x, nY = hitNormal.y, nZ = hitNormal.z;
-
-          const a = hit.face ? hit.face.a : -1;
-          let ar = 0.8, ag = 0.8, ab = 0.8;
-          if (a >= 0 && a * 3 + 2 < albedo.length) {
-            ar = albedo[a * 3]; ag = albedo[a * 3 + 1]; ab = albedo[a * 3 + 2];
-          }
-
-          for (let g = 0; g < groupLights.length; g++) {
-            const lights = groupLights[g];
-            let er = 0, eg = 0, eb = 0;
-            for (let li = 0; li < lights.length; li++) {
-              const L = lights[li];
-              const dx = L.px - hx, dy = L.py - hy, dz = L.pz - hz;
-              const d2 = dx * dx + dy * dy + dz * dz;
-              if (d2 < 1e-6) continue;
-              const dist = Math.sqrt(d2);
-              const invD = 1 / dist;
-              const lx = dx * invD, ly = dy * invD, lz = dz * invD;
-              const cosSurface = nX * lx + nY * ly + nZ * lz;
-              if (cosSurface <= 0) continue;
-
-              // Shadow ray: prevent bounce light from leaking through walls, desk, or wardrobe.
-              if (dist > 0.08) {
-                shadowRay.origin.set(hx + nX * 0.015, hy + nY * 0.015, hz + nZ * 0.015);
-                shadowRay.direction.set(lx, ly, lz);
-                if (bvh.raycastFirst(shadowRay, THREE.DoubleSide, 0.005, dist - 0.06)) continue;
-              }
-
-              let att: number;
-              if (L.decay === 2) att = 1 / d2;
-              else if (L.decay === 0) att = 1;
-              else att = Math.pow(d2, -L.decay * 0.5);
-
-              if (L.distance > 0) {
-                const t = Math.min(1, Math.sqrt(d2) / L.distance);
-                const t4 = t * t * t * t;
-                const f = 1 - t4;
-                att *= f * f;
-              }
-
-              let cone = 1;
-              if (L.kind === 'spot') {
-                const cosLight = -(L.dx * lx + L.dy * ly + L.dz * lz);
-                if (cosLight <= L.cosOuter) continue;
-                const denom = Math.max(1e-5, L.cosInner - L.cosOuter);
-                const t = Math.min(1, Math.max(0, (cosLight - L.cosOuter) / denom));
-                cone = t * t * (3 - 2 * t);
-              } else if (L.kind === 'rect') {
-                const cosLight = -(L.dx * lx + L.dy * ly + L.dz * lz);
-                if (cosLight <= 0) continue;
-                att *= L.area * cosLight;
-              }
-
-              const k = L.intensity * att * cone * cosSurface;
-              er += L.r * k; eg += L.g * k; eb += L.b * k;
-            }
-            // Outgoing radiance from the hit surface (Lambertian).
-            gr[g * 3] += ar * er * inv;
-            gr[g * 3 + 1] += ag * eg * inv;
-            gr[g * 3 + 2] += ab * eb * inv;
-          }
+          const o = ray.origin;
+          const j = hash.find(o.x + d.x * hit.distance, o.y + d.y * hit.distance, o.z + d.z * hit.distance, d.x, d.y, d.z);
+          hits[h++] = j >= 0 ? j : HIT_NONE;
         }
-
-        const base = cell * 3;
-        for (let g = 0; g < groupLights.length; g++) {
-          const arr = interior[g];
-          arr[base] += gr[g * 3] * k0 * interiorBoost;
-          arr[base + 1] += gr[g * 3 + 1] * k0 * interiorBoost;
-          arr[base + 2] += gr[g * 3 + 2] * k0 * interiorBoost;
-        }
-
-        const sb = cell * 12;
-        skyData[sb] += s0r; skyData[sb + 1] += s0g; skyData[sb + 2] += s0b;
-        skyData[sb + 3] += s1r; skyData[sb + 4] += s1g; skyData[sb + 5] += s1b;
-        skyData[sb + 6] += s2r; skyData[sb + 7] += s2g; skyData[sb + 8] += s2b;
-        skyData[sb + 9] += s3r; skyData[sb + 10] += s3g; skyData[sb + 11] += s3b;
       }
     }
   }
-
-  return { sky: skyData, interior };
+  return hits;
 }
 
-/** Blurs and packs the traced GI volume (all z-slices, in order) into its RGBA16F texture. */
+/**
+ * Projects what each cell's rays see into the volume's terms: the sky layer (its
+ * own light through the openings, and its bounces) as L1, every other layer as L0.
+ * `radiosity` is the light leaving each node (layers x RGB, solveGiAtlas); rays
+ * landing on nothing known are left out and the rest weighted up.
+ */
+export function gatherVolumeGi(
+  hits: Int32Array,
+  radiosity: Float32Array,
+  layers: number,
+  skyRadiance: [number, number, number],
+  opts: VolumeGiOptions,
+): GiTrace {
+  const [nx, ny, nz] = opts.dims ?? [12, 8, 16];
+  const dirs = fibonacciSphere(opts.rays ?? 48);
+  const R = dirs.length;
+  const cells = nx * ny * nz;
+  const V = layers * 3;
+  const sky = new Float32Array(cells * 12);
+  const interior = Array.from({ length: layers - 1 }, () => new Float32Array(cells * 3));
+  const acc = new Float64Array(V);
+  const inv = 1 / Math.PI;
+  for (let cell = 0; cell < cells; cell++) {
+    acc.fill(0);
+    const sh = new Float64Array(12);
+    let seen = 0;
+    for (let r = 0; r < R; r++) {
+      const j = hits[cell * R + r];
+      if (j === HIT_NONE) continue;
+      seen++;
+      const d = dirs[r];
+      let lr: number, lg: number, lb: number;
+      if (j === HIT_SKY) {
+        const k = d.y >= 0 ? 1 : GROUND_SHARE;
+        lr = skyRadiance[0] * k;
+        lg = skyRadiance[1] * k;
+        lb = skyRadiance[2] * k;
+      } else {
+        const o = j * V;
+        lr = radiosity[o] * inv;
+        lg = radiosity[o + 1] * inv;
+        lb = radiosity[o + 2] * inv;
+        for (let k = 3; k < V; k++) acc[k] += radiosity[o + k] * inv;
+      }
+      // sky L1 (Y00, then y, z, x)
+      const basis = [Y00, Y1 * d.y, Y1 * d.z, Y1 * d.x];
+      for (let c = 0; c < 4; c++) {
+        sh[c * 3] += lr * basis[c];
+        sh[c * 3 + 1] += lg * basis[c];
+        sh[c * 3 + 2] += lb * basis[c];
+      }
+    }
+    if (seen === 0) continue;
+    const w = (4 * Math.PI) / seen;
+    for (let k = 0; k < 12; k++) sky[cell * 12 + k] = sh[k] * w;
+    for (let l = 1; l < layers; l++) {
+      const arr = interior[l - 1];
+      for (let c = 0; c < 3; c++) arr[cell * 3 + c] = acc[l * 3 + c] * w * Y00;
+    }
+  }
+  return { sky, interior };
+}
+
+/** Blurs and packs the GI volume into its RGBA16F texture: 4 sky slices, then one a layer. */
 export function finishVolumeGi(
   traced: GiTrace,
   bounds: THREE.Box3,
@@ -315,7 +223,7 @@ export function finishVolumeGi(
   for (const arr of interior) blurRgb3D(arr, nx, ny, nz);
 
   // Pack: 4 sky coefficients, then one L0 slice per interior group.
-  const blocks = 4 + groupCount;
+  const blocks = 4 + groupCount; // groupCount: the L0 layers (light groups and the sun grid)
   const depth = nz * blocks;
   const data = new Uint16Array(nx * ny * depth * 4);
   const toHalf = THREE.DataUtils.toHalfFloat;

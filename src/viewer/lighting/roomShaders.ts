@@ -31,6 +31,15 @@ export interface RoomShaderUniforms {
   uRoomGiWeights: { value: Float32Array };
   uRoomGiSkyWeight: { value: number };
   uRoomGiIntensity: { value: number };
+  /** The bounced-light atlas (giAtlas.ts): layers sky, each light group, the sun grid. */
+  uRoomGiAtlas: { value: THREE.DataArrayTexture };
+  uRoomGiAtlasEnabled: { value: number };
+  /** Layers of the four sun-grid directions around the sun (-1: none), their weights, and the sun's colour x intensity. */
+  uRoomGiSunLayer: { value: THREE.Vector4 };
+  uRoomGiSunWeight: { value: THREE.Vector4 };
+  uRoomGiSunColor: { value: THREE.Color };
+  /** Slices a z-cell of the GI volume has: 4 sky, then one a light group and a sun-grid direction. */
+  uRoomGiBlocks: { value: number };
   /** xyz centre, w radius (world), for objects the bake doesn't know about because they move. */
   uRoomOccluders: { value: THREE.Vector4[] };
   uRoomOccluderCount: { value: number };
@@ -58,6 +67,9 @@ function createDummy2D(r: number, g: number, b: number, a: number): THREE.DataTe
   tex.needsUpdate = true;
   return tex;
 }
+
+/** How much of the surface AO darkens the bounced-light atlas's light (it holds the coarse occlusion itself). */
+const ATLAS_AO_STRENGTH = 0.5;
 
 /** Texels along each side of the detail noise (DETAIL_TILE metres). */
 const DETAIL_SIZE = 64;
@@ -95,6 +107,16 @@ function createDetailNoise(): THREE.Data3DTexture {
   return tex;
 }
 
+function createDummyArray(): THREE.DataArrayTexture {
+  const tex = new THREE.DataArrayTexture(new Uint16Array(3), 1, 1, 1);
+  tex.format = THREE.RGBFormat;
+  tex.type = THREE.HalfFloatType;
+  tex.internalFormat = 'RGB16F';
+  tex.unpackAlignment = 2;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 /** Shared uniform block updated once per room / probe capture / bake for all patched materials. */
 export function createRoomShaderUniforms(): RoomShaderUniforms {
   const spotChan = new Int32Array(MAX_SPOT_SHADOW_LIGHTS).fill(-1);
@@ -124,6 +146,12 @@ export function createRoomShaderUniforms(): RoomShaderUniforms {
     uRoomGiWeights: { value: new Float32Array(MAX_GI_GROUPS) },
     uRoomGiSkyWeight: { value: 1 },
     uRoomGiIntensity: { value: 1 },
+    uRoomGiAtlas: { value: createDummyArray() },
+    uRoomGiAtlasEnabled: { value: 0 },
+    uRoomGiSunLayer: { value: new THREE.Vector4(-1, -1, -1, -1) },
+    uRoomGiSunWeight: { value: new THREE.Vector4() },
+    uRoomGiSunColor: { value: new THREE.Color(0, 0, 0) },
+    uRoomGiBlocks: { value: 4 },
     uRoomOccluders: { value: Array.from({ length: MAX_OCCLUDERS }, () => new THREE.Vector4()) },
     uRoomOccluderCount: { value: 0 },
     uRoomDetailNoise: { value: createDetailNoise() },
@@ -183,7 +211,10 @@ function patchLightLoops(): string {
  *     per-vertex AO for curved static meshes and 3D volume AO for dynamic/movable meshes).
  *  3. Per-circuit baked soft shadowmasks for switchable SpotLights & RectAreaLights,
  *     and no BRDF work where a light adds nothing (see patchLightLoops).
- *  4. Baked L1 sky + per-light-group L0 bounce irradiance, added to indirect diffuse.
+ *  4. Bounced light, added to indirect diffuse: on the atlas surfaces the bounced-light
+ *     atlas (giAtlas.ts: sky, each light group, the sun blended from its grid); elsewhere
+ *     (curved and moving things) the GI volume, gathered from the same solution:
+ *     L1 sky, L0 for each light group and sun-grid direction.
  *  5. Rounded box edges by shading (geometry.ts setBoxBevel), faded out where they
  *     are under about a pixel wide.
  *  6. Untextured, non-glass materials: a fine grain (2 mm) in colour and roughness,
@@ -231,8 +262,10 @@ export function patchRoomMaterials(root: THREE.Object3D, uniforms: RoomShaderUni
             '#include <common>',
             `#include <common>
 ${defines}attribute vec2 aRoomLmUv;
+attribute vec2 aRoomGiUv;
 varying vec3 vRoomWorldPos;
 varying vec2 vRoomLmUv;
+varying vec2 vRoomGiUv;
 #ifdef ROOM_BEVEL
 attribute vec4 aRoomBevel;
 varying vec4 vRoomBevel;
@@ -246,6 +279,7 @@ varying vec3 vRoomObjPos;
             `#include <project_vertex>
 vRoomWorldPos = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;
 vRoomLmUv = aRoomLmUv;
+vRoomGiUv = aRoomGiUv;
 #ifdef ROOM_BEVEL
 vRoomBevel = aRoomBevel;
 #endif
@@ -262,6 +296,7 @@ vRoomObjPos = position;
             `#include <common>
 ${defines}varying vec3 vRoomWorldPos;
 varying vec2 vRoomLmUv;
+varying vec2 vRoomGiUv;
 #ifdef ROOM_BEVEL
 varying vec4 vRoomBevel;
 #endif
@@ -291,10 +326,17 @@ uniform float uRoomGiNormalBias;
 uniform float uRoomGiWeights[ ${giMax} ];
 uniform float uRoomGiSkyWeight;
 uniform float uRoomGiIntensity;
+uniform mediump sampler2DArray uRoomGiAtlas;
+uniform float uRoomGiAtlasEnabled;
+uniform vec4 uRoomGiSunLayer;
+uniform vec4 uRoomGiSunWeight;
+uniform vec3 uRoomGiSunColor;
+uniform float uRoomGiBlocks;
 uniform vec4 uRoomOccluders[ ${MAX_OCCLUDERS} ];
 uniform int uRoomOccluderCount;
 #define ROOM_GI_GROUPS ${giGroups}
 #define ROOM_GI_MAX ${giMax}
+#define ROOM_ATLAS_AO ${ATLAS_AO_STRENGTH.toFixed(2)}
 
 // Ambient occlusion of a sphere (the classic analytic form), faded out inside
 // it so the object it stands for doesn't darken itself.
@@ -457,7 +499,23 @@ if ( uRoomBoxEnabled > 0.5 ) {
           .replace(
             '#include <lights_fragment_maps>',
             `#include <lights_fragment_maps>
-if ( uRoomGiEnabled > 0.5 ) {
+// on the atlas surfaces (a missing attribute reads 0: the character)
+bool roomAtlasGi = uRoomGiEnabled > 0.5 && uRoomGiAtlasEnabled > 0.5 && vRoomGiUv.x > 0.0 && vRoomLmUv.y >= 0.0;
+if ( roomAtlasGi ) {
+  vec3 gi = texture( uRoomGiAtlas, vec3( vRoomGiUv, 0.0 ) ).rgb * uRoomGiSkyWeight;
+  for ( int g = 0; g < ROOM_GI_MAX; g++ ) {
+    if ( g >= ROOM_GI_GROUPS ) break;
+    if ( uRoomGiWeights[ g ] > 0.0 ) gi += texture( uRoomGiAtlas, vec3( vRoomGiUv, float( 1 + g ) ) ).rgb * uRoomGiWeights[ g ];
+  }
+  if ( uRoomGiSunLayer.x >= 0.0 ) {
+    vec3 sun = texture( uRoomGiAtlas, vec3( vRoomGiUv, uRoomGiSunLayer.x ) ).rgb * uRoomGiSunWeight.x
+      + texture( uRoomGiAtlas, vec3( vRoomGiUv, uRoomGiSunLayer.y ) ).rgb * uRoomGiSunWeight.y
+      + texture( uRoomGiAtlas, vec3( vRoomGiUv, uRoomGiSunLayer.z ) ).rgb * uRoomGiSunWeight.z
+      + texture( uRoomGiAtlas, vec3( vRoomGiUv, uRoomGiSunLayer.w ) ).rgb * uRoomGiSunWeight.w;
+    gi += sun * uRoomGiSunColor;
+  }
+  irradiance += gi * uRoomGiIntensity;
+} else if ( uRoomGiEnabled > 0.5 ) {
   vec3 giWorldN = normalize( transformNormalByInverseViewMatrix( normal, viewMatrix ) );
   if ( uRoomSurfaceAoEnabled > 0.5 && vRoomLmUv.y >= 0.0 ) {
     vec3 bentN = texture2D( uRoomSurfaceAoMap, vRoomLmUv ).rgb * 2.0 - 1.0;
@@ -469,7 +527,7 @@ if ( uRoomGiEnabled > 0.5 ) {
   vec2 giUv = clamp( ( giPos.xy - uRoomGiBoxMin.xy ) / giSize.xy, vec2( 0.0 ), vec2( 1.0 ) );
   float giGz = clamp( ( giPos.z - uRoomGiBoxMin.z ) / giSize.z, 0.5 / uRoomGiDims.z, 1.0 - 0.5 / uRoomGiDims.z );
   float giSlice = giGz * uRoomGiDims.z;
-  float giDepth = uRoomGiDims.z * ( 4.0 + float( ROOM_GI_GROUPS ) );
+  float giDepth = uRoomGiDims.z * uRoomGiBlocks;
   vec3 gi = vec3( 0.0 );
   for ( int g = 0; g < ROOM_GI_MAX; g++ ) {
     if ( g >= ROOM_GI_GROUPS ) break;
@@ -483,6 +541,15 @@ if ( uRoomGiEnabled > 0.5 ) {
   vec3 giC3 = texture( uRoomGiMap, vec3( giUv, ( 3.0 * uRoomGiDims.z + giSlice ) / giDepth ) ).rgb;
   vec3 giSky = max( vec3( 0.0 ), 0.886227 * giC0 + 1.023328 * ( giC1 * giWorldN.y + giC2 * giWorldN.z + giC3 * giWorldN.x ) );
   gi += giSky * uRoomGiSkyWeight;
+  // the sun: its four grid directions' slices (atlas layer 1 + groups + s is volume slice 4 + groups + s)
+  if ( uRoomGiSunLayer.x >= 0.0 ) {
+    vec4 sl = ( ( uRoomGiSunLayer + 3.0 ) * uRoomGiDims.z + giSlice ) / giDepth;
+    vec3 sun = texture( uRoomGiMap, vec3( giUv, sl.x ) ).rgb * uRoomGiSunWeight.x
+      + texture( uRoomGiMap, vec3( giUv, sl.y ) ).rgb * uRoomGiSunWeight.y
+      + texture( uRoomGiMap, vec3( giUv, sl.z ) ).rgb * uRoomGiSunWeight.z
+      + texture( uRoomGiMap, vec3( giUv, sl.w ) ).rgb * uRoomGiSunWeight.w;
+    gi += 0.886227 * sun * uRoomGiSunColor;
+  }
   irradiance += gi * uRoomGiIntensity;
 }`,
           )
@@ -512,7 +579,8 @@ if ( uRoomGiEnabled > 0.5 ) {
   }
   if ( hasSurfaceAo || uRoomAoEnabled > 0.5 || occAo < 0.999 ) {
     aoVal *= occAo;
-    float aoStrength = hasSurfaceAo ? ( uRoomGiEnabled > 0.5 ? 0.78 : 1.0 ) : ( uRoomGiEnabled > 0.5 ? 0.65 : 1.0 );
+    // the bounced-light atlas already has the room-scale occlusion: the AO adds only the finer part
+    float aoStrength = roomAtlasGi ? ROOM_ATLAS_AO : hasSurfaceAo ? ( uRoomGiEnabled > 0.5 ? 0.78 : 1.0 ) : ( uRoomGiEnabled > 0.5 ? 0.65 : 1.0 );
     float aoDiffuse = mix( 1.0, aoVal, aoStrength );
     reflectedLight.indirectDiffuse *= aoDiffuse;
     float ndv = clamp( dot( normal, geometryViewDir ), 0.0, 1.0 );
@@ -522,7 +590,7 @@ if ( uRoomGiEnabled > 0.5 ) {
 }`,
           );
       };
-      mat.customProgramCacheKey = () => `room-box-env-surf-ao-sm-gi-occ-bevel-v7-${giGroups}-${detail ? 'detail' : 'plain'}-${bevel ? 'bevel' : 'sharp'}`;
+      mat.customProgramCacheKey = () => `room-box-env-surf-ao-sm-gi-occ-bevel-giatlas-v8-${giGroups}-${detail ? 'detail' : 'plain'}-${bevel ? 'bevel' : 'sharp'}`;
       mat.needsUpdate = true;
     }
   });

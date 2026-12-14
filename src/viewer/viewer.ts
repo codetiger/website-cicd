@@ -13,6 +13,7 @@ import {
   patchRoomMaterials,
 } from './lighting/roomShaders';
 import { dateAtMinutes, sunAt } from './lighting/sun';
+import { giLayerCount, sunGridWeights, sunSite } from './lighting/giAtlas';
 import { collectBakeBuffers } from './lighting/volumeBake';
 import { collectGiLightGroups, MAX_GI_GROUPS, type GiLightGroup } from './lighting/volumeGi';
 import {
@@ -136,6 +137,9 @@ export class Viewer {
   private volumeAoTex: THREE.Data3DTexture | null = null;
   private volumeGiTex: THREE.Data3DTexture | null = null;
   private surfaceTex: SurfaceBakeTextures | null = null;
+  /** The bounced-light atlas and what blends its sun layers (giAtlas.ts). */
+  private giAtlasTex: THREE.DataArrayTexture | null = null;
+  private sunDir = new THREE.Vector3(0, 1, 0);
   private atlasPrep: SurfaceAtlasPrep | null = null;
   private bakeWorker: Worker | null = null;
   private bakeJobId = 0;
@@ -326,10 +330,15 @@ export class Viewer {
           boundsMax: [innerBox.max.x, innerBox.max.y, innerBox.max.z],
           atlasSize: desiredAtlasSize,
           rasterTris: this.atlasPrep.rasterTris,
+          giAtlasSize: this.atlasPrep.giAtlasSize,
+          giRasterTris: this.atlasPrep.giRasterTris,
+          giSamplePositions: this.atlasPrep.giSamplePositions,
+          giSampleNormals: this.atlasPrep.giSampleNormals,
           curvedPositions: this.atlasPrep.curvedPositions,
           curvedNormals: this.atlasPrep.curvedNormals,
           lightGroups: serializeLightGroups(this.giGroups),
           skyColor,
+          sun: sunSite(this.env),
         },
         bakeCodeHash,
       );
@@ -421,6 +430,9 @@ export class Viewer {
     this.volumeAoTex = null;
     this.volumeGiTex?.dispose();
     this.volumeGiTex = null;
+    this.giAtlasTex?.dispose();
+    this.giAtlasTex = null;
+    this.roomUniforms.uRoomGiAtlasEnabled.value = 0;
     if (this.surfaceTex) {
       this.surfaceTex.aoBentTex.dispose();
       this.surfaceTex.shadowMask0Tex.dispose();
@@ -457,16 +469,24 @@ export class Viewer {
       boundsMax: [innerBox.max.x, innerBox.max.y, innerBox.max.z],
       atlasSize: prep.atlasSize,
       rasterTris: prep.rasterTris,
+      giAtlasSize: prep.giAtlasSize,
+      giRasterTris: prep.giRasterTris.slice(),
+      giSamplePositions: prep.giSamplePositions,
+      giSampleNormals: prep.giSampleNormals,
       curvedPositions: prep.curvedPositions,
       curvedNormals: prep.curvedNormals,
       lightGroups: serializeLightGroups(this.giGroups),
       skyColor: this.env.background ?? '#a9cdee', // as hashed in setRoom
+      sun: sunSite(this.env),
     };
 
     this.bakeWorker.postMessage(req, [
       req.positions.buffer,
       req.albedo.buffer,
       req.rasterTris.buffer,
+      req.giRasterTris.buffer,
+      req.giSamplePositions.buffer,
+      req.giSampleNormals.buffer,
       req.curvedPositions.buffer,
       req.curvedNormals.buffer,
     ]);
@@ -509,6 +529,7 @@ export class Viewer {
     this.roomUniforms.uRoomGiBoxMin.value.set(...resp.giBoxMin);
     this.roomUniforms.uRoomGiBoxMax.value.set(...resp.giBoxMax);
     this.roomUniforms.uRoomGiDims.value.set(gx, gy, gz);
+    this.roomUniforms.uRoomGiBlocks.value = resp.giVolDepth / gz;
     this.roomUniforms.uRoomGiNormalBias.value = resp.giVolNormalBias;
     this.roomUniforms.uRoomGiEnabled.value = 1;
 
@@ -529,10 +550,28 @@ export class Viewer {
     this.roomUniforms.uRoomShadowMaskEnabled.value = 1;
     this.atlasPrep?.applyCurvedAo(resp.curvedAo);
 
+    // 4. The bounced-light atlas: sky, each light group, the sun's grid
+    if (resp.giAtlasLayers === giLayerCount(this.giGroups.length, sunSite(this.env)) && resp.giAtlasData.length > 0) {
+      const n = resp.giAtlasSize;
+      const tex = new THREE.DataArrayTexture(resp.giAtlasData, n, n, resp.giAtlasLayers);
+      tex.format = THREE.RGBFormat;
+      tex.type = THREE.HalfFloatType;
+      tex.internalFormat = 'RGB16F'; // three has no default for RGB half floats (it would pass unsized RGB)
+      tex.minFilter = THREE.LinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.unpackAlignment = 2;
+      tex.colorSpace = THREE.NoColorSpace;
+      tex.needsUpdate = true;
+      this.giAtlasTex = tex;
+      this.roomUniforms.uRoomGiAtlas.value = tex;
+      this.roomUniforms.uRoomGiAtlasEnabled.value = 1;
+    }
+
     console.info(
       `[room] ${fromCache ? 'loaded pre-baked' : 'baked'} ${resp.atlasSize}x${resp.atlasSize} surface AO/shadowmasks ` +
         `(${(resp.activeTexels / 1000).toFixed(0)}k texels, ${this.atlasPrep?.texelsPerMeter.toFixed(0)} px/m) + ` +
-        `GI (${this.giGroups.length} groups)` +
+        `GI (${this.giGroups.length} groups${this.giAtlasTex ? `, bounced light ${resp.giAtlasSize}px x ${resp.giAtlasLayers} layers` : ''})` +
         (fromCache ? '' : ` in ${resp.totalMs.toFixed(0)} ms`),
     );
 
@@ -691,6 +730,7 @@ export class Viewer {
       const bg = night.clone().lerp(day, daylight).lerp(dusk, low * daylight * 0.6);
       this.scene.background = bg;
       this.sky.material.uniforms.sunPosition.value.copy(s.dir);
+      this.sunDir.copy(s.dir);
       this.sky.visible = !this.plan && daylight > 0.01;
     } else {
       this.sun.intensity = 0;
@@ -714,7 +754,26 @@ export class Viewer {
     const sky = this.daylight * (0.25 + 0.75 * this.skyOpen);
     this.hemi.intensity = ambient * (0.15 + 0.85 * sky) * (gi ? 0.2 : 1);
     this.roomUniforms.uRoomGiSkyWeight.value = gi ? Math.max(0, sky) : 0;
+    this.updateSunBounce();
     this.requestRender();
+  }
+
+  /**
+   * The sun's share of the bounced-light atlas: the four sun-grid layers around
+   * today's sun at this time, weighted, times the sun's colour and intensity, and
+   * cut by the curtains (the bake has them open; the live sun shadow has them).
+   */
+  private updateSunBounce() {
+    const u = this.roomUniforms;
+    const site = sunSite(this.env);
+    const color = u.uRoomGiSunColor.value.setRGB(0, 0, 0);
+    u.uRoomGiSunLayer.value.set(-1, -1, -1, -1);
+    if (!site || !this.giAtlasTex || this.sun.intensity <= 0) return;
+    const { layers, weights } = sunGridWeights(site, this.sunDir);
+    const first = 1 + this.giGroups.length;
+    u.uRoomGiSunLayer.value.set(first + layers[0], first + layers[1], first + layers[2], first + layers[3]);
+    u.uRoomGiSunWeight.value.set(...weights);
+    color.copy(this.sun.color).multiplyScalar(this.sun.intensity * (0.1 + 0.9 * this.skyOpen));
   }
 
   /** Re-capture the reflection probe shortly after lighting changes (debounced for the slider). */

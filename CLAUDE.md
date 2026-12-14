@@ -36,7 +36,7 @@ npm run dev        # room dev server on :5173; editing room/**/*.yaml hot-rebuil
 npm run check      # validate + build the room in Node; exit 1 on errors
 npm run typecheck  # tsc --noEmit (src/ and scripts/)
 npm run build      # room only -> dist/ (validates the room in Node, ships it as JSON)
-npm run bake       # raytraced lighting -> public/room-bake.bin (~16 s). -- --threads 1 --out f
+npm run bake       # raytraced lighting -> public/room-bake.bin (~25 s). -- --threads 1 --out f
 npm run schema     # regenerate room/*.schema.json after changing src/room/schema.ts
 npm run motions    # Mixamo clips in human/clips/ (git-ignored) -> public/humans/buddy.motions.json
 
@@ -149,8 +149,12 @@ added to its repo and its private key appended to one of these secrets. Other se
 - **Bake:** anything that changes static geometry, material colours, lights or the bake code
   needs `npm run bake` and the new `public/room-bake.bin` committed (CI never bakes). The file
   holds a hash of its inputs. On a mismatch the viewer logs `pre-baked lighting is for other
-  bake inputs` and bakes live (~2.5 s). Bake output must stay byte-identical for any worker
-  count: no shared random state.
+  bake inputs` and bakes live (~4.5 s). Bake output must stay byte-identical for any worker
+  count: no shared random state. It holds the bounced light (`giAtlas.ts`): multi-bounce
+  radiosity in a 256 px atlas (`aRoomGiUv`), one layer for the sky, each light group, and the
+  sun at a grid of declinations × hours (blended for today's sun), and a coarse volume
+  gathered from the same solution for curved and moving things. Moving things are not in it:
+  they neither block nor bounce baked light.
 - **Rendering is on demand:** a frame is drawn only when the camera moves, `viewer.onFrame`
   returns true, or `viewer.requestRender()` is called. Anything new that changes the image must
   do one of these (async loads too). Then, while nothing changes, 32 frames (16 on phones) with

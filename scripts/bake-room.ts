@@ -7,6 +7,7 @@
  *   - 3D Volume GI (16x12x24, 64 rays) for switchable per-circuit bounce lighting
  *   - UV2 Surface AO + Bent Normals + Per-Circuit Soft Shadowmasks (1024x1024, 64 rays)
  *   - Per-vertex BVH AO for curved static meshes (32 rays)
+ *   - The bounced-light atlas (giAtlas.ts: 256x256, 256 gather rays a texel, 4 bounces)
  * and writes a gzip-compressed binary cache to `public/room-bake.bin`.
  *
  * Usage:
@@ -28,6 +29,7 @@ import { optimizeStaticMeshes } from '../src/builder/optimize';
 import { collectBakeBuffers } from '../src/viewer/lighting/volumeBake';
 import { collectGiLightGroups } from '../src/viewer/lighting/volumeGi';
 import { prepareSurfaceAtlas, serializeLightGroups } from '../src/viewer/lighting/surfaceBake';
+import { sunSite } from '../src/viewer/lighting/giAtlas';
 import { runBake, type BakeInputs, type Endpoint } from '../src/viewer/lighting/bakeJobs';
 import {
   encodeBakeFile,
@@ -50,6 +52,7 @@ const atlasSize = numArg('--atlas', 1024);
 const aoRays = numArg('--rays', 64);
 const curvedRays = numArg('--curved-rays', 32);
 const giRays = numArg('--gi-rays', 64);
+const bounceRays = numArg('--bounce-rays', 256);
 const rectShadowSamples = numArg('--rect-samples', 8);
 const spotShadowSamples = numArg('--spot-samples', 7);
 const threads = numArg('--threads', availableParallelism());
@@ -108,8 +111,9 @@ if (!bakeBuffers) {
 
 console.log(
   `[bake] geometry: ${(bakeBuffers.positions.length / 9).toLocaleString()} tris, ` +
-    `${atlasPrep.chartCount} charts (${atlasPrep.texelsPerMeter.toFixed(1)} px/m), ` +
-    `${(atlasPrep.curvedPositions.length / 3).toLocaleString()} curved verts, ` +
+    `${atlasPrep.chartCount} charts (${atlasPrep.texelsPerMeter.toFixed(1)} px/m; bounced light ${atlasPrep.giAtlasSize}px, ${atlasPrep.giTexelsPerMeter.toFixed(1)} px/m), ` +
+    `${(atlasPrep.curvedPositions.length / 3).toLocaleString()} curved verts ` +
+    `(${(atlasPrep.giSamplePositions.length / 3).toLocaleString()} bounced-light points), ` +
     `${giGroups.length} light groups`,
 );
 
@@ -137,10 +141,15 @@ const inputs = {
   boundsMax: [innerBox.max.x, innerBox.max.y, innerBox.max.z],
   atlasSize,
   rasterTris: atlasPrep.rasterTris,
+  giAtlasSize: atlasPrep.giAtlasSize,
+  giRasterTris: atlasPrep.giRasterTris,
+  giSamplePositions: atlasPrep.giSamplePositions,
+  giSampleNormals: atlasPrep.giSampleNormals,
   curvedPositions: atlasPrep.curvedPositions,
   curvedNormals: atlasPrep.curvedNormals,
   lightGroups,
   skyColor: room.def.environment?.background ?? '#a9cdee',
+  sun: sunSite(room.def.environment),
 } satisfies Omit<BakeInputs, 'quality'>;
 // The viewer accepts the file only for a room with the same inputs and bake code.
 const inputsHash = hashBakeInputs(inputs, hashBakeCode(BAKE_CODE_FILES.map((f) => readFileSync(join(rootDir, f), 'utf8'))));
@@ -158,6 +167,7 @@ const data = await runBake(
       curvedRays,
       rectShadowSamples,
       spotShadowSamples,
+      giAtlas: { rays: bounceRays, curvedRays: Math.max(8, bounceRays / 4), bounces: 4 },
     },
   },
   {

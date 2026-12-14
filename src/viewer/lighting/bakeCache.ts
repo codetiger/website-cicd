@@ -17,17 +17,24 @@
  * stale lighting after code changes and dropped good bakes after YAML edits
  * that cannot change the lighting).
  *
+ * Format 4 adds the bounced-light atlas (giAtlas.ts), as 8 bits a channel: the cube
+ * root of the value over its layer's largest (giAtlasScale), one plane per layer and
+ * channel, each row stored as differences from the texel before (smooth light, so
+ * mostly small numbers: gzip packs it ~8x smaller than the half floats it decodes to).
+ *
  * Format 2+ stores the per-vertex curved AO as Uint8 quantized over
  * [curvedAoMin, curvedAoMax] (error under 0.002); it is decoded back to Float32.
  *
  * Works identically in Node (via `node:zlib` in `scripts/bake-room.ts`) and in
  * the browser (via native `DecompressionStream('gzip')`).
  */
+import { DataUtils } from 'three';
 import type { BakeWorkerResponse } from './bakeWorker';
 import type { SerializedLight } from './surfaceBake';
+import type { SunSite } from './giAtlas';
 
 export const BAKE_MAGIC = 'VRBAKE01';
-export const BAKE_FORMAT_VERSION = 3;
+export const BAKE_FORMAT_VERSION = 4;
 export const BAKE_FILE_URL = './room-bake.bin';
 
 const FLAG_GZIP = 1;
@@ -46,6 +53,10 @@ export interface BakeMeta {
   /** Range the Uint8 curved AO is quantized over. */
   curvedAoMin: number;
   curvedAoMax: number;
+  giAtlasSize: number;
+  giAtlasLayers: number;
+  /** Largest value of each layer of the bounced-light atlas (its 8-bit scale). */
+  giAtlasScale: number[];
   /** Byte lengths of each concatenated typed array in the payload. */
   lengths: {
     aoVolData: number;
@@ -54,6 +65,7 @@ export interface BakeMeta {
     shadowMask0: number;
     shadowMask1: number;
     curvedAo: number;
+    giAtlasData: number;
   };
 }
 
@@ -73,6 +85,7 @@ export const BAKE_CODE_FILES = [
   'src/viewer/lighting/volumeGi.ts',
   'src/viewer/lighting/volumeBake.ts',
   'src/viewer/lighting/surfaceBake.ts',
+  'src/viewer/lighting/giAtlas.ts',
 ];
 
 /** What the bake reads, as hashed. */
@@ -83,10 +96,15 @@ export interface BakeHashInputs {
   boundsMax: [number, number, number];
   atlasSize: number;
   rasterTris: Float32Array;
+  giAtlasSize: number;
+  giRasterTris: Float32Array;
+  giSamplePositions: Float32Array;
+  giSampleNormals: Float32Array;
   curvedPositions: Float32Array;
   curvedNormals: Float32Array;
   lightGroups: SerializedLight[][];
   skyColor: string;
+  sun: SunSite | null;
 }
 
 class Hash64 {
@@ -122,9 +140,9 @@ export function hashBakeInputs(i: BakeHashInputs, codeHash: string): string {
   const h = new Hash64();
   const q = (v: number) => Math.round(v * 1e5) | 0;
   const json = (v: unknown) => JSON.stringify(v, (_k, x) => (typeof x === 'number' ? q(x) : x));
-  h.text(`v${BAKE_FORMAT_VERSION}|${codeHash}|${i.atlasSize}|${i.skyColor}|${json(i.boundsMin)}|${json(i.boundsMax)}`);
+  h.text(`v${BAKE_FORMAT_VERSION}|${codeHash}|${i.atlasSize}|${i.giAtlasSize}|${i.skyColor}|${json(i.boundsMin)}|${json(i.boundsMax)}|${json(i.sun)}`);
   h.text(json(i.lightGroups));
-  for (const a of [i.positions, i.albedo, i.rasterTris, i.curvedPositions, i.curvedNormals]) {
+  for (const a of [i.positions, i.albedo, i.rasterTris, i.giRasterTris, i.giSamplePositions, i.giSampleNormals, i.curvedPositions, i.curvedNormals]) {
     h.word(a.length);
     for (let k = 0; k < a.length; k++) h.word(q(a[k]));
   }
@@ -142,9 +160,10 @@ export function packBakePayload(data: Omit<BakeWorkerResponse, 'jobId'>): {
   const sm0Bytes = new Uint8Array(data.shadowMask0.buffer, data.shadowMask0.byteOffset, data.shadowMask0.byteLength);
   const sm1Bytes = new Uint8Array(data.shadowMask1.buffer, data.shadowMask1.byteOffset, data.shadowMask1.byteLength);
   const { bytes: curvedBytes, min: curvedAoMin, max: curvedAoMax } = quantizeUnit8(data.curvedAo);
+  const { bytes: giAtlasBytes, scale: giAtlasScale } = encodeGiAtlas(data.giAtlasData, data.giAtlasSize, data.giAtlasLayers);
 
   const align4 = (n: number) => (n + 3) & ~3;
-  const chunks = [aoVolBytes, giVolBytes, aoBentBytes, sm0Bytes, sm1Bytes, curvedBytes];
+  const chunks = [aoVolBytes, giVolBytes, aoBentBytes, sm0Bytes, sm1Bytes, curvedBytes, giAtlasBytes];
   const totalBytes = chunks.reduce((sum, c) => sum + align4(c.byteLength), 0);
   const payload = new Uint8Array(totalBytes);
 
@@ -167,6 +186,9 @@ export function packBakePayload(data: Omit<BakeWorkerResponse, 'jobId'>): {
     totalMs: data.totalMs,
     curvedAoMin,
     curvedAoMax,
+    giAtlasSize: data.giAtlasSize,
+    giAtlasLayers: data.giAtlasLayers,
+    giAtlasScale,
     lengths: {
       aoVolData: aoVolBytes.byteLength,
       giVolData: giVolBytes.byteLength,
@@ -174,10 +196,58 @@ export function packBakePayload(data: Omit<BakeWorkerResponse, 'jobId'>): {
       shadowMask0: sm0Bytes.byteLength,
       shadowMask1: sm1Bytes.byteLength,
       curvedAo: curvedBytes.byteLength,
+      giAtlasData: giAtlasBytes.byteLength,
     },
   };
 
   return { meta, payload };
+}
+
+/** The bounced-light atlas (RGB half floats, layer-major) to its 8-bit file form (see the header). */
+function encodeGiAtlas(data: Uint16Array, size: number, layers: number): { bytes: Uint8Array; scale: number[] } {
+  const px = size * size;
+  const out = new Uint8Array(layers * 3 * px);
+  const scale: number[] = [];
+  for (let l = 0; l < layers; l++) {
+    let max = 0;
+    for (let i = l * px * 3; i < (l + 1) * px * 3; i++) max = Math.max(max, DataUtils.fromHalfFloat(data[i]));
+    scale.push(max);
+    for (let c = 0; c < 3; c++) {
+      const plane = (l * 3 + c) * px;
+      for (let y = 0; y < size; y++) {
+        let prev = 0;
+        for (let x = 0; x < size; x++) {
+          const p = y * size + x;
+          const v = max > 0 ? DataUtils.fromHalfFloat(data[(l * px + p) * 3 + c]) / max : 0;
+          const q = Math.round(255 * Math.cbrt(Math.min(1, Math.max(0, v))));
+          out[plane + p] = (q - prev) & 255;
+          prev = q;
+        }
+      }
+    }
+  }
+  return { bytes: out, scale };
+}
+
+function decodeGiAtlas(bytes: Uint8Array, size: number, layers: number, scale: number[]): Uint16Array {
+  const px = size * size;
+  const out = new Uint16Array(layers * px * 3);
+  const toHalf = new Uint16Array(256);
+  for (let l = 0; l < layers; l++) {
+    for (let q = 0; q < 256; q++) toHalf[q] = DataUtils.toHalfFloat(scale[l] * (q / 255) ** 3);
+    for (let c = 0; c < 3; c++) {
+      const plane = (l * 3 + c) * px;
+      for (let y = 0; y < size; y++) {
+        let q = 0;
+        for (let x = 0; x < size; x++) {
+          const p = y * size + x;
+          q = (q + bytes[plane + p]) & 255;
+          out[(l * px + p) * 3 + c] = toHalf[q];
+        }
+      }
+    }
+  }
+  return out;
 }
 
 /** Quantizes values to Uint8 over their own [min, max] range (AO only needs 8 bits). */
@@ -280,6 +350,7 @@ export async function loadPrebakedFile(url = BAKE_FILE_URL): Promise<PrebakedDat
     const shadowMask0 = slice(L.shadowMask0);
     const shadowMask1 = slice(L.shadowMask1);
     const curvedBytes = slice(L.curvedAo);
+    const giAtlasBytes = slice(L.giAtlasData);
 
     const giVolData = new Uint16Array(giVolBytes.buffer, giVolBytes.byteOffset, giVolBytes.byteLength / 2);
     const curvedAo = new Float32Array(curvedBytes.length);
@@ -303,6 +374,9 @@ export async function loadPrebakedFile(url = BAKE_FILE_URL): Promise<PrebakedDat
       shadowMask1,
       curvedAo,
       activeTexels: meta.activeTexels,
+      giAtlasSize: meta.giAtlasSize,
+      giAtlasLayers: meta.giAtlasLayers,
+      giAtlasData: decodeGiAtlas(giAtlasBytes, meta.giAtlasSize, meta.giAtlasLayers, meta.giAtlasScale),
       totalMs: meta.totalMs,
     };
   } catch (err) {
