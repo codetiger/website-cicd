@@ -409,6 +409,7 @@ function createLight(d: LightDef, s: Scope): THREE.Light {
     light = new THREE.PointLight(color, d.intensity ?? 10, d.distance ?? 0, d.decay ?? 2);
   } else if (d.type === 'spot') {
     light = new THREE.SpotLight(color, d.intensity ?? 20, d.distance ?? 0, ((d.angle ?? 60) / 2) * DEG, d.penumbra ?? 0.4, d.decay ?? 2);
+    light.position.set(0, 0, 0); // three starts a spot light 1 m up (Object3D.DEFAULT_UP): the node's `at` places it
   } else {
     const [w, h] = d.size ? [num(d.size[0], s), num(d.size[1], s)] : [0.5, 0.5];
     light = new THREE.RectAreaLight(color, d.intensity ?? 5, w, h);

@@ -8,6 +8,10 @@
 #
 # Each light: a thin white trim ring flush on the ceiling, the glowing diffuser
 # in it, and a wide spot light pointing down (no shadows; intensities tuned by eye).
+# The spots were once 1 m too high, above the ceiling (three starts a spot light at
+# y = 1), which also kept them out of the bake; when they came down to the ceiling
+# their intensities were scaled by 0.22 (6.0 -> 1.32, 2.4 -> 0.53), which keeps the
+# average night brightness of four views as it was (2026-12-14).
 
 component: ceilingLights
 note: Six LED downlights, 3 rows x 2 columns, 60" apart, top row yellow tinted (F28)
@@ -40,7 +44,7 @@ children:
             castShadow: false
           - id: beam
             at: [0, "-2cm", 0]
-            light: { type: spot, color: "#f4f7ff", intensity: 6.0, angle: 120, penumbra: 0.8, decay: 2, castShadow: true, giGroup: ceilingWhite }
+            light: { type: spot, color: "#f4f7ff", intensity: 1.32, angle: 120, penumbra: 0.8, decay: 2, castShadow: true, giGroup: ceilingWhite }
   - id: warm
     note: the row nearest the top wall, yellow tinted, 50" beyond the white rows
     at: [0, 0, "-$pitch - $warmGap"]
@@ -60,4 +64,4 @@ children:
             castShadow: false
           - id: beam
             at: [0, "-2cm", 0]
-            light: { type: spot, color: "#ffcf86", intensity: 2.4, angle: 120, penumbra: 0.8, decay: 2, giGroup: ceilingWarm }
+            light: { type: spot, color: "#ffcf86", intensity: 0.53, angle: 120, penumbra: 0.8, decay: 2, giGroup: ceilingWarm }
