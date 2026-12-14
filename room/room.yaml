@@ -307,11 +307,10 @@ scene:
 
   # ------------------------------------------------------------ F9 wardrobe, F10 loft
   - id: wardrobe
-    note: F9 wardrobe, TL corner along the top wall, 7' x 2' x 82", three sliding doors
+    note: F9 wardrobe, TL corner along the top wall, 7' x 2' x 82" on a 4" skirt, three sliding doors; inside, three areas each with a 9" drawer, shelves on the left, hanging rods in the centre and right
     use: wardrobe
     params: { length: $wardLen, depth: $wardDepth, height: $wardH }
     at: ["$gap + $wardLen / 2", 0, $gap]
-    collider: box
   - id: loft
     note: F10 loft cupboards along the entire top wall, on top of the wardrobe up to the ceiling, six handleless doors opening in pairs, one open space inside
     use: loft

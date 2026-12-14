@@ -233,6 +233,14 @@ Everything is driven from the room files; `src/interaction/` has no room ids in 
   back as modelled. The desk's three drawers (`desk.yaml`), the TV unit's three and the dressing
   table's two (`tvUnit.yaml`) are each an empty white box behind the front, sliding out by
   three quarters of its depth; things kept in one go in its `box`.
+  Sliding doors are drawers too: a `movable` node turned so its local +z points along the track
+  (`rot: [0, 90, 0]`, its door turned back inside it), as the F9 wardrobe's three (`wardrobe.yaml`).
+  Before anything slides, it checks what it would run into, by the boxes of their meshes (meshes
+  under `collider: none` don't count: the outer doors' fins, which the middle door passes over).
+  Something that slides the same way (the other door on its track) is pushed shut along with it.
+  Anything else (an open drawer behind a closing sliding door), or something that can't be pushed
+  far enough, stops it: it slides up to it, bumps and goes back. The wardrobe's three drawers
+  sit behind its doors, one per area, between packers that keep them clear of the door edges.
 - **Doors**: `interact: { action: door, swing }` on a hinged door swings it (the node itself if it is
   `movable`, else its `movable` children) about its local y axis by `swing` degrees from the closed,
   modelled position; the sign gives the direction. Put the node's origin on the hinge line. A click

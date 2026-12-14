@@ -172,7 +172,11 @@ interface Drawer extends Sprung {
   hint: string;
   travel: number;
   x0: number;
-  parts: { obj: THREE.Object3D; base: THREE.Vector3; dir: THREE.Vector3; factor: number }[];
+  parts: { obj: THREE.Object3D; base: THREE.Vector3; dir: THREE.Vector3; factor: number; solids: THREE.Box3[] }[];
+  /** World direction it slides out along. */
+  out: THREE.Vector3;
+  /** Blocked: it runs up to x = `at` (heading `dir`), bumps and goes back to `back`. */
+  stop?: { at: number; dir: number; back: number };
   at: THREE.Vector3;
 }
 /** A hinged door: x = 0 closed (as modelled) .. 1 open by `swing`. */
@@ -449,7 +453,10 @@ export class Interactions {
     this.endHold();
     this.physics.reset();
     this.state.reset();
-    for (const d of this.drawers) d.target = d.x0; // as modelled
+    for (const d of this.drawers) {
+      d.stop = undefined;
+      d.target = d.x0; // as modelled
+    }
     for (const d of this.doors) d.target = 0; // as modelled: closed
     for (const c of this.cloths) if (c.open !== this.clothsOpen.get(c)) c.setOpen(!!this.clothsOpen.get(c));
   }
@@ -645,9 +652,9 @@ export class Interactions {
     const zWorld = new THREE.Vector3(0, 0, 1).transformDirection(root.matrixWorld);
     const parts = movingParts(root).map(({ obj, factor }) => {
       const parentRot = new THREE.Matrix4().extractRotation(obj.parent!.matrixWorld).invert();
-      return { obj, base: obj.position.clone(), dir: zWorld.clone().applyMatrix4(parentRot).normalize(), factor };
+      return { obj, base: obj.position.clone(), dir: zWorld.clone().applyMatrix4(parentRot).normalize(), factor, solids: solidBoxes(obj) };
     });
-    return { root, hint, travel, x0, parts, x: x0, v: 0, target: x0, at: new THREE.Box3().setFromObject(root).getCenter(new THREE.Vector3()) };
+    return { root, hint, travel, x0, parts, out: zWorld, x: x0, v: 0, target: x0, at: new THREE.Box3().setFromObject(root).getCenter(new THREE.Vector3()) };
   }
 
   private makeDoor(root: THREE.Object3D, hint: string, swing: number): Door {
@@ -911,8 +918,66 @@ export class Interactions {
   }
 
   private toggleDrawer(d: Drawer) {
-    d.target = d.target > 0.5 ? 0 : 1;
     this.sound.slide(d.at);
+    this.slide(d, d.target > 0.5 ? 0 : 1);
+  }
+
+  /**
+   * Sends a drawer (or sliding door) to `to`. What it would run into that slides
+   * the same way (the other door on its track) is pushed shut along with it.
+   * Anything else in its way (an open drawer behind a closing sliding door), or
+   * something that can't be pushed far enough, stops it: it runs up to it,
+   * bumps and slides back.
+   */
+  private slide(d: Drawer, to: number) {
+    d.stop = undefined;
+    const moves = new Map<Drawer, number>([[d, to]]);
+    const queue = [d];
+    let blocked = false;
+    while (queue.length && !blocked) {
+      const a = queue.pop()!;
+      const swept = this.sweptBoxes(a, a.x, moves.get(a)!);
+      for (const e of this.drawers) {
+        if (moves.has(e) || !boxesMeet(swept, this.sweptBoxes(e, e.x, e.target))) continue;
+        if (Math.abs(a.out.dot(e.out)) < 0.9 || boxesMeet(swept, this.sweptBoxes(e, 0, 0))) {
+          blocked = true;
+          break;
+        }
+        moves.set(e, 0);
+        queue.push(e);
+      }
+    }
+    if (!blocked) {
+      for (const [e, t] of moves) e.target = t;
+      return;
+    }
+    // how far it gets before it touches something (bisection along its path)
+    const others = this.drawers.filter((e) => e !== d).map((e) => this.sweptBoxes(e, e.x, e.x));
+    const free = (x: number) => { const sw = this.sweptBoxes(d, d.x, x); return !others.some((o) => boxesMeet(sw, o)); };
+    let lo = d.x, hi = to;
+    for (let i = 0; i < 20; i++) {
+      const mid = (lo + hi) / 2;
+      if (free(mid)) lo = mid;
+      else hi = mid;
+    }
+    d.stop = { at: lo, dir: Math.sign(to - d.x) || 1, back: d.target };
+    d.target = to;
+  }
+
+  /** World boxes of a drawer's solid parts over its slide from x = `from` to `to`. */
+  private sweptBoxes(d: Drawer, from: number, to: number): THREE.Box3[] {
+    const out: THREE.Box3[] = [];
+    const a = new THREE.Vector3(), b = new THREE.Vector3();
+    for (const p of d.parts) {
+      p.obj.updateWorldMatrix(true, false);
+      a.copy(d.out).multiplyScalar((from - d.x) * d.travel * p.factor);
+      b.copy(d.out).multiplyScalar((to - d.x) * d.travel * p.factor);
+      for (const s of p.solids) {
+        const w = s.clone().applyMatrix4(p.obj.matrixWorld);
+        out.push(w.clone().translate(a).union(w.translate(b)));
+      }
+    }
+    return out;
   }
 
   private toggleDoor(d: Door) {
@@ -1251,6 +1316,16 @@ export class Interactions {
     // drawers: a spring onto the target, bumping off the end stops
     for (const d of this.drawers) {
       if (!stepSpring(d, dt, instant, 70, (speed) => speed > 0.4 && this.sound.thud(d.at, Math.min(1, speed / 3)))) continue;
+      if (d.stop && (instant || (d.x - d.stop.at) * d.stop.dir >= 0)) {
+        // ran into something: bump off it and go back
+        if (!instant) {
+          this.sound.thud(d.at, Math.min(1, 0.3 + Math.abs(d.v) / 3));
+          d.x = d.stop.at;
+          d.v = -d.v * 0.3;
+        }
+        d.target = d.stop.back;
+        d.stop = undefined;
+      }
       for (const p of d.parts) p.obj.position.copy(p.base).addScaledVector(p.dir, (d.x - d.x0) * d.travel * p.factor);
       changing = true;
       this.viewer.invalidateShadows();
@@ -1394,6 +1469,38 @@ function movingParts(root: THREE.Object3D): { obj: THREE.Object3D; factor: numbe
   };
   visit(root);
   return out;
+}
+
+/**
+ * The boxes of the meshes under a moving part, in its own frame, but not those
+ * nothing collides with (`collider: none`, e.g. handles another door slides over).
+ */
+function solidBoxes(part: THREE.Object3D): THREE.Box3[] {
+  const inv = part.matrixWorld.clone().invert();
+  const out: THREE.Box3[] = [];
+  const visit = (o: THREE.Object3D) => {
+    if (o.userData.collider === 'none') return;
+    const mesh = o as THREE.Mesh;
+    if (mesh.isMesh && mesh.geometry) {
+      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+      out.push(mesh.geometry.boundingBox!.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, mesh.matrixWorld)));
+    }
+    for (const c of o.children) visit(c);
+  };
+  visit(part);
+  return out;
+}
+
+/** Whether any box of one set overlaps any of the other by more than a millimetre. */
+function boxesMeet(a: THREE.Box3[], b: THREE.Box3[]) {
+  const t = new THREE.Box3();
+  for (const p of a) {
+    for (const q of b) {
+      t.copy(p).intersect(q);
+      if (!t.isEmpty() && Math.min(t.max.x - t.min.x, t.max.y - t.min.y, t.max.z - t.min.z) > 0.001) return true;
+    }
+  }
+  return false;
 }
 
 function isUnder(o: THREE.Object3D, root: THREE.Object3D) {

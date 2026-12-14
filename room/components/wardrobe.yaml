@@ -4,9 +4,10 @@
 # Local frame: origin on the floor, centred on the wardrobe's length, at its back
 # face (against the wall). x = length, +z points into the room, y up.
 #
-# Front: a laminated face frame $fw wide runs all round. Its face is the
-# wardrobe's front and is flush with the F10 loft above. The doors slide behind
-# it, tucked $tuck behind the frame on every side, so the tracks are hidden.
+# Front: a laminated face frame $fw wide runs up the sides and across the top,
+# and a $skirt laminated skirt runs along the bottom. Its face is the wardrobe's
+# front and is flush with the F10 loft above. The doors slide behind it, tucked
+# $tuck behind the frame and skirt on every side, so the tracks are hidden.
 # Doors (closed): the middle one runs in the front track, the outer two in the
 # back track, overlapping each neighbour by $overlap. Door edges are plain
 # laminate (no profiles).
@@ -14,14 +15,32 @@
 # frosted metallic finish between gold and a darker shade of the laminate. The two
 # outer doors each have a pair of gold fin handles ($handleW thick, $patch
 # tall, $handleD proud) $handleGap apart, level with the band, near the outer edge.
+#
+# Inside (white laminate) are three areas, one behind each door, between two
+# full-height dividers. The wardrobe starts on its bottom board, behind the
+# skirt. Each area has a $drawerH drawer $drawerY above the bottom board, held
+# between two boards, with a packer each side so it clears the door edges when
+# it comes out. Drawers are white, with a fold-down flush handle in the middle
+# of the front ($pullW x $pullH, $pullD proud): a frame with a flap that lies flat
+# in it, hinged along its top.
+#   left:   three shelves above the drawer (four spaces), one below (two)
+#   centre: a hanging rod above the drawer, open below
+#   right:  a hanging rod above the drawer, one shelf below (two spaces)
+# Things kept in an area go in its group (`inside/left` ...), or in a drawer's `box`.
+#
+# Interactive: the doors slide when clicked. The outer ones slide inwards on
+# the back track until they meet (opening one pushes the other shut); the middle
+# one slides left in front of the left door. A door that would slide into an
+# open drawer stops against it and slides back.
 
 component: wardrobe
-note: Laminated wardrobe with three sliding doors, metallic band and paired gold fin handles (F9)
+note: Laminated wardrobe on a skirt, three sliding doors with a metallic band and paired gold fin handles, three drawers, shelves and two hanging areas inside (F9)
 params:
   length: "7ft"     # given
   depth: "2ft"      # given, overall to the face frame
   height: "82in"    # given
   fw: "2.5in"       # face frame width (given)
+  skirt: "4in"      # laminated skirt along the bottom (given)
   ply: "18mm"       # carcass and frame board (assumed)
   doorT: "18mm"     # door board (assumed)
   overlap: "1in"    # door overlap at each meeting edge (assumed)
@@ -31,31 +50,45 @@ params:
   handleD: "1in"    # fin projection from the door (given)
   handleGap: "2in"  # the two fins of a pair, centre to centre (given)
   handleIn: "2in"   # first fin in from the frame edge (assumed)
+  drawerY: "22in"   # drawer bottom above the bottom board (given)
+  drawerH: "9in"    # drawer front height (given)
+  packer: "2in"     # filler each side of a drawer, so it clears the door edges (assumed)
+  pullW: "3in"      # fold-down drawer handle (given)
+  pullH: "1.5in"    # (given)
+  pullD: "3mm"      # proud of the drawer front (given)
+  rodDrop: "2.5in"  # hanging rod centre under the top board (assumed)
 materials:
-  laminate:   { base: "#AB9B91", rough: 0.55, clearcoat: 0.1 }   # F9 / F1.6 same laminate as the desk
-  bandMetal:  { base: "#d2b990", metal: 0.92, rough: 0.6 }       # frosted metallic, halfway between gold and a darker laminate shade
-  goldHandle: { base: "#d6ad5c", metal: 1, rough: 0.28 }         # metallic gold handles
+  laminate:      { base: "#AB9B91", rough: 0.55, clearcoat: 0.1 }   # F9 / F1.6 same laminate as the desk
+  cupboardWhite: { base: "#f5f4f0", rough: 0.45, clearcoat: 0.15 }  # white laminate inside (assumed, as F10, F11)
+  bandMetal:     { base: "#d2b990", metal: 0.92, rough: 0.6 }       # frosted metallic, halfway between gold and a darker laminate shade
+  goldHandle:    { base: "#d6ad5c", metal: 1, rough: 0.28 }         # metallic gold fin handles and drawer handles (drawer handle colour assumed)
+  chrome:        { base: "#c9c9c9", metal: 1, rough: 0.22 }         # hanging rods
 children:
-  # ---- carcass, behind the face frame
+  # ---- carcass, behind the face frame (white inside)
   - id: side
     geo: { box: { size: [$ply, $height, "$depth - $ply"] } }
     at: ["$length / 2 - $ply / 2", "$height / 2", "($depth - $ply) / 2"]
     mirror: [x]
     mat: laminate
+    faces: { left: cupboardWhite }
   - id: top
     geo: { box: { size: ["$length - 2 * $ply", $ply, "$depth - $ply"] } }
     at: [0, "$height - $ply / 2", "($depth - $ply) / 2"]
     mat: laminate
+    faces: { bottom: cupboardWhite }
   - id: bottom
+    note: the wardrobe's floor, behind the skirt (the bottom track runs on it)
     geo: { box: { size: ["$length - 2 * $ply", $ply, "$depth - $ply"] } }
-    at: [0, "$fw - $tuck - 0.5in - $ply / 2", "($depth - $ply) / 2"]
+    at: [0, "$skirt - $tuck - 0.5in - $ply / 2", "($depth - $ply) / 2"]
     mat: laminate
+    faces: { top: cupboardWhite }
   - id: back
     geo: { box: { size: ["$length - 2 * $ply", "$height - 2 * $ply", "6mm"] } }
     at: [0, "$height / 2", "3mm"]
     mat: laminate
+    faces: { front: cupboardWhite }
 
-  # ---- face frame, flush with the loft
+  # ---- face frame and skirt, flush with the loft
   - id: frameSide
     geo: { box: { size: [$fw, $height, $ply] } }
     at: ["$length / 2 - $fw / 2", "$height / 2", "$depth - $ply / 2"]
@@ -65,17 +98,146 @@ children:
     geo: { box: { size: ["$length - 2 * $fw", $fw, $ply] } }
     at: [0, "$height - $fw / 2", "$depth - $ply / 2"]
     mat: laminate
-  - id: frameBottom
-    geo: { box: { size: ["$length - 2 * $fw", $fw, $ply] } }
-    at: [0, "$fw / 2", "$depth - $ply / 2"]
+  - id: skirt
+    geo: { box: { size: ["$length - 2 * $fw", $skirt, $ply] } }
+    at: [0, "$skirt / 2", "$depth - $ply / 2"]
     mat: laminate
+
+  # ---- inside: three areas between two dividers
+  - id: inside
+    params:
+      a: "($length - 4 * $ply) / 3"                                   # an area's width
+      F: "$skirt - $tuck - 0.5in"                                     # top of the bottom board
+      T: "$height - $ply"                                             # underside of the top board
+      zIn: "$depth - $ply - 2 * $doorT - 13mm - $pullD - 6mm"         # front of the fittings: a closed drawer's pull clears the back door
+      d: "$zIn - 6mm"                                                 # fittings depth, from the back panel
+      yD: "$F + $drawerY"                                             # drawer bottom
+      lo: "$yD - 3mm"                                                 # top of the board under the drawer
+      up: "$yD + $drawerH + 6mm"                                      # underside of the board over it
+    children:
+      - id: divider
+        geo: { box: { size: [$ply, "$T - $F", $d] } }
+        at: ["$a / 2 + $ply / 2", "($F + $T) / 2", "6mm + $d / 2"]
+        mirror: [x]
+        mat: cupboardWhite
+      - id: left
+        note: three shelves above the drawer (four spaces), one below (two)
+        at: ["-$a - $ply", 0, 0]
+        children:
+          - &under
+            id: under
+            note: the board under the drawer
+            geo: { box: { size: [$a, $ply, $d] } }
+            at: [0, "$lo - $ply / 2", "6mm + $d / 2"]
+            mat: cupboardWhite
+          - &over
+            id: over
+            note: the board over the drawer
+            geo: { box: { size: [$a, $ply, $d] } }
+            at: [0, "$up + $ply / 2", "6mm + $d / 2"]
+            mat: cupboardWhite
+          - &packer
+            id: packer
+            note: the drawer's runners are screwed to these
+            geo: { box: { size: [$packer, "$up - $lo", $d] } }
+            at: ["$a / 2 - $packer / 2", "($lo + $up) / 2", "6mm + $d / 2"]
+            mirror: [x]
+            mat: cupboardWhite
+          - &drawer
+            id: drawer
+            note: origin at the front's outer face, centred, at its bottom edge; +z out; the box rides 13 mm runners on the packers
+            params:
+              bw: "$a - 2 * $packer - 26mm"        # box width
+              bd: "$d - $ply - 0.5in"              # box depth
+              bh: "$drawerH - 2in"                 # box height
+            interact: { action: drawer, hint: "Wardrobe drawer", pull: "0.75 * $bd" }
+            movable: true
+            at: [0, $yD, $zIn]
+            children:
+              - id: front
+                geo: { box: { size: ["$a - 2 * $packer - 6mm", $drawerH, $ply] } }
+                at: [0, "$drawerH / 2", "-$ply / 2"]
+                mat: cupboardWhite
+              - id: pull
+                note: fold-down flush handle, centred on the front; the flap lies flat in its frame (lift it from the bottom edge)
+                at: [0, "$drawerH / 2", 0]
+                children:
+                  - id: frame
+                    geo: { box: { size: [$pullW, $pullH, "$pullD / 2"] } }
+                    at: [0, 0, "$pullD / 4"]
+                    mat: goldHandle
+                  - id: flap
+                    geo: { roundedBox: { size: ["$pullW - 6mm", "$pullH - 6mm", "$pullD / 2 + 0.4mm"], radius: "0.7mm" } }
+                    at: [0, 0, "0.75 * $pullD - 0.2mm"]
+                    mat: goldHandle
+              - id: box
+                note: empty; things kept in the drawer go here (on its bottom)
+                at: [0, "0.5in", "-$ply"]
+                children:
+                  - id: base
+                    geo: { box: { size: ["$bw - 24mm", "8mm", "$bd - 24mm"] } }   # between the boards (no coplanar faces)
+                    at: [0, "4mm", "-$bd / 2"]
+                    mat: cupboardWhite
+                  - id: side
+                    geo: { box: { size: ["12mm", $bh, $bd] } }
+                    at: ["$bw / 2 - 6mm", "$bh / 2", "-$bd / 2"]
+                    mirror: [x]
+                    mat: cupboardWhite
+                  - id: back
+                    geo: { box: { size: ["$bw - 24mm", $bh, "12mm"] } }
+                    at: [0, "$bh / 2", "-$bd + 6mm"]
+                    mat: cupboardWhite
+                  - id: inner
+                    note: behind the front, the box's own front board
+                    geo: { box: { size: ["$bw - 24mm", $bh, "12mm"] } }
+                    at: [0, "$bh / 2", "-6mm"]
+                    mat: cupboardWhite
+          - id: shelf
+            note: above the drawer, four equal spaces up to the top board
+            params: { h: "($T - $up - $ply - 3 * $ply) / 4" }
+            array: { count: 3, step: [0, 0, 0] }
+            geo: { box: { size: [$a, $ply, $d] } }
+            at: [0, "$up + $ply + ($i + 1) * $h + $i * $ply + $ply / 2", "6mm + $d / 2"]
+            mat: cupboardWhite
+          - &shelfLow
+            id: shelfLow
+            note: below the drawer, two equal spaces
+            geo: { box: { size: [$a, $ply, $d] } }
+            at: [0, "($F + $lo - $ply) / 2", "6mm + $d / 2"]
+            mat: cupboardWhite
+      - id: centre
+        note: hanging space above the drawer, open below
+        children:
+          - *under
+          - *over
+          - *packer
+          - *drawer
+          - &rod
+            id: rod
+            note: chrome hanging rod across the area, on a flange at each end
+            at: [0, "$T - $rodDrop", "6mm + $d / 2"]
+            children:
+              - id: tube
+                geo: { cylinder: { r: "12.5mm", h: "$a - 8mm", segments: 20 } }
+                rot: [0, 0, 90]
+                mat: chrome
+              - id: flange
+                geo: { cylinder: { r: "20mm", h: "4mm", segments: 20 } }
+                at: ["$a / 2 - 2mm", 0, 0]
+                rot: [0, 0, 90]
+                mirror: [x]
+                mat: chrome
+      - id: right
+        note: hanging space above the drawer, one shelf below (two spaces)
+        at: ["$a + $ply", 0, 0]
+        children: [*under, *over, *packer, *drawer, *rod, *shelfLow]
 
   # ---- doors and tracks
   - id: doors
     params:
       open: "$length - 2 * $fw"                          # visible opening
       dw: "($length - 2 * $fw + 2 * $tuck + 2 * $overlap) / 3"
-      y0: "$fw - $tuck"
+      y0: "$skirt - $tuck"
       y1: "$height - $fw + $tuck"
       zFront: "$depth - $ply - 3mm - $doorT / 2"
       zBack: "$depth - $ply - 3mm - 1.5 * $doorT - 10mm"
@@ -88,26 +250,58 @@ children:
         geo: { box: { size: ["$length - 2 * $ply", "0.5in", "2 * $doorT + 6mm"] } }
         at: [0, "$y0 - 2mm - 0.25in", "($zFront + $zBack) / 2"]
         mat: laminate
-      - id: outer
-        note: left and right doors, back track, with handles
+      - id: left
+        note: back track; slides right (local +z) behind the middle door until it meets the right door
+        interact: { action: drawer, hint: "Sliding door", pull: "$open + 2 * $tuck - 2 * $dw" }
+        movable: true
         at: ["-$open / 2 - $tuck + $dw / 2", "($y0 + $y1) / 2", $zBack]
-        mirror: [x]
+        rot: [0, 90, 0]
         children:
-          - &panel
-            id: panel
-            geo: { box: { size: [$dw, "$y1 - $y0", $doorT] } }   # flat box: bakes like the frame (a rounded edge would take the curved-surface bake path)
-            mat: laminate
-          - &patch
-            id: patch
-            geo: { box: { size: [$dw, $patch, "0.6mm"] } }
-            at: [0, 0, "$doorT / 2 + 0.3mm"]
-            mat: bandMetal
-          - id: handle
-            array: { count: 2, step: [0, 0, 0] }
-            geo: { roundedBox: { size: [$handleW, $patch, $handleD], radius: "2mm" } }
-            at: ["-$dw / 2 + $tuck + $handleIn + $i * $handleGap", 0, "$doorT / 2 + 0.6mm + $handleD / 2"]
-            mat: goldHandle
+          - id: door
+            rot: [0, -90, 0]
+            children:
+              - &panel
+                id: panel
+                geo: { box: { size: [$dw, "$y1 - $y0", $doorT] } }   # flat box: bakes like the frame (a rounded edge would take the curved-surface bake path)
+                mat: laminate
+              - &patch
+                id: patch
+                geo: { box: { size: [$dw, $patch, "0.6mm"] } }
+                at: [0, 0, "$doorT / 2 + 0.3mm"]
+                mat: bandMetal
+              - id: handle
+                note: the middle door slides over the fins (they stay inside its thickness), so they are left out of the sliding checks
+                array: { count: 2, step: [0, 0, 0] }
+                geo: { roundedBox: { size: [$handleW, $patch, $handleD], radius: "2mm" } }
+                at: ["-$dw / 2 + $tuck + $handleIn + $i * $handleGap", 0, "$doorT / 2 + 0.6mm + $handleD / 2"]
+                mat: goldHandle
+                collider: none
+      - id: right
+        note: back track; slides left (local +z) behind the middle door until it meets the left door
+        interact: { action: drawer, hint: "Sliding door", pull: "$open + 2 * $tuck - 2 * $dw" }
+        movable: true
+        at: ["$open / 2 + $tuck - $dw / 2", "($y0 + $y1) / 2", $zBack]
+        rot: [0, -90, 0]
+        children:
+          - id: door
+            rot: [0, 90, 0]
+            children:
+              - *panel
+              - *patch
+              - id: handle
+                note: as on the left door
+                array: { count: 2, step: [0, 0, 0] }
+                geo: { roundedBox: { size: [$handleW, $patch, $handleD], radius: "2mm" } }
+                at: ["$dw / 2 - $tuck - $handleIn - $i * $handleGap", 0, "$doorT / 2 + 0.6mm + $handleD / 2"]
+                mat: goldHandle
+                collider: none
       - id: middle
-        note: front track
+        note: front track; slides left (local +z) in front of the left door, to the frame
+        interact: { action: drawer, hint: "Sliding door", pull: "$open / 2 + $tuck - $dw / 2" }
+        movable: true
         at: [0, "($y0 + $y1) / 2", $zFront]
-        children: [*panel, *patch]
+        rot: [0, -90, 0]
+        children:
+          - id: door
+            rot: [0, 90, 0]
+            children: [*panel, *patch]

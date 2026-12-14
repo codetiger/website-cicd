@@ -157,12 +157,16 @@ added to its repo and its private key appended to one of these secrets. Other se
 - **Doors and drawers:** `interact: { action: door, swing }` (hinged, origin on the hinge line) and
   `{ action: drawer, travel | pull }` (sliding: `travel` back from a modelled pulled-out
   position, `pull` out from a modelled closed one), both in `src/interaction/interactions.ts`.
-  Every drawer opens: the desk's, the TV unit's and the dressing table's (empty boxes; contents
-  go in each drawer's `box`) and the keyboard drawer. The wall
+  Every drawer opens: the desk's, the TV unit's, the dressing table's and the wardrobe's (empty
+  boxes; contents go in each drawer's `box`) and the keyboard drawer. The wall
   cupboard's three doors open (the right one hinged on its right, into the W2 curtain: a door in
   a curtain's `cloth.colliders` pushes the cloth); each `bay` in `wallCupboard.yaml` is one
   cupboard (a shelf, two layers) and is where its contents go. The F10 loft's six doors open in pairs
-  in front of one open space (`inside` in `loft.yaml`); its leftmost door stops at 33°, against the W1 curtain rail's end.
+  in front of one open space (`inside` in `loft.yaml`); its leftmost door stops at 33°, against the W1 curtain rail's end. The F9 wardrobe's
+  sliding doors are drawers turned along their track: the outer two meet on the back track, the
+  middle one slides left. A sliding door pushes the other door on its track along, but an open
+  drawer in its way stops it: it bumps and slides back (`slide` in `interactions.ts`). Inside are three areas (`inside/left|centre|right` in `wardrobe.yaml`), each with
+  a drawer, plus shelves on the left and hanging rods in the centre and right.
 - **Moving things** must be `movable` (or cloth, or `physics:`). They stay out of the static
   merge and the bake. Meshes whose vertices change need `userData.cloth` or
   `userData.dynamicGeometry`.
