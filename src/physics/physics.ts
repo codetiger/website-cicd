@@ -1269,22 +1269,12 @@ export class Physics {
 
   // ------------------------------------------------------------ for the rest of the viewer
 
-  /** Spheres standing in for loose objects and monitors in the ambient occlusion. */
+  /**
+   * Spheres standing in for the character in the ambient occlusion (the room's
+   * moving things have boxes fitted to their meshes: occluders.ts).
+   */
   occluders(): THREE.Vector4[] {
     const out: THREE.Vector4[] = [];
-    for (const l of this.loose) {
-      if (l.ball) {
-        const c = ballCentre(l);
-        out.push(new THREE.Vector4(c.x, c.y, c.z, l.radius));
-      } else {
-        const p = l.src.parts[l.src.parts.length - 1].object.getWorldPosition(new THREE.Vector3());
-        out.push(new THREE.Vector4(p.x, p.y + 0.33, p.z, 0.3));
-      }
-    }
-    for (const mb of this.monitorBodies.values()) {
-      const t = this.pos(mb.body);
-      out.push(new THREE.Vector4(t.x + mb.offset.x, t.y + mb.offset.y, t.z + mb.offset.z, 0.2));
-    }
     const rig = this.rig;
     if (rig) {
       // the trunk, and the legs round the knees

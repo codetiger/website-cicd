@@ -176,7 +176,21 @@ added to its repo and its private key appended to one of these secrets. Other se
   a drawer, plus shelves on the left and hanging rods in the centre and right.
 - **Moving things** must be `movable` (or cloth, or `physics:`). They stay out of the static
   merge and the bake. Meshes whose vertices change need `userData.cloth` or
-  `userData.dynamicGeometry`.
+  `userData.dynamicGeometry`. They still shade the room. The loose things (`physics:`: the
+  chair's base and seat, the ball) by a top-down picture of each, taken once at load in four
+  height slices with mipmaps (`casterShadows.ts`): the room shader follows each pixel's ray
+  to each light through it, so they cost a matrix when they move. Each takes away half
+  what it covers (`ROOM_CASTER_DARKNESS`); their own materials (`roomNoCasters`) and moving
+  receivers don't take them. The ball's picture follows its centre, not its origin (at its
+  bottom), so it doesn't swing as the ball rolls.
+  The rest, by boxes `occluders.ts` fits to them (one per drawer or door; not `animated`
+  parts, cables or cloth): `occlusionMap.ts` works out, in the surface atlas's layout, their
+  ambient occlusion and soft shadows from each light group, again only when one has moved.
+  Both live in one texture array (`uRoomMovingTex`): the room materials are at the
+  16-sampler limit. The room
+  shader multiplies that into the AO and shadowmasks. A drawer or door counts in proportion
+  to how far it is open (`userData.occluderWeight`, set in `interactions.ts`): when it is
+  closed, the baked carcass around it already casts that shadow.
 - `scripts/*.ts` import from `src/`, so builder code must stay Node-safe.
 - **Room files:** each component file starts with `# yaml-language-server:
   $schema=../component.schema.json`, has `component:` matching its listed name, and a `note:`

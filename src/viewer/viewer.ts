@@ -14,6 +14,9 @@ import {
 } from './lighting/roomShaders';
 import { dateAtMinutes, sunAt } from './lighting/sun';
 import { giLayerCount, sunGridWeights, sunSite } from './lighting/giAtlas';
+import { collectOccluders, type OccluderSet } from './lighting/occluders';
+import { OcclusionMap, type OcclusionLight } from './lighting/occlusionMap';
+import { CasterShadows, CASTER_LAYER, MAX_CASTERS } from './lighting/casterShadows';
 import { collectBakeBuffers } from './lighting/volumeBake';
 import { collectGiLightGroups, MAX_GI_GROUPS, type GiLightGroup } from './lighting/volumeGi';
 import {
@@ -139,6 +142,15 @@ export class Viewer {
   private surfaceTex: SurfaceBakeTextures | null = null;
   /** The bounced-light atlas and what blends its sun layers (giAtlas.ts). */
   private giAtlasTex: THREE.DataArrayTexture | null = null;
+  /** Boxes for the moving things in the lighting (occluders.ts), and their shadows on the atlas surfaces. */
+  private occluders: OccluderSet | null = null;
+  private occlusionMap: OcclusionMap | null = null;
+  private occlusionLights: OcclusionLight[] = [];
+  private occlusionDirty = false;
+  /** Top-down pictures of the chair and the ball, for their shadows (casterShadows.ts). */
+  private casters: CasterShadows | null = null;
+  /** The moving things' texture array: the occlusion map's two layers, then the caster pictures. */
+  private movingTarget: THREE.WebGLArrayRenderTarget | null = null;
   private sunDir = new THREE.Vector3(0, 1, 0);
   private atlasPrep: SurfaceAtlasPrep | null = null;
   private bakeWorker: Worker | null = null;
@@ -253,6 +265,22 @@ export class Viewer {
     this.room = room;
     this.requestRender();
     this.env = room.def.environment ?? {};
+    // fitted while each mesh is still its own (the merge joins the moving ones too)
+    this.occluders?.texture.dispose();
+    this.occluders = collectOccluders(room.root);
+    this.casters?.dispose();
+    this.movingTarget?.dispose();
+    const movingSize = HANDHELD ? 256 : 512;
+    this.movingTarget = new THREE.WebGLArrayRenderTarget(movingSize, movingSize, CASTER_LAYER + MAX_CASTERS, {
+      type: THREE.UnsignedByteType,
+      minFilter: THREE.LinearMipmapLinearFilter,
+      magFilter: THREE.LinearFilter,
+      generateMipmaps: true,
+      depthBuffer: false,
+    });
+    this.roomUniforms.uRoomMovingTex.value = this.movingTarget.texture;
+    this.casters = new CasterShadows(this.renderer, room.root, this.roomUniforms, this.movingTarget);
+    console.info(`[room] shadow pictures: ${this.casters.describe()}`);
     optimizeStaticMeshes(room.root);
     this.scene.add(room.root);
     this.sizeMirrors();
@@ -296,6 +324,7 @@ export class Viewer {
     rectChans.fill(-1);
     let spotI = 0;
     let rectI = 0;
+    this.occlusionLights = [];
     room.root.traverse((o) => {
       const light = o as THREE.Light;
       if (!light.isLight || !light.userData?.isRoomLight) return;
@@ -305,8 +334,10 @@ export class Viewer {
         // Retire per-spotlight shadow maps: static surfaces use baked soft shadowmasks.
         light.castShadow = false;
         if (spotI < MAX_SPOT_SHADOW_LIGHTS) spotChans[spotI++] = chan;
+        this.occlusionLights.push({ light: light as THREE.SpotLight, group: chan });
       } else if ((light as THREE.RectAreaLight).isRectAreaLight) {
         if (rectI < MAX_RECT_SHADOW_LIGHTS) rectChans[rectI++] = chan;
+        this.occlusionLights.push({ light: light as THREE.RectAreaLight, group: chan });
       }
     });
 
@@ -355,6 +386,19 @@ export class Viewer {
       if (desiredAtlasSize !== ATLAS_SIZE) {
         this.atlasPrep = prepareSurfaceAtlas(room.root, ATLAS_SIZE);
       }
+    }
+
+    // the moving things' shadows on the atlas surfaces (in the moving-things texture array)
+    this.occlusionMap?.dispose();
+    this.occlusionMap = null;
+    this.roomUniforms.uRoomOccMapEnabled.value = 0;
+    if (this.atlasPrep && this.occluders && this.occluders.size > 0) {
+      const t0 = performance.now();
+      this.occlusionMap = new OcclusionMap(this.movingTarget!, this.atlasPrep.rasterTris);
+      this.occlusionMap.setLights(this.occlusionLights);
+      this.roomUniforms.uRoomOccMapEnabled.value = 1;
+      this.occlusionDirty = true;
+      console.info(`[room] ${this.occluders.size} boxes for moving things, ${this.occlusionMap.size}px shadow map (${(performance.now() - t0).toFixed(0)} ms)`);
     }
 
     patchRoomMaterials(room.root, this.roomUniforms);
@@ -917,6 +961,15 @@ export class Viewer {
     if (!this.plan) {
       this.controls.update(dt);
       active = this.onFrame?.(dt) ?? false;
+    }
+    // the moving things where they are now (drawn by the shadows they cast)
+    if (this.casters?.update()) this.needsRender = true;
+    if (this.occluders?.update() || this.occlusionDirty) {
+      this.occlusionDirty = false;
+      if (this.occluders && this.occlusionMap) {
+        this.occlusionMap.render(this.renderer, this.occluders);
+        this.needsRender = true;
+      }
     }
     const cam = this.plan ?? this.camera;
     const now = performance.now();

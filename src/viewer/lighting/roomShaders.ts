@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { MAX_GI_GROUPS } from './volumeGi';
+import { CASTER_GLSL, MAX_CASTERS, createCasterUniforms, type CasterUniforms } from './casterShadows';
 
 export const MAX_SPOT_SHADOW_LIGHTS = 16;
 export const MAX_RECT_SHADOW_LIGHTS = 8;
-/** Spheres standing in for moving objects in the ambient occlusion (see setOccluders). */
+/** Spheres standing in for the character in the ambient occlusion (see setOccluders). */
 export const MAX_OCCLUDERS = 8;
 
-export interface RoomShaderUniforms {
+export interface RoomShaderUniforms extends CasterUniforms {
   uRoomBoxMin: { value: THREE.Vector3 };
   uRoomBoxMax: { value: THREE.Vector3 };
   uRoomProbePos: { value: THREE.Vector3 };
@@ -43,6 +44,14 @@ export interface RoomShaderUniforms {
   /** xyz centre, w radius (world), for objects the bake doesn't know about because they move. */
   uRoomOccluders: { value: THREE.Vector4[] };
   uRoomOccluderCount: { value: number };
+  /**
+   * The moving things, in one texture array (a sampler spared: there are 16): layers 0
+   * and 1 their shading of the static surfaces (occlusionMap.ts), in the surface atlas's
+   * layout, (ambient left, light group 0, 1, 2), (group 3, 4, 5, 6); then the pictures of
+   * the chair and the ball (casterShadows.ts).
+   */
+  uRoomMovingTex: { value: THREE.Texture | null };
+  uRoomOccMapEnabled: { value: number };
   /** Tiling grain for untextured materials (see createDetailNoise). */
   uRoomDetailNoise: { value: THREE.Data3DTexture };
 }
@@ -122,6 +131,7 @@ export function createRoomShaderUniforms(): RoomShaderUniforms {
   const spotChan = new Int32Array(MAX_SPOT_SHADOW_LIGHTS).fill(-1);
   const rectChan = new Int32Array(MAX_RECT_SHADOW_LIGHTS).fill(-1);
   return {
+    ...createCasterUniforms(),
     uRoomBoxMin: { value: new THREE.Vector3(0, 0, 0) },
     uRoomBoxMax: { value: new THREE.Vector3(1, 1, 1) },
     uRoomProbePos: { value: new THREE.Vector3(0.5, 0.5, 0.5) },
@@ -154,6 +164,8 @@ export function createRoomShaderUniforms(): RoomShaderUniforms {
     uRoomGiBlocks: { value: 4 },
     uRoomOccluders: { value: Array.from({ length: MAX_OCCLUDERS }, () => new THREE.Vector4()) },
     uRoomOccluderCount: { value: 0 },
+    uRoomMovingTex: { value: null },
+    uRoomOccMapEnabled: { value: 0 },
     uRoomDetailNoise: { value: createDetailNoise() },
   };
 }
@@ -190,6 +202,10 @@ function patchLightLoops(): string {
     `directLight.color *= sampleRoomShadowMask( uSpotShadowChan[ i ] );
 \t\tdirectLight.visible = directLight.visible && any( greaterThan( directLight.color, vec3( 0.0 ) ) )
 \t\t\t&& roomFacesLight( geometryNormal, geometryClearcoatNormal, directLight.direction );
+
+#if !defined( USE_SKINNING ) && !defined( ROOM_NO_CASTERS )
+\t\tif ( directLight.visible && uRoomCasterCount > 0 ) directLight.color *= roomCastersVis( vRoomWorldPos, roomViewToWorld( spotLight.position ), ROOM_SPOT_RADIUS );
+#endif
 \t\tif ( directLight.visible ) ` +
     chunk.slice(spotCall);
   const rectCall = 'RE_Direct_RectArea( rectAreaLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );';
@@ -198,8 +214,13 @@ function patchLightLoops(): string {
     rectCall,
     `rectAreaLight.color *= sampleRoomShadowMask( uRectShadowChan[ i ] );
 \t\tif ( any( greaterThan( rectAreaLight.color, vec3( 0.0 ) ) ) && roomRectReaches( rectAreaLight.position,
-\t\t\trectAreaLight.halfWidth, rectAreaLight.halfHeight, geometryPosition, geometryNormal, geometryClearcoatNormal ) )
-\t\t\t${rectCall}`,
+\t\t\trectAreaLight.halfWidth, rectAreaLight.halfHeight, geometryPosition, geometryNormal, geometryClearcoatNormal ) ) {
+#if !defined( USE_SKINNING ) && !defined( ROOM_NO_CASTERS )
+\t\t\tif ( uRoomCasterCount > 0 ) rectAreaLight.color *= roomCastersVis( vRoomWorldPos, roomViewToWorld( rectAreaLight.position ),
+\t\t\t\t0.6 * max( length( rectAreaLight.halfWidth ), length( rectAreaLight.halfHeight ) ) );
+#endif
+\t\t\t${rectCall}
+\t\t}`,
   );
 }
 
@@ -250,7 +271,8 @@ export function patchRoomMaterials(root: THREE.Object3D, uniforms: RoomShaderUni
       // a texture already varies; glass would look dirty
       const detail = !(mat as THREE.MeshStandardMaterial).map && !mat.userData.glass;
       const bevel = bevelled.has(mat);
-      const defines = `${detail ? '#define ROOM_DETAIL\n' : ''}${bevel ? '#define ROOM_BEVEL\n' : ''}`;
+      const noCasters = !!mat.userData.roomNoCasters; // the chair's and ball's own (casterShadows.ts)
+      const defines = `${detail ? '#define ROOM_DETAIL\n' : ''}${bevel ? '#define ROOM_BEVEL\n' : ''}${noCasters ? '#define ROOM_NO_CASTERS\n' : ''}`;
       const prevCompile = mat.onBeforeCompile;
       mat.onBeforeCompile = (shader, renderer) => {
         prevCompile?.call(mat, shader, renderer);
@@ -334,6 +356,18 @@ uniform vec3 uRoomGiSunColor;
 uniform float uRoomGiBlocks;
 uniform vec4 uRoomOccluders[ ${MAX_OCCLUDERS} ];
 uniform int uRoomOccluderCount;
+uniform highp sampler2DArray uRoomMovingTex;
+uniform float uRoomOccMapEnabled;
+uniform int uRoomCasterCount;
+uniform mat4 uRoomCasterToLocal[ ${MAX_CASTERS} ];
+uniform vec4 uRoomCasterBox[ ${MAX_CASTERS} ];
+uniform vec4 uRoomCasterSphere[ ${MAX_CASTERS} ];
+${CASTER_GLSL}
+// three's light positions are in view space
+vec3 roomViewToWorld( vec3 v ) {
+  return ( v - viewMatrix[ 3 ].xyz ) * mat3( viewMatrix );
+}
+#define ROOM_SPOT_RADIUS 0.03
 #define ROOM_GI_GROUPS ${giGroups}
 #define ROOM_GI_MAX ${giMax}
 #define ROOM_ATLAS_AO ${ATLAS_AO_STRENGTH.toFixed(2)}
@@ -414,14 +448,26 @@ vec3 roomBevelOffset( vec3 n ) {
 uniform mediump sampler3D uRoomDetailNoise;
 #endif
 
+// What the moving things leave of a light group's light (occlusionMap.ts).
+float sampleRoomOcc( int chan ) {
+  if ( uRoomOccMapEnabled < 0.5 || vRoomLmUv.y < 0.0 || chan < 0 || chan > 6 ) return 1.0;
+  if ( chan < 3 ) {
+    vec4 m = textureLod( uRoomMovingTex, vec3( vRoomLmUv, 0.0 ), 0.0 );
+    return chan == 0 ? m.g : chan == 1 ? m.b : m.a;
+  }
+  vec4 m = textureLod( uRoomMovingTex, vec3( vRoomLmUv, 1.0 ), 0.0 );
+  return chan == 3 ? m.r : chan == 4 ? m.g : chan == 5 ? m.b : m.a;
+}
+
 float sampleRoomShadowMask( int chan ) {
-  if ( uRoomShadowMaskEnabled < 0.5 || vRoomLmUv.y < 0.0 || chan < 0 ) return 1.0;
+  float occ = sampleRoomOcc( chan );
+  if ( uRoomShadowMaskEnabled < 0.5 || vRoomLmUv.y < 0.0 || chan < 0 ) return occ;
   vec4 m = chan < 4 ? texture2D( uRoomShadowMask0, vRoomLmUv ) : texture2D( uRoomShadowMask1, vRoomLmUv );
   int c = chan < 4 ? chan : chan - 4;
-  if ( c == 0 ) return m.r;
-  if ( c == 1 ) return m.g;
-  if ( c == 2 ) return m.b;
-  return m.a;
+  if ( c == 0 ) return m.r * occ;
+  if ( c == 1 ) return m.g * occ;
+  if ( c == 2 ) return m.b * occ;
+  return m.a * occ;
 }`,
           )
           // 6. Fine grain in colour: the tiling noise at 2 mm a texel, plus a second
@@ -587,10 +633,24 @@ if ( roomAtlasGi ) {
     float specAo = clamp( pow( ndv + aoVal, exp2( -16.0 * material.roughness - 1.0 ) ) - 1.0 + aoVal, 0.0, 1.0 );
     reflectedLight.indirectSpecular *= mix( 1.0, specAo, 0.85 );
   }
+  // the moving things, which the bake leaves out: all of it
+  if ( uRoomOccMapEnabled > 0.5 && vRoomLmUv.y >= 0.0 ) {
+    float occ = textureLod( uRoomMovingTex, vec3( vRoomLmUv, 0.0 ), 0.0 ).r;
+    reflectedLight.indirectDiffuse *= occ;
+    reflectedLight.indirectSpecular *= occ;
+  }
+#if !defined( USE_SKINNING ) && !defined( ROOM_NO_CASTERS )
+  // the chair and the ball (casterShadows.ts); not on moving things, nor themselves
+  if ( uRoomCasterCount > 0 ) {
+    float cao = roomCastersAo( vRoomWorldPos, normalize( transformNormalByInverseViewMatrix( normal, viewMatrix ) ) );
+    reflectedLight.indirectDiffuse *= cao;
+    reflectedLight.indirectSpecular *= cao;
+  }
+#endif
 }`,
           );
       };
-      mat.customProgramCacheKey = () => `room-box-env-surf-ao-sm-gi-occ-bevel-giatlas-v8-${giGroups}-${detail ? 'detail' : 'plain'}-${bevel ? 'bevel' : 'sharp'}`;
+      mat.customProgramCacheKey = () => `room-box-env-surf-ao-sm-gi-occ-bevel-giatlas-occmap-caster-v9-${giGroups}-${detail ? 'detail' : 'plain'}-${bevel ? 'bevel' : 'sharp'}${noCasters ? '-nocast' : ''}`;
       mat.needsUpdate = true;
     }
   });

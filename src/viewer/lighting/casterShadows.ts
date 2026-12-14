@@ -1,0 +1,285 @@
+import * as THREE from 'three';
+
+/**
+ * Shadows of the loose things (`physics:`: the chair and the ball) from the room lights,
+ * from a top-down picture of each taken once, at load. The picture is the thing's
+ * coverage seen from above in its own frame, in four height slices (RGBA), with
+ * mipmaps for blur. The room shader follows each pixel's ray to a light through
+ * the slices, reading each where the ray crosses it at the blur its penumbra calls for
+ * (sharp where the thing nearly touches, soft higher up), so moving the thing moves
+ * only a matrix. A swivel chair is two: its base and its seat, which turn apart.
+ * The ball is a sphere: its picture is taken in the world's axes and follows only
+ * its centre, so it doesn't turn as the ball rolls.
+ */
+
+export const MAX_CASTERS = 3;
+/** The pictures' first layer in the moving-things texture array (occlusionMap.ts has 0 and 1). */
+export const CASTER_LAYER = 2;
+
+interface Caster {
+  object: THREE.Object3D;
+  /** Follows only the object's position (a ball), not its turn. */
+  centreOnly: boolean;
+  /**
+   * The picture's origin (centred across, at its lowest point): in the object's frame, or
+   * (centreOnly) in the world's axes from the thing's centre.
+   */
+  local: THREE.Vector3;
+  /** centreOnly: the thing's centre in the object's frame, which it rolls about. */
+  centre: THREE.Vector3;
+  /** World bounding sphere radius. */
+  radius: number;
+}
+
+export interface CasterUniforms {
+  uRoomCasterCount: { value: number };
+  /** World to the picture's frame (x, z across it from its centre, y up from its lowest slice). */
+  uRoomCasterToLocal: { value: THREE.Matrix4[] };
+  /** Half the picture's width (m), one slice's height, a texel's size, the last mip level. */
+  uRoomCasterBox: { value: THREE.Vector4[] };
+  /** World centre and radius of each, for a quick test. */
+  uRoomCasterSphere: { value: THREE.Vector4[] };
+}
+
+export function createCasterUniforms(): CasterUniforms {
+  return {
+    uRoomCasterCount: { value: 0 },
+    uRoomCasterToLocal: { value: Array.from({ length: MAX_CASTERS }, () => new THREE.Matrix4()) },
+    uRoomCasterBox: { value: Array.from({ length: MAX_CASTERS }, () => new THREE.Vector4()) },
+    uRoomCasterSphere: { value: Array.from({ length: MAX_CASTERS }, () => new THREE.Vector4()) },
+  };
+}
+
+/** Writes each fragment into its height slice's channel (max blending keeps any cover). */
+const captureMaterial = () =>
+  new THREE.ShaderMaterial({
+    uniforms: { uHalf: { value: 1 }, uSlice: { value: 1 } },
+    vertexShader: /* glsl */ `
+      uniform float uHalf;
+      varying float vY;
+      void main() {
+        vec4 p = modelMatrix * vec4( position, 1.0 ); // in the picture's frame
+        vY = p.y;
+        gl_Position = vec4( p.x / uHalf, p.z / uHalf, 0.5, 1.0 );
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float uSlice;
+      varying float vY;
+      void main() {
+        float k = clamp( floor( vY / uSlice ), 0.0, 3.0 );
+        gl_FragColor = vec4( equal( vec4( k ), vec4( 0.0, 1.0, 2.0, 3.0 ) ) );
+      }`,
+    side: THREE.DoubleSide,
+    depthTest: false,
+    depthWrite: false,
+    blending: THREE.CustomBlending,
+    blendEquation: THREE.MaxEquation,
+    blendSrc: THREE.OneFactor,
+    blendDst: THREE.OneFactor,
+  });
+
+export class CasterShadows {
+  private casters: Caster[] = [];
+  private uniforms: CasterUniforms;
+  private last: number[] = [];
+
+  /** Takes the pictures; call before optimizeStaticMeshes (it reads the meshes where they are). */
+  constructor(renderer: THREE.WebGLRenderer, root: THREE.Object3D, uniforms: CasterUniforms, target: THREE.WebGLArrayRenderTarget) {
+    this.uniforms = uniforms;
+    root.updateMatrixWorld(true);
+    const parts: { object: THREE.Object3D; centreOnly: boolean }[] = [];
+    root.traverse((o) => {
+      const def = o.userData.physics as { swivel?: boolean; shape?: string } | undefined;
+      if (!def || !o.visible) return;
+      const base = def.swivel ? o.getObjectByName('base') : undefined;
+      const swivel = def.swivel ? o.getObjectByName('swivel') : undefined;
+      if (base && swivel) parts.push({ object: base, centreOnly: false }, { object: swivel, centreOnly: false });
+      else parts.push({ object: o, centreOnly: def.shape === 'sphere' });
+    });
+
+    const material = captureMaterial();
+    const scene = new THREE.Scene();
+    const camera = new THREE.OrthographicCamera();
+    const prevTarget = renderer.getRenderTarget();
+    const prevClear = renderer.getClearColor(new THREE.Color());
+    const prevAlpha = renderer.getClearAlpha();
+    renderer.setClearColor(0x000000, 0);
+    const frame = new THREE.Matrix4();
+    const inv = new THREE.Matrix4();
+    const box = new THREE.Box3();
+    const tmp = new THREE.Box3();
+    const SIZE = target.width;
+
+    for (const { object, centreOnly } of parts.slice(0, MAX_CASTERS)) {
+      const own: THREE.Mesh[] = [];
+      object.traverse((c) => {
+        const m = c as THREE.Mesh;
+        if (m.isMesh && m.visible && m.castShadow && m.geometry) own.push(m);
+      });
+      // its own surfaces don't take its shadows (the material says so: patchRoomMaterials)
+      for (const m of own) {
+        m.material = [m.material].flat().map((mat) => {
+          const c = mat.clone();
+          c.userData.roomNoCasters = true;
+          return c;
+        }) as THREE.Material[];
+        if ((m.material as THREE.Material[]).length === 1) m.material = (m.material as THREE.Material[])[0];
+      }
+      // the frame: the object's own (upright), or the world's axes at its centre (a ball
+      // rolls about its centre, wherever the object's origin is)
+      inv.copy(object.matrixWorld).invert();
+      const ownCentre = new THREE.Vector3();
+      if (centreOnly) {
+        box.makeEmpty();
+        for (const m of own) {
+          if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+          box.union(tmp.copy(m.geometry.boundingBox!).applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld)));
+        }
+        box.getCenter(ownCentre);
+        frame.makeTranslation(ownCentre.clone().applyMatrix4(object.matrixWorld));
+      } else {
+        frame.copy(object.matrixWorld);
+      }
+      inv.copy(frame).invert();
+      const meshes: THREE.Mesh[] = [];
+      box.makeEmpty();
+      for (const m of own) {
+        if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+        const rel = new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld);
+        box.union(tmp.copy(m.geometry.boundingBox!).applyMatrix4(rel));
+        const copy = new THREE.Mesh(m.geometry, material);
+        copy.matrixAutoUpdate = false;
+        copy.matrix.copy(rel);
+        copy.frustumCulled = false;
+        meshes.push(copy);
+      }
+      if (box.isEmpty()) continue;
+      const size = box.getSize(new THREE.Vector3());
+      const centre = box.getCenter(new THREE.Vector3());
+      // twice its width, so the blur fades out inside the picture
+      const half = Math.max(size.x, size.z);
+      const slice = Math.max(size.y, 0.01) / 4;
+      // the picture's frame: centred on it across, its lowest point at 0
+      const local = new THREE.Vector3(centre.x, box.min.y, centre.z);
+      for (const m of meshes) {
+        m.matrix.premultiply(new THREE.Matrix4().makeTranslation(-local.x, -local.y, -local.z));
+        scene.add(m);
+      }
+      material.uniforms.uHalf.value = half;
+      material.uniforms.uSlice.value = slice;
+      const i = this.casters.length;
+      renderer.setRenderTarget(target, CASTER_LAYER + i);
+      renderer.clear();
+      renderer.render(scene, camera);
+      scene.clear();
+
+      uniforms.uRoomCasterBox.value[i].set(half, slice, (2 * half) / SIZE, Math.log2(SIZE) - 2);
+      this.casters.push({
+        object,
+        centreOnly,
+        local,
+        centre: ownCentre,
+        radius: 0.5 * Math.hypot(size.x, size.y, size.z),
+      });
+    }
+    renderer.setRenderTarget(prevTarget);
+    renderer.setClearColor(prevClear, prevAlpha);
+    material.dispose();
+
+    uniforms.uRoomCasterCount.value = this.casters.length;
+    this.update();
+  }
+
+  get count() {
+    return this.casters.length;
+  }
+
+  describe() {
+    return this.casters.map((c) => `${c.object.name || c.object.userData.path}${c.centreOnly ? ' (ball)' : ''}`).join(', ');
+  }
+
+  /** Follows the things; true if one moved (the image needs drawing). */
+  update(): boolean {
+    let changed = false;
+    const p = new THREE.Vector3();
+    this.casters.forEach((c, i) => {
+      c.object.updateWorldMatrix(true, false);
+      const m = this.uniforms.uRoomCasterToLocal.value[i];
+      const e = c.object.matrixWorld.elements;
+      const key = e.reduce((a, x, k) => a + x * (k + 1.37), 0);
+      if (this.last[i] === key) return;
+      this.last[i] = key;
+      changed = true;
+      if (c.centreOnly) {
+        p.copy(c.centre).applyMatrix4(c.object.matrixWorld).add(c.local);
+        m.makeTranslation(-p.x, -p.y, -p.z);
+      } else {
+        m.copy(c.object.matrixWorld).multiply(new THREE.Matrix4().makeTranslation(c.local.x, c.local.y, c.local.z)).invert();
+      }
+      // the sphere's centre: the picture's centre, half its height up
+      const box = this.uniforms.uRoomCasterBox.value[i];
+      const centre = new THREE.Vector3(0, box.y * 2, 0).applyMatrix4(m.clone().invert());
+      this.uniforms.uRoomCasterSphere.value[i].set(centre.x, centre.y, centre.z, c.radius);
+    });
+    return changed;
+  }
+
+  dispose() {
+    this.casters = [];
+    this.uniforms.uRoomCasterCount.value = 0;
+  }
+}
+
+/** The shader side: what the loose things leave of a light at a point. */
+export const CASTER_GLSL = /* glsl */ `
+// One slice (k: its middle, in slices; mask: its channel) of a caster, for the ray from
+// a (in the picture's frame) along d to the light.
+float roomCasterSlice( float layer, vec4 box, vec3 a, vec3 d, float slope, float r, float k, vec4 mask ) {
+  float h = box.y * k;
+  float t = ( h - a.y ) / d.y; // along the ray, to the slice's middle
+  if ( h - a.y < 0.25 * box.y || t >= 1.0 ) return 1.0; // level with p, or past the light
+  vec2 uv = ( a.xz + d.xz * t ) / ( 2.0 * box.x ) + 0.5;
+  if ( any( lessThan( uv, vec2( 0.0 ) ) ) || any( greaterThan( uv, vec2( 1.0 ) ) ) ) return 1.0;
+  // penumbra (from the light's size), and the slice's thickness seen along the ray
+  float w = r * t / max( 1.0 - t, 1e-3 ) + 0.5 * box.y * slope;
+  float lod = clamp( log2( max( w, box.z ) / box.z ), 0.0, box.w );
+  return 1.0 - dot( textureLod( uRoomMovingTex, vec3( uv, layer ), lod ), mask );
+}
+
+// What one caster leaves of the light from L (disc radius r) at p (world).
+float roomCasterVis( float layer, mat4 toLocal, vec4 box, vec4 sph, vec3 p, vec3 L, float r ) {
+  // quick test: the segment p-L (widened by the light's cone) misses its sphere
+  vec3 ld = L - p;
+  float D = length( ld );
+  vec3 dc = sph.xyz - p;
+  float along = dot( dc, ld ) / D;
+  if ( along + sph.w < 0.0 || along - sph.w > D ) return 1.0;
+  float reach = sph.w + r * max( along + sph.w, 0.0 ) / D;
+  if ( dot( dc, dc ) - along * along > reach * reach ) return 1.0;
+
+  vec3 a = ( toLocal * vec4( p, 1.0 ) ).xyz;
+  vec3 d = ( toLocal * vec4( L, 1.0 ) ).xyz - a;
+  if ( d.y < 1e-3 ) return 1.0; // the light is not above
+  float slope = length( d.xz ) / d.y;
+  return roomCasterSlice( layer, box, a, d, slope, r, 0.5, vec4( 1.0, 0.0, 0.0, 0.0 ) )
+    * roomCasterSlice( layer, box, a, d, slope, r, 1.5, vec4( 0.0, 1.0, 0.0, 0.0 ) )
+    * roomCasterSlice( layer, box, a, d, slope, r, 2.5, vec4( 0.0, 0.0, 1.0, 0.0 ) )
+    * roomCasterSlice( layer, box, a, d, slope, r, 3.5, vec4( 0.0, 0.0, 0.0, 1.0 ) );
+}
+
+// Each takes away half what it covers (softer, as the bounce off the room would fill it in).
+#define ROOM_CASTER_DARKNESS 0.5
+float roomCastersVis( vec3 p, vec3 L, float r ) {
+  float v = 1.0;
+  if ( uRoomCasterCount > 0 ) v *= ( 1.0 - ROOM_CASTER_DARKNESS * ( 1.0 - roomCasterVis( 2.0, uRoomCasterToLocal[ 0 ], uRoomCasterBox[ 0 ], uRoomCasterSphere[ 0 ], p, L, r ) ) );
+  if ( uRoomCasterCount > 1 ) v *= ( 1.0 - ROOM_CASTER_DARKNESS * ( 1.0 - roomCasterVis( 3.0, uRoomCasterToLocal[ 1 ], uRoomCasterBox[ 1 ], uRoomCasterSphere[ 1 ], p, L, r ) ) );
+  if ( uRoomCasterCount > 2 ) v *= ( 1.0 - ROOM_CASTER_DARKNESS * ( 1.0 - roomCasterVis( 4.0, uRoomCasterToLocal[ 2 ], uRoomCasterBox[ 2 ], uRoomCasterSphere[ 2 ], p, L, r ) ) );
+  return v;
+}
+
+// The ambient light they leave: a wide light up along the normal, tipped to the sky.
+float roomCastersAo( vec3 p, vec3 n ) {
+  vec3 dir = normalize( n + vec3( 0.0, 1.0, 0.0 ) );
+  return roomCastersVis( p, p + dir * 4.0, 8.0 );
+}
+`;

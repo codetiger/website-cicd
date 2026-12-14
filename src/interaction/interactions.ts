@@ -184,6 +184,8 @@ interface Drawer extends Sprung {
    */
   follow?: { by: Drawer; from: number; ratio: number; start: number; end: number };
   at: THREE.Vector3;
+  /** A tall thin panel sliding along its own plane (a wardrobe door): never in the way of light. */
+  sliding: boolean;
 }
 /** One drawer's part in a slide: where it goes, and what pushes it there. */
 type SlideMove = { to: number; by?: Drawer; from?: number; ratio?: number };
@@ -665,7 +667,25 @@ export class Interactions {
       const parentRot = new THREE.Matrix4().extractRotation(obj.parent!.matrixWorld).invert();
       return { obj, base: obj.position.clone(), dir: zWorld.clone().applyMatrix4(parentRot).normalize(), factor, solids: solidBoxes(obj) };
     });
-    return { root, hint, travel, x0, parts, out: zWorld, x: x0, v: 0, target: x0, at: new THREE.Box3().setFromObject(root).getCenter(new THREE.Vector3()) };
+    const box = new THREE.Box3().setFromObject(root);
+    const size = box.getSize(new THREE.Vector3());
+    const thinX = size.x < size.z;
+    const sliding = size.y > 1 && Math.min(size.x, size.z) < 0.06 && Math.abs(thinX ? zWorld.x : zWorld.z) < 0.3;
+    return { root, hint, travel, x0, parts, out: zWorld, x: x0, v: 0, target: x0, at: box.getCenter(new THREE.Vector3()), sliding };
+  }
+
+  /**
+   * How much each drawer and door stands in for itself in the lighting (occluders.ts):
+   * nothing shut, where the bake already has the carcass it closes, all of it once
+   * out by 8 cm or open by 15 degrees; a sliding wardrobe door never.
+   */
+  private weighOccluders() {
+    const ramp = (x: number, a: number, b: number) => {
+      const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+      return t * t * (3 - 2 * t);
+    };
+    for (const d of this.drawers) d.root.userData.occluderWeight = d.sliding ? 0 : ramp(Math.abs(d.x) * d.travel, 0.01, 0.08);
+    for (const d of this.doors) d.root.userData.occluderWeight = ramp(Math.abs(d.x * d.swing), 0.02, 0.26);
   }
 
   private makeDoor(root: THREE.Object3D, hint: string, swing: number): Door {
@@ -1441,6 +1461,8 @@ export class Interactions {
       changing = true;
       this.viewer.invalidateShadows();
     }
+
+    this.weighOccluders();
 
     // curtains
     let clothMoving = false;
