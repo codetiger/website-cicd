@@ -1,8 +1,11 @@
 """Command line: python -m humangen <command>
 
-  build PERSON.yaml [-o OUT.glb]   rigged glTF (default out/<name>.glb) + out/<name>.report.yaml
-  catalog [--rig anny]             regenerate catalog.yaml (every parameter) and params.schema.json
-  check                            config round trip, skinning parity, glTF structure, gradients
+  build PERSON.yaml [-o OUT.glb]               rigged glTF (default out/<name>.glb) + out/<name>.report.yaml
+  texture PERSON.yaml PHOTOS_DIR [-o OUT_DIR]  bake skin UV textures (albedo, normal, roughness) from reference photos
+  fit-photos PERSON.yaml PHOTOS_DIR            fit facial shape to MediaPipe 2D landmarks & side-profile silhouettes
+  fit-scan PERSON.yaml SCAN                    fit facial shape (+ optional residual delta) to a 3D face scan
+  catalog [--rig anny]                         regenerate catalog.yaml (every parameter) and params.schema.json
+  check                                        config round trip, skinning parity, glTF structure, gradients
 """
 from __future__ import annotations
 
@@ -105,6 +108,10 @@ def cmd_catalog(args) -> int:
                 "skin": {"type": "string", "pattern": "^#[0-9a-fA-F]{6}$"},
                 "eyes": {"type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "description": "iris colour"},
                 "ragdoll": {"type": "boolean", "description": "add a Jolt ragdoll from ragdoll.yaml (rig mixamo)"},
+                "skin_albedo": {"type": ["string", "null"], "description": "path to skin base-color texture (PNG/JPEG), relative to person YAML"},
+                "skin_normal": {"type": ["string", "null"], "description": "optional path to skin normal map (PNG/JPEG)"},
+                "skin_roughness": {"type": ["string", "null"], "description": "optional path to skin roughness map (PNG/JPEG)"},
+                "head_delta": {"type": ["string", "null"], "description": "optional path to sparse face residual delta (.npz) from fit-scan"},
             }},
             "outfit": {"type": "object", "additionalProperties": False, "properties": {
                 "tshirt": {"type": ["string", "null"], "pattern": "^#[0-9a-fA-F]{6}$", "description": "crew-neck short-sleeve T-shirt colour"},
@@ -115,6 +122,80 @@ def cmd_catalog(args) -> int:
     (HERE / "params.schema.json").write_text(json.dumps(schema, indent=1) + "\n")
     counts = {s: sum(1 for e in space.entries if e.section == s) for s in SECTIONS}
     print(f"catalog.yaml, params.schema.json: {counts}, vector dim {space.dim}")
+    return 0
+
+
+def cmd_texture(args) -> int:
+    from .config import ConfigError, load
+    from .texture import bake_textures
+
+    t = time.time()
+    try:
+        person = load(args.person)
+    except ConfigError as e:
+        for i in e.issues:
+            print(f"{i.where}: {i.level}: {i.message}", file=sys.stderr)
+        return 1
+    out_dir = Path(args.out or HERE / "assets" / "textures" / Path(args.person).stem)
+    res = bake_textures(
+        person,
+        Path(args.photos),
+        out_dir,
+        size=args.size,
+        debug_dir=Path(args.debug) if args.debug else None,
+    )
+    print(f"baked textures -> {out_dir} in {time.time() - t:.1f} s: {', '.join(p.name for p in res.values())}")
+    return 0
+
+
+def cmd_fit_photos(args) -> int:
+    from .config import ConfigError, load
+    from .fit_photos import fit_face_photos
+
+    t = time.time()
+    try:
+        person = load(args.person)
+    except ConfigError as e:
+        for i in e.issues:
+            print(f"{i.where}: {i.level}: {i.message}", file=sys.stderr)
+        return 1
+    res = fit_face_photos(
+        person,
+        Path(args.photos),
+        write_yaml=args.write,
+        debug_dir=Path(args.debug) if args.debug else None,
+    )
+    print(
+        f"fit-photos finished in {time.time() - t:.1f} s: "
+        f"landmark error {res['init_lm_px']:.2f} px -> {res['final_lm_px']:.2f} px"
+    )
+    return 0
+
+
+def cmd_fit_scan(args) -> int:
+    from .config import ConfigError, load
+    from .fit_scan import fit_face_scan
+
+    t = time.time()
+    try:
+        person = load(args.person)
+    except ConfigError as e:
+        for i in e.issues:
+            print(f"{i.where}: {i.level}: {i.message}", file=sys.stderr)
+        return 1
+    out_delta = Path(args.delta_out or HERE / "assets" / "shapes" / f"{Path(args.person).stem}_head_delta.npz")
+    res = fit_face_scan(
+        person,
+        Path(args.scan),
+        out_delta=out_delta if not args.no_delta else None,
+        write_yaml=args.write,
+        debug_dir=Path(args.debug) if args.debug else None,
+    )
+    print(
+        f"fit-scan finished in {time.time() - t:.1f} s: "
+        f"median err {res['init_median_mm']:.2f} mm -> stage1 {res['stage1_median_mm']:.2f} mm"
+        + (f" -> stage2 {res['stage2_median_mm']:.2f} mm ({out_delta})" if res.get("stage2_median_mm") is not None else "")
+    )
     return 0
 
 
@@ -131,6 +212,27 @@ def main(argv=None) -> int:
     b.add_argument("person")
     b.add_argument("-o", "--out")
     b.set_defaults(fn=cmd_build)
+    tx = sub.add_parser("texture")
+    tx.add_argument("person")
+    tx.add_argument("photos")
+    tx.add_argument("-o", "--out")
+    tx.add_argument("--size", type=int, default=2048, help="UV texture resolution (default 2048)")
+    tx.add_argument("--debug", help="optional directory to save alignment & mask debug renders")
+    tx.set_defaults(fn=cmd_texture)
+    fp = sub.add_parser("fit-photos")
+    fp.add_argument("person")
+    fp.add_argument("photos", help="directory containing *close* reference photos")
+    fp.add_argument("--write", action="store_true", help="update facial shape params in PERSON.yaml in place")
+    fp.add_argument("--debug", help="optional directory to save landmark overlay debug renders")
+    fp.set_defaults(fn=cmd_fit_photos)
+    fs = sub.add_parser("fit-scan")
+    fs.add_argument("person")
+    fs.add_argument("scan", help="path to 3D face scan (.usdz, .ply, .obj, or .npz)")
+    fs.add_argument("--delta-out", help="output .npz path for Stage 2 smooth residual head delta")
+    fs.add_argument("--no-delta", action="store_true", help="only run Stage 1 parametric fit")
+    fs.add_argument("--write", action="store_true", help="update facial shape params in PERSON.yaml in place")
+    fs.add_argument("--debug", help="optional directory to save before/after 3D comparison renders")
+    fs.set_defaults(fn=cmd_fit_scan)
     c = sub.add_parser("catalog")
     c.add_argument("--rig", default="anny")
     c.set_defaults(fn=cmd_catalog)

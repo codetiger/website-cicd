@@ -57,7 +57,9 @@ Held while standing it is tugged (a soft pull; only the held limb gives) until i
 over or lifted off its feet; knocked down, it gets up by following a get-up clip. It looks
 at you when it can see you (eyes, head, spine, then a turn clip), and has a face (the mesh's
 ARKit morphs, `face.ts`) and a synthesized Web Audio voice (`voice.ts`, no sound files),
-both driven by `personality.ts`. Click the floor and it walks there, or as near as it can get;
+both driven by `personality.ts`. Its clothes are cloth (`garment.ts`): coarse proxies from
+the .glb (`human/humangen/drape.py`), bound to the skin, stepped like the curtains and drawn
+on the GPU; they sleep when the body does. Click the floor and it walks there, or as near as it can get;
 click furniture and it walks to the floor beside it (`walk.ts`: a 10 cm grid of `canStand`
 cells searched from where it stands, then the walk clip followed along the path, its last
 step landing with both feet down).

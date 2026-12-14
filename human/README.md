@@ -125,6 +125,26 @@ lets the site use the motion but not hand out the files. To rebuild, download ea
 mixamo.com (an Adobe sign-in; FBX Binary, Without Skin, 30 fps) as the file `CLIPS` names in
 the script. Run it again after rebuilding `buddy.glb` too: the targets depend on its rest pose.
 
+## Clothes
+
+`outfit: { tshirt: "#4a3222", pants: "#2b4263" }` dresses a person in the T-shirt and jeans
+under `assets/clothes/` (MakeHuman `.mhclo` garments, fitted onto any body by
+`humangen/clothing.py`; `harishankar.yaml` wears them). The room moves them as cloth, so the
+build also writes, for each garment, a coarse **cloth proxy** (`humangen/drape.py`, read by
+`src/character/garment.ts`):
+
+- nodes about 2.5 cm apart, each bound to a skin triangle (its point and offset in the
+  triangle's frame), with how far it may wander (pinned at the collar and waistband, loose at
+  the hems), how hard it is pulled back, and how close it may come to the skin;
+- links between neighbouring nodes and nodes two apart;
+- per garment vertex, the four nodes it follows (`_CLOTH_NODES`, `_CLOTH_WEIGHTS`).
+
+They live in `asset.extras.cloth`, as accessors. The build also culls the skin the clothes
+cover (it could only poke through), keeping a margin around the openings, pushes the
+T-shirt out over the jeans where the two overlap, and draws the jeans single-sided: they are
+a closed shell with an outer and an inner layer, which double-sided would z-fight. `check`
+tests that the binding gives back every node at rest.
+
 ## The output
 
 - **Units and axes**: metres, Y up, facing +z, the character's left on +x, soles on

@@ -6,6 +6,7 @@
 4. the .glb parses and its accessors fit its buffer
 5. gradients reach every section of the vector (what fitting to images needs)
 6. the ragdoll (export.ragdoll): every bone in a part, masses add up, shapes and joints sane
+7. the clothes' cloth proxies (drape.py): bound to the skin, weights, limits, culled skin
 """
 from __future__ import annotations
 
@@ -110,6 +111,44 @@ def run() -> int:
             cmagic == b"glTF" and cver == 2 and ctot == csize == len(craw) and cviews_fit
             and {"tshirt", "pants"} <= mats and len(cdoc.get("textures", [])) >= 4 and bounds_ok,
             f"clothed glb valid ({csize / 1e6:.1f} MB, {len(cdoc.get('textures', []))} textures, mats={sorted(mats)})",
+        )
+
+        print("cloth")
+        from .drape import triangle_frame
+
+        c = clothed.cloth
+        n_nodes = len(c["position"])
+        gv = np.unique(np.concatenate([clothed.primitives[g["name"]].ravel() for g in c["garments"]]))
+        ok(
+            all(g["count"] >= 300 for g in c["garments"]) and cdoc["asset"]["extras"]["cloth"]["nodes"] == n_nodes,
+            "proxies: " + ", ".join(f"{g['name']} {g['count']} nodes" for g in c["garments"]),
+        )
+        links = np.concatenate([c["edges"].ravel(), c["bends"].ravel()])
+        nodes_ok = clothed.cloth_nodes[gv].max() < n_nodes and links.max() < n_nodes
+        sums = clothed.cloth_weights[gv].sum(1)
+        ok(nodes_ok and np.abs(sums - 1).max() < 1e-4, "every garment vertex follows nodes that exist, weights sum to 1")
+        # the binding the room evaluates: the skin point plus the offset in the triangle's frame
+        t = c["tri"]
+        a, b, cc = (clothed.positions[t[:, i]] for i in range(3))
+        on = c["bary"][:, :1] * a + c["bary"][:, 1:2] * b + c["bary"][:, 2:] * cc
+        rebuilt = on + np.einsum("kji,kj->ki", triangle_frame(a, b, cc), c["offset"])
+        err = np.abs(rebuilt - c["position"]).max()
+        ok(err < 1e-6, f"the skin binding gives back every node at rest (max error {err:.1e} m)")
+        ok(
+            (c["max_distance"] > 0).all() and (c["pull"] > 0).all() and (c["backstop"] <= c["offset"][:, 2] + 1e-9).all(),
+            f"limits sane (reach {c['max_distance'].min() * 100:.1f}..{c['max_distance'].max() * 100:.1f} cm, backstop under each node at rest)",
+        )
+        skin_left = len(clothed.primitives["skin"])
+        culled = len(build(load(HERE / "people" / "buddy.yaml")).primitives["skin"]) - skin_left
+        ok(culled > 4000, f"skin under the clothes culled ({culled} triangles)")
+        pants_mat = next(m for m in cdoc["materials"] if m["name"] == "pants")
+        ok(not pants_mat.get("doubleSided"), "the jeans (a closed shell) are single-sided")
+        skin_mat = next(m for m in cdoc["materials"] if m["name"] == "skin")
+        ok(
+            "baseColorTexture" in skin_mat["pbrMetallicRoughness"]
+            and "metallicRoughnessTexture" in skin_mat["pbrMetallicRoughness"]
+            and "normalTexture" in skin_mat,
+            "textured skin material carries albedo, roughness and normal maps",
         )
 
     print("ragdoll")

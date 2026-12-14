@@ -1,162 +1,47 @@
 # yaml-language-server: $schema=../params.schema.json
-# Harishankar, fitted to all 11 reference photos in ../harishankar/ (01-05 close-ups for
-# head/face/ears/neck and 06-11 full-body & T-pose; the photos are git-ignored).
-# 1.778 m (5'10"), on the Mixamo skeleton with the ragdoll, like buddy.yaml, so it can
-# stand in for the room's character.
-#
-# Build: .venv/bin/python -m humangen build people/harishankar.yaml   # -> out/harishankar.glb
 version: 1
 rig: mixamo
-phenotype:
-  gender: 0             # male
-  age: 0.67             # young adult
-  height: 0.389         # -> 1.778 m with this shape (the build report gives the measured height)
-  weight: 0.49
-  muscle: 0.12          # soft limbs, moderate build
-  proportions: 0.20
-  african: 0.30         # balanced ancestry blend for craniofacial base
-  asian: 0.35
-  caucasian: 0.35
-shape:
-  # head & cranium: soft oval-tapered jaw, compact depth, smooth flatter occiput
-  head-scale-vert-incr: -0.06
-  head-scale-horiz-incr: 0.12
-  head-scale-depth-incr: -0.12
-  head-back-scale-depth-incr: -0.35
-  head-fat-incr: 0.45
-  head-angle-out: -0.15
-  # forehead & eyebrows: upright forehead, subtle brow ridge
-  forehead-scale-vert-incr: -0.18
-  forehead-temple-incr: 0.15
-  forehead-trans-forward: 0.12
-  eyebrows-trans-forward: 0.12
-  eyebrows-angle-up: 0.12
-  # eyes: medium-large arched almond-rounded eyes with visible fold and lower orbital fullness
-  l-eye-scale-incr: 0.30
-  r-eye-scale-incr: 0.30
-  l-eye-trans-out: -0.08
-  r-eye-trans-out: -0.08
-  l-eye-height1-incr: 0.14
-  r-eye-height1-incr: 0.14
-  l-eye-height2-incr: 0.36
-  r-eye-height2-incr: 0.36
-  l-eye-height3-incr: 0.16
-  r-eye-height3-incr: 0.16
-  l-eye-corner1-up: -0.08
-  r-eye-corner1-up: -0.08
-  l-eye-corner2-up: 0.05
-  r-eye-corner2-up: 0.05
-  l-eye-push2-out: 0.10
-  r-eye-push2-out: 0.10
-  l-eye-eyefold-up: 0.20
-  r-eye-eyefold-up: 0.20
-  l-eye-bag-incr: 0.48
-  r-eye-bag-incr: 0.48
-  l-eye-bag-out: 0.28
-  r-eye-bag-out: 0.28
-  l-eye-bag-height-incr: 0.20
-  r-eye-bag-height-incr: 0.20
-  # nose: clean, rounded tip, gently convex bridge, moderately wide nostrils
-  nose-scale-horiz-incr: 0.22
-  nose-scale-depth-incr: 0.30
-  nose-volume-incr: 0.32
-  nose-point-width-incr: 0.40
-  nose-nostrils-width-incr: 0.28
-  nose-flaring-incr: 0.12
-  nose-curve-convex: 0.28
-  nose-point-up: -0.08
-  # cheeks: full, soft midface
-  l-cheek-volume-incr: 0.35
-  r-cheek-volume-incr: 0.35
-  l-cheek-inner-incr: 0.35
-  r-cheek-inner-incr: 0.35
-  l-cheek-trans-up: -0.10
-  r-cheek-trans-up: -0.10
-  l-cheek-bones-incr: 0.10
-  r-cheek-bones-incr: 0.10
-  # mouth: narrower tapered corners, defined cupid's bow, fuller lower lip aligned with chin
-  mouth-scale-horiz-incr: -0.18
-  mouth-upperlip-volume-incr: 0.22
-  mouth-lowerlip-volume-incr: 0.58
-  mouth-lowerlip-height-incr: 0.30
-  mouth-upperlip-height-incr: 0.15
-  mouth-lowerlip-width-incr: -0.20
-  mouth-upperlip-width-incr: -0.15
-  mouth-cupidsbow-incr: 0.45
-  mouth-cupidsbow-width-incr: -0.15
-  mouth-philtrum-volume-incr: 0.20
-  mouth-angles-up: 0.05
-  mouth-trans-up: 0.18
-  mouth-trans-forward: -0.05
-  mouth-scale-depth-incr: 0.05
-  # chin & jaw: rounded projecting chin, soft lower face taper
-  chin-width-incr: -0.05
-  chin-prominent-incr: 0.38
-  chin-height-incr: 0.28
-  chin-jaw-drop-incr: 0.05
-  chin-bones-incr: -0.15
-  # ears: medium-large, lower-set to align with eye-to-mouth range, rounded with mild flare
-  l-ear-scale-incr: 0.36
-  r-ear-scale-incr: 0.36
-  l-ear-scale-vert-incr: 0.22
-  r-ear-scale-vert-incr: 0.22
-  l-ear-scale-depth-incr: 0.20
-  r-ear-scale-depth-incr: 0.20
-  l-ear-trans-up: -0.25
-  r-ear-trans-up: -0.25
-  l-ear-trans-forward: 0.12
-  r-ear-trans-forward: 0.12
-  l-ear-flap-incr: 0.12
-  r-ear-flap-incr: 0.12
-  l-ear-wing-incr: 0.10
-  r-ear-wing-incr: 0.10
-  l-ear-shape-round: 0.30
-  r-ear-shape-round: 0.30
-  l-ear-lobe-incr: 0.15
-  r-ear-lobe-incr: 0.15
-  # neck: smooth submental fullness, moderate-thick depth
-  measure-neck-circ-incr: 0.40
-  neck-scale-depth-incr: 0.40
-  neck-double-incr: 0.32
-  # torso & belly: broad straight-sided trunk, even mid-torso fullness, flatter buttocks
-  stomach-pregnant-incr: 0.12
-  stomach-tone-incr: -0.10
-  measure-waist-circ-incr: 0.42
-  measure-hips-circ-incr: -0.35
-  measure-underbust-circ-incr: 0.25
-  measure-bust-circ-incr: 0.20
-  torso-scale-depth-incr: 0.45
-  torso-scale-horiz-incr: 0.65
-  buttocks-volume-incr: -0.80
-  # legs & feet: slim-moderate thighs and calves, solid ankles, slightly broader forefoot
-  measure-thigh-circ-incr: -0.42
-  measure-calf-circ-incr: -0.48
-  l-lowerleg-muscle-incr: 0.08
-  r-lowerleg-muscle-incr: 0.08
-  measure-knee-circ-incr: 0.05
-  measure-ankle-circ-incr: 0.12
-  l-foot-scale-incr: 0.12
-  r-foot-scale-incr: 0.12
-  l-foot-scale-horiz-incr: 0.25
-  r-foot-scale-horiz-incr: 0.25
-  l-foot-scale-vert-incr: 0.10
-  r-foot-scale-vert-incr: 0.10
-  # arms & hands: moderate upper arms, natural forearms/wrists, longer reach (T-pose span ~1.84 m), solid hands
-  measure-upperarm-circ-incr: 0.14
-  l-lowerarm-fat-incr: 0.25
-  r-lowerarm-fat-incr: 0.25
-  l-lowerarm-muscle-incr: 0.15
-  r-lowerarm-muscle-incr: 0.15
-  measure-upperarm-length-incr: 0.60
-  measure-lowerarm-length-incr: 0.55
-  l-hand-scale-incr: 0.22
-  r-hand-scale-incr: 0.22
-  l-hand-fingers-diameter-incr: 0.15
-  r-hand-fingers-diameter-incr: 0.15
-export:
-  skin: "#8c6452"       # white-balanced medium brown from close-up photos
-  eyes: "#1e140e"       # very dark brown irises
-  ragdoll: true
-outfit:
-  tshirt: "#4a3222"     # dark brown crew-neck T-shirt
-  pants: "#2b4263"      # classic indigo denim jeans
+phenotype: {gender: 0, age: 0.67, height: 0.389, weight: 0.49, muscle: 0.12, proportions: 0.2, african: 0.3,
+  asian: 0.35, caucasian: 0.35}
+shape: {chin-bones-incr: -0.212, chin-cleft-incr: -0.422, chin-height-incr: 0.113, chin-jaw-drop-incr: -0.38,
+  chin-prognathism-incr: 0.285, chin-prominent-incr: 0.148, chin-width-incr: 0.128, eyebrows-angle-up: -0.112,
+  eyebrows-trans-forward: 0.559, eyebrows-trans-up: 0.8, forehead-temple-incr: 0.8, forehead-trans-forward: 0.8,
+  head-fat-incr: 0.163, head-scale-depth-incr: -0.8, head-scale-horiz-incr: 0.323, l-cheek-bones-incr: 0.782,
+  l-cheek-inner-incr: -0.098, l-cheek-trans-up: -0.324, l-cheek-volume-incr: 0.169, l-ear-flap-incr: 0.023,
+  l-ear-rot-forward: 0.168, l-ear-scale-depth-incr: -0.254, l-ear-scale-incr: -0.8, l-ear-scale-vert-incr: 0.052,
+  l-ear-shape-round: -0.011, l-ear-trans-forward: -0.762, l-ear-trans-up: 0.45, l-ear-wing-incr: 0.02,
+  l-eye-bag-height-incr: -0.215, l-eye-bag-out: 0.333, l-eye-corner1-up: 0.143, l-eye-corner2-up: 0.052,
+  l-eye-epicanthus-out: -0.007, l-eye-eyefold-angle-up: -0.209, l-eye-eyefold-up: 0.006, l-eye-height1-incr: 0.264,
+  l-eye-height3-incr: 0.602, l-eye-push1-out: 0.668, l-eye-push2-out: -0.136, l-eye-scale-incr: -0.683,
+  l-eye-trans-out: -0.634, l-eye-trans-up: -0.8, measure-neck-circ-incr: -0.8, measure-neck-height-incr: 0.064,
+  mouth-angles-up: -0.125, mouth-cupidsbow-incr: 0.125, mouth-cupidsbow-width-incr: 0.243, mouth-dimples-out: -0.035,
+  mouth-laugh-lines-out: 0.323, mouth-lowerlip-ext-up: 0.213, mouth-lowerlip-height-incr: -0.175, mouth-lowerlip-middle-up: -0.602,
+  mouth-lowerlip-volume-incr: -0.199, mouth-lowerlip-width-incr: 0.057, mouth-scale-depth-incr: 0.148,
+  mouth-scale-horiz-incr: -0.304, mouth-scale-vert-incr: -0.337, mouth-trans-forward: -0.604, mouth-trans-out: -0.037,
+  mouth-trans-up: 0.384, mouth-upperlip-ext-up: 0.202, mouth-upperlip-middle-up: 0.336, mouth-upperlip-volume-incr: 0.252,
+  mouth-upperlip-width-incr: 0.378, neck-back-scale-depth-incr: -0.8, neck-double-incr: 0.779, neck-scale-depth-incr: -0.527,
+  neck-scale-horiz-incr: -0.58, neck-scale-vert-incr: -0.021, neck-trans-forward: -0.331, neck-trans-out: 0.146,
+  neck-trans-up: -0.8, nose-base-up: -0.601, nose-compression-uncompress: 0.563, nose-curve-convex: 0.207,
+  nose-flaring-incr: -0.278, nose-greek-incr: 0.8, nose-nostrils-angle-up: 0.173, nose-nostrils-width-incr: 0.558,
+  nose-point-up: 0.253, nose-point-width-incr: -0.081, nose-scale-depth-incr: -0.189, nose-scale-horiz-incr: -0.502,
+  nose-scale-vert-incr: 0.479, nose-septumangle-incr: 0.204, nose-trans-forward: 0.634, nose-trans-out: 0.586,
+  nose-trans-up: 0.6, nose-volume-incr: 0.27, nose-width1-incr: -0.033, nose-width2-incr: -0.254, r-cheek-bones-incr: 0.786,
+  r-cheek-inner-incr: -0.099, r-cheek-trans-up: -0.323, r-cheek-volume-incr: 0.183, r-ear-flap-incr: 0.023,
+  r-ear-rot-forward: 0.167, r-ear-scale-depth-incr: -0.254, r-ear-scale-incr: -0.8, r-ear-scale-vert-incr: 0.051,
+  r-ear-shape-round: -0.011, r-ear-trans-forward: -0.759, r-ear-trans-up: 0.455, r-ear-wing-incr: 0.02,
+  r-eye-bag-height-incr: -0.215, r-eye-bag-out: 0.331, r-eye-corner1-up: 0.143, r-eye-corner2-up: 0.045,
+  r-eye-epicanthus-out: -0.007, r-eye-eyefold-angle-up: -0.21, r-eye-eyefold-up: 0.005, r-eye-height1-incr: 0.251,
+  r-eye-height3-incr: 0.585, r-eye-push1-out: 0.696, r-eye-push2-out: -0.125, r-eye-scale-incr: -0.663,
+  r-eye-trans-out: -0.618, r-eye-trans-up: -0.8, head-scale-vert-incr: -0.06, head-back-scale-depth-incr: -0.35,
+  head-angle-out: -0.15, forehead-scale-vert-incr: -0.18, stomach-pregnant-incr: 0.12, stomach-tone-incr: -0.1,
+  measure-waist-circ-incr: 0.42, measure-hips-circ-incr: -0.35, measure-underbust-circ-incr: 0.25, measure-bust-circ-incr: 0.2,
+  torso-scale-depth-incr: 0.45, torso-scale-horiz-incr: 0.65, buttocks-volume-incr: -0.8, measure-thigh-circ-incr: -0.42,
+  measure-calf-circ-incr: -0.48, l-lowerleg-muscle-incr: 0.08, r-lowerleg-muscle-incr: 0.08, measure-knee-circ-incr: 0.05,
+  measure-ankle-circ-incr: 0.12, l-foot-scale-incr: 0.12, r-foot-scale-incr: 0.12, l-foot-scale-horiz-incr: 0.25,
+  r-foot-scale-horiz-incr: 0.25, l-foot-scale-vert-incr: 0.1, r-foot-scale-vert-incr: 0.1, measure-upperarm-circ-incr: 0.14,
+  l-lowerarm-fat-incr: 0.25, r-lowerarm-fat-incr: 0.25, l-lowerarm-muscle-incr: 0.15, r-lowerarm-muscle-incr: 0.15,
+  measure-upperarm-length-incr: 0.6, measure-lowerarm-length-incr: 0.55, l-hand-scale-incr: 0.22, r-hand-scale-incr: 0.22,
+  l-hand-fingers-diameter-incr: 0.15, r-hand-fingers-diameter-incr: 0.15}
+export: {skin: '#ffffff', skin_albedo: ../assets/textures/harishankar/skin_albedo.jpg, skin_normal: ../assets/textures/harishankar/skin_normal.jpg,
+  skin_roughness: ../assets/textures/harishankar/skin_roughness.png, eyes: '#1e140e', ragdoll: true}
+outfit: {tshirt: '#4a3222', pants: '#2b4263'}

@@ -16,7 +16,7 @@ import numpy as np
 
 from .build import Rigged
 
-FLOAT, UINT16, UINT32 = 5126, 5123, 5125
+FLOAT, UINT8, UINT16, UINT32 = 5126, 5121, 5123, 5125
 ARRAY_BUFFER, ELEMENT_ARRAY_BUFFER = 34962, 34963
 
 
@@ -51,10 +51,12 @@ class _Buffer:
         self.views.append(v)
         return len(self.views) - 1
 
-    def accessor(self, a: np.ndarray, ctype: int, kind: str, target: int | None = None, bounds=False) -> int:
-        dtype = {FLOAT: np.float32, UINT16: np.uint16, UINT32: np.uint32}[ctype]
+    def accessor(self, a: np.ndarray, ctype: int, kind: str, target: int | None = None, bounds=False, normalized=False) -> int:
+        dtype = {FLOAT: np.float32, UINT8: np.uint8, UINT16: np.uint16, UINT32: np.uint32}[ctype]
         a = np.ascontiguousarray(a, dtype=dtype)
         acc = {"bufferView": self.view(a.tobytes(), target), "componentType": ctype, "count": len(a), "type": kind}
+        if normalized:
+            acc["normalized"] = True
         if bounds:
             acc["min"] = [float(m) for m in a.reshape(len(a), -1).min(0)]
             acc["max"] = [float(m) for m in a.reshape(len(a), -1).max(0)]
@@ -90,6 +92,32 @@ def write_glb(r: Rigged, path: str | Path, name: str = "human") -> int:
     for s in range(k // 4):
         attrs[f"JOINTS_{s}"] = b.accessor(r.joints[:, 4 * s : 4 * s + 4], UINT16, "VEC4", ARRAY_BUFFER)
         attrs[f"WEIGHTS_{s}"] = b.accessor(r.weights[:, 4 * s : 4 * s + 4], FLOAT, "VEC4", ARRAY_BUFFER)
+    extras = r.extras
+    if r.cloth is not None:
+        # cloth proxies (drape.py): per vertex, the nodes it follows; the nodes as accessors
+        # named in asset.extras.cloth
+        attrs["_CLOTH_NODES"] = b.accessor(r.cloth_nodes, UINT16, "VEC4", ARRAY_BUFFER)
+        w = np.round(np.asarray(r.cloth_weights) * 255)
+        w[:, 0] += (255 - w.sum(1)) * (w.sum(1) > 0)  # still sums to 1 once normalised
+        attrs["_CLOTH_WEIGHTS"] = b.accessor(w, UINT8, "VEC4", ARRAY_BUFFER, normalized=True)
+        c = r.cloth
+        extras = {**extras, "cloth": {
+            "version": 1,
+            "garments": c["garments"],
+            "nodes": len(c["position"]),
+            "position": b.accessor(c["position"], FLOAT, "VEC3"),
+            "tri": b.accessor(c["tri"], UINT32, "VEC3"),
+            "bary": b.accessor(c["bary"], FLOAT, "VEC3"),
+            "offset": b.accessor(c["offset"], FLOAT, "VEC3"),
+            "maxDistance": b.accessor(c["max_distance"], FLOAT, "SCALAR"),
+            "pull": b.accessor(c["pull"], FLOAT, "SCALAR"),
+            "backstop": b.accessor(c["backstop"], FLOAT, "SCALAR"),
+            "skinning": b.accessor(c["skinning"], FLOAT, "SCALAR"),
+            "joints": b.accessor(c["joints"], UINT16, "VEC4"),
+            "weights": b.accessor(c["weights"], FLOAT, "VEC4"),
+            "edges": b.accessor(c["edges"].ravel(), UINT32, "SCALAR"),
+            "bends": b.accessor(c["bends"].ravel(), UINT32, "SCALAR"),
+        }}
     targets = [{"POSITION": b.sparse_vec3(d)} for d in r.morphs]
 
     material_names = list(r.primitives)
@@ -137,6 +165,8 @@ def write_glb(r: Rigged, path: str | Path, name: str = "human") -> int:
         }
         if md.get("base_color_img"):
             pbr["baseColorTexture"] = {"index": add_texture(md["base_color_img"], md.get("base_color_mime", "image/png"))}
+        if md.get("roughness_img"):
+            pbr["metallicRoughnessTexture"] = {"index": add_texture(md["roughness_img"], md.get("roughness_mime", "image/png"))}
         mat: dict = {"name": m, "pbrMetallicRoughness": pbr}
         if md.get("normal_img"):
             mat["normalTexture"] = {
@@ -148,7 +178,7 @@ def write_glb(r: Rigged, path: str | Path, name: str = "human") -> int:
         materials.append(mat)
 
     gltf: dict = {
-        "asset": {"version": "2.0", "generator": "humangen", "extras": r.extras},
+        "asset": {"version": "2.0", "generator": "humangen", "extras": extras},
         "scene": 0,
         "scenes": [{"name": name, "nodes": [root, len(nodes) - 1]}],
         "nodes": nodes,

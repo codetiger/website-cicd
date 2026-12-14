@@ -34,6 +34,10 @@ class Export:
     skin: str = "#c58c6c"
     eyes: str = "#4a3424"  # iris
     ragdoll: bool = False  # add a Jolt ragdoll (parts, masses, joint limits from ragdoll.yaml) to the .glb; rig mixamo
+    skin_albedo: str | None = None  # path to skin base-color texture (PNG/JPEG), relative to person YAML
+    skin_normal: str | None = None  # optional path to skin normal map (PNG/JPEG)
+    skin_roughness: str | None = None  # optional path to skin roughness map (PNG/JPEG)
+    head_delta: str | None = None  # optional path to sparse face residual delta (.npz) fitted from a 3D scan
 
 
 @dataclasses.dataclass
@@ -155,8 +159,21 @@ def validate(path: str | Path, text: str, data: dict, lines: dict, space: ParamS
             error("export.ragdoll must be true or false", "export", k)
         elif k == "ragdoll" and v and rig != "mixamo":
             error("export.ragdoll needs `rig: mixamo` (ragdoll.yaml names Mixamo bones)", "export", k)
+        elif k in ("skin_albedo", "skin_normal", "skin_roughness", "head_delta"):
+            if v is not None and not isinstance(v, str):
+                error(f"export.{k} must be a file path string or null", "export", k)
+            elif isinstance(v, str):
+                tp = Path(v) if Path(v).is_absolute() else (path.parent / v)
+                if not tp.is_file():
+                    error(f"export.{k} file not found: {tp}", "export", k)
+                else:
+                    setattr(exp, k, v)
+            else:
+                setattr(exp, k, None)
         else:
             setattr(exp, k, v)
+    if exp.skin_albedo and "skin" not in raw:
+        exp.skin = "#ffffff"
 
     outfit = Outfit()
     raw_outfit = data.get("outfit") or {}

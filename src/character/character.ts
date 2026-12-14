@@ -6,6 +6,7 @@ import { ragdollOf, type RagdollData } from '../physics/ragdoll';
 import type { Viewer } from '../viewer/viewer';
 import { BehaviourController, type BehaviourMotions } from './controller';
 import { Face } from './face';
+import { clothOf, Garments } from './garment';
 import { motionsFor, type MotionsFile } from './motion';
 import { Personality } from './personality';
 import { Voice } from './voice';
@@ -33,6 +34,8 @@ export class CharacterView {
   /** The head part, and the eyes' centre in its body's frame (from the mesh's eye vertices at rest). */
   readonly head: number;
   readonly eyeOffset = new THREE.Vector3();
+  /** Its clothes as cloth, if the .glb has cloth proxies (otherwise they are skinned). */
+  garments: Garments | null = null;
 
   constructor(scene: THREE.Object3D, data: RagdollData) {
     this.root = scene;
@@ -118,7 +121,10 @@ export async function loadCharacter(url: string): Promise<CharacterView> {
   const gltf = await new GLTFLoader().loadAsync(url);
   const data = ragdollOf(gltf.parser.json.asset?.extras);
   if (!data) throw new Error(`${url} has no ragdoll (build it with export: { ragdoll: true })`);
-  return new CharacterView(gltf.scene, data);
+  const view = new CharacterView(gltf.scene, data);
+  const cloth = await clothOf(gltf.parser);
+  if (cloth) view.garments = new Garments(gltf.scene, cloth, data);
+  return view;
 }
 
 /**
@@ -160,7 +166,23 @@ export async function startSandbox(viewer: Viewer, interactions: Interactions) {
   const { physics, sound } = interactions;
   const view = await loadCharacter(`${import.meta.env.BASE_URL}humans/${DEFAULT_CHARACTER}.glb`);
   viewer.addDynamic(view.root);
-  physics.onCharacterMoved = () => view.update(physics);
+  physics.onCharacterMoved = () => {
+    view.update(physics);
+    view.garments?.wake();
+  };
+  // the clothes, after the room's frame has posed the body
+  const garments = view.garments;
+  if (garments) {
+    garments.partPose = (part, p, q) => physics.characterPose(part, p, q);
+    Object.assign(window, { buddyCloth: garments });
+    const roomFrame = viewer.onFrame;
+    viewer.onFrame = (dt) => {
+      const room = roomFrame?.(dt) ?? false;
+      if (!garments.update(dt)) return room;
+      viewer.invalidateShadows();
+      return true;
+    };
+  }
   while (!physics.ready) await new Promise((r) => setTimeout(r, 100));
   const mode = new URLSearchParams(location.search).get('character');
   const controller = mode === 'limp' ? undefined : new BehaviourController(mode === 'procedural' ? {} : await loadMotions(DEFAULT_CHARACTER, view.data));
@@ -209,7 +231,10 @@ export async function startSandbox(viewer: Viewer, interactions: Interactions) {
       return true;
     };
   }
-  const spawn = () => physics.setCharacter({ data: view.data, spawn: standInFront(viewer.camera, (at) => physics.canStand(at)), hint: 'Harishankar', controller });
+  const spawn = () => {
+    physics.setCharacter({ data: view.data, spawn: standInFront(viewer.camera, (at) => physics.canStand(at)), hint: 'Harishankar', controller });
+    view.garments?.reset();
+  };
   spawn();
   viewer.requestRender();
   window.addEventListener('keydown', (e) => {

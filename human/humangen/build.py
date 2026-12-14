@@ -13,9 +13,12 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
+import io
 import json
+from pathlib import Path
 
 import numpy as np
+from PIL import Image
 import torch
 
 from .config import Person
@@ -67,6 +70,9 @@ class Rigged:
     vertex_source: np.ndarray  # (V,) Anny vertex each glTF vertex comes from
     reference: np.ndarray  # (V, 3) Anny's own posed vertices, for checking the skinning
     extras: dict
+    cloth: dict | None = None  # the garments' cloth proxies (drape.py)
+    cloth_nodes: np.ndarray | None = None  # (V, 4) proxy nodes each vertex follows (garments only)
+    cloth_weights: np.ndarray | None = None  # (V, 4)
 
 
 def srgb_to_linear(hex_color: str) -> tuple[float, float, float]:
@@ -90,6 +96,27 @@ def face_materials(model) -> np.ndarray:
     for part, name in PART_MATERIALS.items():
         mat[get_face_segmentation_mask(model, [part]).cpu().numpy()] = name
     return mat
+
+
+def _mime_for(path: Path) -> str:
+    return "image/jpeg" if path.suffix.lower() in (".jpg", ".jpeg") else "image/png"
+
+
+def _resolve_tex(person_path: Path, rel: str) -> Path:
+    p = Path(rel)
+    return p if p.is_absolute() else (person_path.parent / p)
+
+
+def _pack_roughness(raw_path: Path) -> tuple[bytes, str]:
+    """Ensure roughness map is RGB with roughness in G and metallic=0 in B (glTF 2.0)."""
+    img = Image.open(raw_path)
+    if img.mode in ("RGB", "RGBA"):
+        return raw_path.read_bytes(), _mime_for(raw_path)
+    g = np.asarray(img.convert("L"), dtype=np.uint8)
+    rgb = np.stack([np.full_like(g, 255), g, np.zeros_like(g)], axis=-1)
+    buf = io.BytesIO()
+    Image.fromarray(rgb).save(buf, format="PNG", optimize=True)
+    return buf.getvalue(), "image/png"
 
 
 def build(person: Person) -> Rigged:
@@ -127,6 +154,15 @@ def build(person: Person) -> Rigged:
         return p @ AXES.T + shift
 
     v_rest = points(rest[0])
+    extra_hashes: list[str] = []
+    if person.export.head_delta:
+        dp = _resolve_tex(person.path, person.export.head_delta)
+        raw_d = dp.read_bytes()
+        extra_hashes.append(hashlib.sha256(raw_d).hexdigest()[:16])
+        with np.load(io.BytesIO(raw_d)) as npz:
+            d_idx = npz["indices"].astype(np.int64)
+            d_val = npz["deltas"].astype(np.float64)
+            v_rest[d_idx] += d_val
     faces = model.faces.cpu().numpy()
     uv_faces = model.face_texture_coordinate_indices.cpu().numpy()
     uv = model.texture_coordinates.cpu().numpy()
@@ -139,18 +175,44 @@ def build(person: Person) -> Rigged:
 
     normals = vertex_normals(v_rest, faces)[src]  # smooth across seams
 
+    skin_mat: dict = {"color": srgb_to_linear(person.export.skin), "rough": 0.6, "metal": 0.0}
+    tex_hashes: list[str] = []
+    if person.export.skin_albedo:
+        p = _resolve_tex(person.path, person.export.skin_albedo)
+        raw_bytes = p.read_bytes()
+        skin_mat["base_color_img"] = raw_bytes
+        skin_mat["base_color_mime"] = _mime_for(p)
+        tex_hashes.append(hashlib.sha256(raw_bytes).hexdigest()[:16])
+    if person.export.skin_normal:
+        p = _resolve_tex(person.path, person.export.skin_normal)
+        raw_bytes = p.read_bytes()
+        skin_mat["normal_img"] = raw_bytes
+        skin_mat["normal_mime"] = _mime_for(p)
+        skin_mat["normal_scale"] = 0.45
+        tex_hashes.append(hashlib.sha256(raw_bytes).hexdigest()[:16])
+    if person.export.skin_roughness:
+        p = _resolve_tex(person.path, person.export.skin_roughness)
+        raw_bytes, mime = _pack_roughness(p)
+        skin_mat["roughness_img"] = raw_bytes
+        skin_mat["roughness_mime"] = mime
+        skin_mat["rough"] = 1.0  # glTF multiplies roughnessFactor * texture.g
+        tex_hashes.append(hashlib.sha256(raw_bytes).hexdigest()[:16])
+
     materials = {
-        "skin": {"color": srgb_to_linear(person.export.skin), "rough": 0.6, "metal": 0.0},
-        "eye": {"color": srgb_to_linear("#eeeae4"), "rough": 0.08, "metal": 0.0},
+        "skin": skin_mat,
+        "eye": {
+            "color": (1.0, 1.0, 1.0),
+            "rough": 0.06,
+            "metal": 0.0,
+            "base_color_img": _eye_texture_png(person.export.eyes),
+            "base_color_mime": "image/png",
+        },
         "cavity": {"color": srgb_to_linear("#2a1414"), "rough": 0.8, "metal": 0.0},
         "tongue": {"color": srgb_to_linear("#a85858"), "rough": 0.45, "metal": 0.0},
     }
     fmat = face_materials(model)
     primitives = {m: tri[fmat == m] for m in materials if (fmat == m).any()}
     colors = np.ones((len(src), 3))
-    colors[_iris(v_rest, faces, fmat, model)[src]] = srgb_to_linear(person.export.eyes)
-    pupil = _iris(v_rest, faces, fmat, model, degrees=9)[src]
-    colors[pupil] = 0.004
 
     # Skin weights: the k strongest of Anny's 9 influences, renormalised.
     k = person.export.influences
@@ -177,7 +239,7 @@ def build(person: Person) -> Rigged:
 
     report = measurements(model, out["rest_vertices"][0], heads, person.rig)
     report["skin_weight_dropped_max"] = round(dropped, 4)
-    seed = [anny_version(), person.seed_text]
+    seed = [anny_version(), person.seed_text, *extra_hashes, *tex_hashes]
     ragdoll = None
     if person.export.ragdoll:
         from .ragdoll import build_ragdoll, load_table
@@ -198,15 +260,18 @@ def build(person: Person) -> Rigged:
 
     positions = v_rest[src]
     uvs = np.stack([uv[uv_src, 0], 1 - uv[uv_src, 1]], 1)
+    if "eye" in primitives:
+        _remap_eye_uvs(positions, primitives["eye"], uvs)
     j_out = joints[src]
     w_out = weights[src]
     ref_out = points(posed_vertices)[src]
     v_src = src
 
+    cloth = cloth_nodes = cloth_weights = None
     if person.outfit.tshirt or person.outfit.pants:
         from .clothing import build_outfit
 
-        garments, culled = build_outfit(
+        garments = build_outfit(
             v_rest,
             w_all,
             i_all,
@@ -217,12 +282,6 @@ def build(person: Person) -> Rigged:
             pants_color=person.outfit.pants,
         )
         extras["licence"] += "; clothes: fitted from assets/clothes/t-shirt-jeans"
-        # Cull covered interior skin triangles so body skin never pokes through garments
-        if "skin" in primitives and culled.any():
-            skin_tri = primitives["skin"]
-            keep = ~culled[src[skin_tri]].all(axis=1)
-            primitives["skin"] = skin_tri[keep]
-
         # Append each garment's vertices, skin weights, and primitive indices
         for g in garments:
             base_idx = len(positions)
@@ -238,6 +297,19 @@ def build(person: Person) -> Rigged:
                 deltas = np.concatenate([deltas, np.zeros((len(deltas), len(g.positions), 3), dtype=deltas.dtype)], axis=1)
             v_src = np.concatenate([v_src, np.full(len(g.positions), -1, dtype=v_src.dtype)])
             ref_out = np.vstack([ref_out, g.positions])
+
+        # The room simulates the garments as cloth (drape.py); skin they cover is culled
+        from .drape import layer_garments, make_cloth
+
+        garment_faces = {g.name: primitives[g.name].astype(np.int64) for g in garments}
+        positions = layer_garments(positions, normals, primitives["skin"].astype(np.int64), garment_faces)
+        ref_out = ref_out.copy()
+        ref_out[len(ref_out) - sum(len(g.positions) for g in garments) :] = positions[len(positions) - sum(len(g.positions) for g in garments) :]
+        cloth, cloth_nodes, cloth_weights, culled = make_cloth(
+            positions, normals, j_out, w_out, len(model.bone_labels), primitives["skin"].astype(np.int64), garment_faces,
+            list(model.bone_labels),
+        )
+        primitives["skin"] = primitives["skin"][~culled]
 
     return Rigged(
         positions=positions,
@@ -259,24 +331,92 @@ def build(person: Person) -> Rigged:
         vertex_source=v_src,
         reference=ref_out,
         extras=extras,
+        cloth=cloth,
+        cloth_nodes=cloth_nodes,
+        cloth_weights=cloth_weights,
     )
 
 
-def _iris(v: np.ndarray, faces: np.ndarray, fmat: np.ndarray, model, degrees: float = 24) -> np.ndarray:
-    """Vertices of each eyeball within `degrees` of its front pole (Anny's -y, glTF +z)."""
-    mask = np.zeros(len(v), dtype=bool)
-    eye_v = np.unique(faces[fmat == "eye"])
+def _remap_eye_uvs(positions: np.ndarray, eye_faces: np.ndarray, uvs: np.ndarray) -> None:
+    """Project each eyeball's vertices onto a clean front-centered [0, 1]^2 UV disc for crisp iris texturing."""
+    eye_v = np.unique(eye_faces)
     if len(eye_v) == 0:
-        return mask
-    for side in (eye_v[v[eye_v, 0] > 0], eye_v[v[eye_v, 0] <= 0]):
+        return
+    for side in (eye_v[positions[eye_v, 0] > 0], eye_v[positions[eye_v, 0] <= 0]):
         if len(side) == 0:
             continue
-        p = v[side]
-        centre = (p.min(0) + p.max(0)) / 2
+        p = positions[side]
+        # Center the UV disc on the front pole (+z) of the eyeball, shifted slightly down to the visible pupil center
+        centre = 0.5 * (p.min(0) + p.max(0))
         d = p - centre
-        cos = d[:, 2] / np.maximum(np.linalg.norm(d, axis=1), 1e-12)
-        mask[side[cos > np.cos(np.radians(degrees))]] = True
-    return mask
+        rad = np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-8)
+        dn = d / rad
+        # Offset slightly (-0.14 in y) so the iris centers naturally in the eyelid opening
+        u = np.clip(0.5 + dn[:, 0] * 0.48, 0.01, 0.99)
+        v = np.clip(0.5 - (dn[:, 1] + 0.14) * 0.48, 0.01, 0.99)
+        uvs[side, 0] = u
+        uvs[side, 1] = v
+
+
+def _eye_texture_png(iris_hex: str, size: int = 256) -> bytes:
+    """Generate a crisp procedural eyeball texture (sclera, limbal ring, fibrous iris, pupil) in sRGB PNG."""
+    iris_srgb = np.array([int(iris_hex[i : i + 2], 16) for i in (1, 3, 5)], dtype=np.float32) / 255.0
+    # Rich deep iris tone with subtle radial brown fibers (not washed-out light brown)
+    iris_mid = np.clip(iris_srgb * 1.12 + np.array([0.035, 0.018, 0.009], dtype=np.float32), 0.03, 0.70)
+    iris_inner = np.clip(iris_mid * 1.30 + np.array([0.035, 0.018, 0.006], dtype=np.float32), 0.04, 0.78)
+    limbal_col = np.clip(iris_srgb * 0.40, 0.012, 0.10)
+
+    yy, xx = np.mgrid[0:size, 0:size].astype(np.float32)
+    nx = (xx / (size - 1.0)) * 2.0 - 1.0  # -1..1
+    ny = (yy / (size - 1.0)) * 2.0 - 1.0
+    r = np.sqrt(nx * nx + ny * ny)
+    theta = np.arctan2(ny, nx)
+
+    # Natural off-white sclera with gentle peripheral warm-pink tint & subtle upper-lid shadow
+    sclera_base = np.array([0.90, 0.875, 0.85], dtype=np.float32)
+    edge_pink = np.clip((r - 0.58) / 0.38, 0.0, 1.0)
+    img = np.broadcast_to(sclera_base[None, None, :], (size, size, 3)).copy()
+    img[..., 0] *= 1.0 - 0.03 * edge_pink
+    img[..., 1] *= 1.0 - 0.11 * edge_pink
+    img[..., 2] *= 1.0 - 0.13 * edge_pink
+    # Soft upper-eyelid ambient occlusion across the top of the sclera
+    top_ao = np.clip((-ny - 0.22) / 0.45, 0.0, 1.0) * 0.22
+    img *= 1.0 - top_ao[..., None]
+
+    # Full natural iris size (~0.63 in [-1, 1]) so top tucks under upper lid & bottom kisses lower lid
+    r_iris = 0.63
+    r_pupil = 0.27
+
+    # Radial fibrous stroma pattern inside the iris
+    fibers = (
+        0.50
+        + 0.22 * np.sin(theta * 36.0 + r * 8.0)
+        + 0.16 * np.sin(theta * 64.0 - r * 14.0)
+        + 0.12 * np.cos(theta * 19.0 + 1.3)
+    )
+    fibers = np.clip(fibers, 0.0, 1.0)
+    # Inner collarette ring around pupil
+    collarette = np.exp(-0.5 * ((r - (r_pupil + 0.065)) / 0.045) ** 2)
+    iris_col = (
+        iris_mid[None, None, :] * (0.72 + 0.52 * fibers[..., None])
+        + (iris_inner - iris_mid)[None, None, :] * (0.65 * collarette[..., None])
+    )
+    # Dark limbal ring at outer edge of iris
+    limbal = np.clip((r - (r_iris - 0.055)) / 0.050, 0.0, 1.0)
+    iris_col = iris_col * (1.0 - 0.72 * limbal[..., None]) + limbal_col[None, None, :] * (0.72 * limbal[..., None])
+
+    # Composite iris onto sclera with soft 1.5-px anti-aliased limbal edge
+    iris_alpha = np.clip((r_iris - r) / 0.022, 0.0, 1.0)
+    img = img * (1.0 - iris_alpha[..., None]) + np.clip(iris_col, 0.0, 1.0) * iris_alpha[..., None]
+
+    # Crisp black pupil in center
+    pupil_alpha = np.clip((r_pupil - r) / 0.016, 0.0, 1.0)
+    pupil_col = np.array([0.018, 0.016, 0.018], dtype=np.float32)
+    img = img * (1.0 - pupil_alpha[..., None]) + pupil_col[None, None, :] * pupil_alpha[..., None]
+
+    buf = io.BytesIO()
+    Image.fromarray(np.clip(img * 255.0, 0, 255).astype(np.uint8)).save(buf, format="PNG", optimize=True)
+    return buf.getvalue()
 
 
 def measurements(model, rest_vertices: torch.Tensor, heads: np.ndarray, rig: str) -> dict:

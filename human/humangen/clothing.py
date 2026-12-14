@@ -2,8 +2,8 @@
 
 Fits MakeHuman Community `.mhclo` clothing assets (`tshirt/` and `jeans/` under
 `human/assets/clothes/`) onto any Anny/MakeHuman body shape using exact barycentric
-bindings, axis scaling (`x_scale`, `y_scale`, `z_scale`), bone weight transfer,
-and native `delete_verts` body culling.
+bindings, axis scaling (`x_scale`, `y_scale`, `z_scale`) and bone weight transfer. The
+room moves them as cloth and the skin they cover is culled: see drape.py.
 """
 from __future__ import annotations
 
@@ -230,7 +230,7 @@ def _fit_mhclo_garment(
     k: int,
     material: dict,
     extra_offset_m: float = 0.0,
-) -> tuple[GarmentMesh, np.ndarray]:
+) -> GarmentMesh:
     """Fit a MakeHuman .obj + .mhclo garment onto `body_v` (glTF metres) and transfer skinning weights."""
     n_v, obj_uvs, tri_v, tri_vt = _load_obj(obj_path)
     clo = _load_mhclo(mhclo_path)
@@ -312,21 +312,6 @@ def _fit_mhclo_garment(
     col_out = np.ones((len(v_src), 3), dtype=np.float32)
     joints_out, weights_out = _top_k_weights(fitted_w[v_src], k)
 
-    # Build clean interior body culling mask so covered skin never pokes through while openings stay intact
-    culled = np.zeros(len(body_v), dtype=bool)
-    for mh_i in clo.delete_verts:
-        if mh_i in mh_to_anny:
-            culled[mh_to_anny[mh_i]] = True
-
-    y_lo = float(np.percentile(fitted_v[:, 1], 1))
-    y_hi = float(np.percentile(fitted_v[:, 1], 99))
-    if name == "tshirt":
-        # Cull covered torso interior (leaving 4.5 cm margin at collar, 4 cm at bottom hem, and leaving arms/sleeves intact)
-        culled |= (body_v[:, 1] > y_lo + 0.040) & (body_v[:, 1] < y_hi - 0.055) & (np.abs(body_v[:, 0]) < 0.24)
-    elif name == "pants":
-        # Cull covered pelvis & legs interior (leaving 6 cm safety margin above ankle hems so feet/ankles never show a gap)
-        culled |= (body_v[:, 1] > y_lo + 0.060) & (body_v[:, 1] < y_hi - 0.030) & (np.abs(body_v[:, 0]) < 0.34)
-
     garment = GarmentMesh(
         name=name,
         positions=pos_out,
@@ -338,7 +323,7 @@ def _fit_mhclo_garment(
         weights=weights_out,
         material=material,
     )
-    return garment, culled
+    return garment
 
 
 def build_outfit(
@@ -350,16 +335,15 @@ def build_outfit(
     k: int,
     tshirt_color: str | None = None,
     pants_color: str | None = None,
-) -> tuple[list[GarmentMesh], np.ndarray]:
-    """Fit requested standard .mhclo garments and return (garments, culled_body_vertex_mask)."""
+) -> list[GarmentMesh]:
+    """Fit the requested .mhclo garments. The skin they cover is culled later (drape.py)."""
     if not tshirt_color and not pants_color:
-        return [], np.zeros(len(body_v), dtype=bool)
+        return []
 
     w_dense = np.zeros((len(body_v), n_bones), dtype=np.float64)
     np.put_along_axis(w_dense, i_all, w_all, axis=1)
 
     garments: list[GarmentMesh] = []
-    culled = np.zeros(len(body_v), dtype=bool)
 
     if tshirt_color:
         ts_dir = ASSETS_DIR / "tshirt"
@@ -374,7 +358,7 @@ def build_outfit(
             "normal_scale": 0.75,
             "double_sided": True,
         }
-        g, mask = _fit_mhclo_garment(
+        g = _fit_mhclo_garment(
             "tshirt",
             ts_dir / "tshirt.obj",
             ts_dir / "tshirt.mhclo",
@@ -386,7 +370,6 @@ def build_outfit(
             extra_offset_m=0.0,
         )
         garments.append(g)
-        culled |= mask
 
     if pants_color:
         jn_dir = ASSETS_DIR / "jeans"
@@ -399,9 +382,9 @@ def build_outfit(
             "normal_img": (jn_dir / "jeans_normal.jpg").read_bytes(),
             "normal_mime": "image/jpeg",
             "normal_scale": 0.75,
-            "double_sided": True,
+            "double_sided": False,  # a closed shell (outer and inner layer): double-sided, the layers z-fight
         }
-        g, mask = _fit_mhclo_garment(
+        g = _fit_mhclo_garment(
             "pants",
             jn_dir / "jeans.obj",
             jn_dir / "jeans.mhclo",
@@ -413,6 +396,5 @@ def build_outfit(
             extra_offset_m=0.0,
         )
         garments.append(g)
-        culled |= mask
 
-    return garments, culled
+    return garments

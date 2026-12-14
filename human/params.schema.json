@@ -3448,6 +3448,34 @@
     "ragdoll": {
      "type": "boolean",
      "description": "add a Jolt ragdoll from ragdoll.yaml (rig mixamo)"
+    },
+    "skin_albedo": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "description": "path to skin base-color texture (PNG/JPEG), relative to person YAML"
+    },
+    "skin_normal": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "description": "optional path to skin normal map (PNG/JPEG)"
+    },
+    "skin_roughness": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "description": "optional path to skin roughness map (PNG/JPEG)"
+    },
+    "head_delta": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "description": "optional path to sparse face residual delta (.npz) from fit-scan"
     }
    }
   },
