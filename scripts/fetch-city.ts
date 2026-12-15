@@ -1,11 +1,16 @@
 /**
- * Fetches OpenStreetMap data around Jones Blazia (12.94955° N, 80.19012° E)
- * and compiles a compact static JSON (`public/city-exterior.json`) in the
- * room's local meter coordinate system (+x East, -x West, -z North, +z South).
+ * Compiles a compact static city exterior JSON (`public/city-exterior.json`)
+ * in the room's local meter coordinate system (+x East, -x West, -z North, +z South)
+ * anchored at Bedroom 1 NW corner of Flat A1302, Jones Blazia (12.94955° N, 80.19012° E).
+ *
+ * Data sources:
+ *   - Buildings: Overture Maps GeoJSON (Microsoft ML + Google Open Buildings + OSM)
+ *     when `--overture <path>` is passed (falls back to OSM buildings otherwise).
+ *   - Roads, flyover, lakes, parks: OpenStreetMap API v0.6 (or `--osm <path>`).
  *
  * Usage:
- *   npx tsx scripts/fetch-city.ts                  # fetches live from OSM API v0.6
- *   npx tsx scripts/fetch-city.ts /tmp/osm.json    # compiles from cached OSM JSON
+ *   npx tsx scripts/fetch-city.ts --osm /tmp/osm_jones.json --overture /tmp/overture_buildings.geojson
+ *   npx tsx scripts/fetch-city.ts   # fetches live OSM (buildings + roads + water)
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -27,6 +32,43 @@ const METERS_PER_DEG_LON = 111320 * Math.cos((ANCHOR_LAT * Math.PI) / 180);
 
 // Exclude Jones Blazia Block A's own handcrafted tower footprint in exterior.ts
 const OWN_BLOCK_BOUNDS = { x0: -5, x1: 24, z0: -15, z1: 40 };
+
+/**
+ * Height & color overrides for prominent foreground landmarks whose exact floor
+ * counts are known but untagged in OSM/Overture.
+ */
+interface LandmarkOverride {
+  label: string;
+  cx: number;
+  cz: number;
+  radius: number;
+  minArea?: number;
+  height: number;
+  colorIndex?: number;
+}
+
+const LANDMARK_OVERRIDES: LandmarkOverride[] = [
+  {
+    // Kauvery Hospital (200ft Radial Road, Kovilambakkam) — Ground + 12 floors, opposite Radial Road (visible through W2)
+    label: 'Kauvery Hospital',
+    cx: -46,
+    cz: 154,
+    radius: 30,
+    minArea: 600,
+    height: 42.0,
+    colorIndex: 6, // crisp blue-grey / white hospital facade
+  },
+  {
+    // Tall residential tower due West along Radial Road corridor (DRA 90 Degrees — Stilt + 11 floors, visible through W1)
+    label: 'DRA 90 Degrees',
+    cx: -195,
+    cz: -3,
+    radius: 35,
+    minArea: 500,
+    height: 36.5,
+    colorIndex: 4, // clean off-white / modern facade
+  },
+];
 
 interface OsmNode {
   type: 'node';
@@ -53,8 +95,28 @@ interface OsmResponse {
   elements: Array<OsmNode | OsmWay | OsmRelation>;
 }
 
+interface GeoJsonFeature {
+  type: 'Feature';
+  id?: string | number;
+  properties?: {
+    height?: number | null;
+    num_floors?: number | null;
+    class?: string | null;
+    subtype?: string | null;
+    names?: { primary?: string | null } | null;
+  };
+  geometry:
+    | { type: 'Polygon'; coordinates: number[][][] }
+    | { type: 'MultiPolygon'; coordinates: number[][][][] };
+}
+
+interface GeoJsonCollection {
+  type: 'FeatureCollection';
+  features: GeoJsonFeature[];
+}
+
 export interface CityBuilding {
-  /** Flat [x0, z0, x1, z1, ...] footprint in meters (CCW or CW, unclosed). */
+  /** Flat [x0, z0, x1, z1, ...] footprint in meters (unclosed). */
   p: number[];
   /** Extrusion height in meters. */
   h: number;
@@ -69,7 +131,7 @@ export interface CityRoad {
   p: number[];
   /** Half-width in meters. */
   w: number;
-  /** Kind: 0 = primary/arterial, 1 = secondary/tertiary, 2 = residential/service, 3 = flyover/bridge. */
+  /** Kind: 0 = primary/arterial, 1 = secondary/tertiary, 2 = residential/service, 3 = flyover deck, 4 = flyover ramp (ground->deck). */
   k: number;
 }
 
@@ -190,58 +252,40 @@ function stitchOuterRings(
 }
 
 function estimateHeight(
-  id: number,
+  seed: number,
   area: number,
-  tags: Record<string, string>,
+  btype: string,
   cx: number,
   cz: number,
+  explicitHeight?: number | null,
+  explicitFloors?: number | null,
 ): number {
-  if (tags.height) {
-    const parsed = parseFloat(tags.height);
-    if (Number.isFinite(parsed) && parsed >= 2.5 && parsed <= 120) return round1(parsed);
+  if (explicitHeight != null && Number.isFinite(explicitHeight) && explicitHeight >= 2.5 && explicitHeight <= 120) {
+    return round1(explicitHeight);
   }
-  if (tags['building:levels']) {
-    const levels = parseFloat(tags['building:levels']);
-    if (Number.isFinite(levels) && levels >= 1 && levels <= 40) return round1(levels * 3.1 + 1.0);
+  if (explicitFloors != null && Number.isFinite(explicitFloors) && explicitFloors >= 1 && explicitFloors <= 40) {
+    return round1(explicitFloors * 3.1 + 1.0);
   }
 
-  const r = hash01(id * 0.137 + 11.3);
-  const btype = (tags.building ?? '').toLowerCase();
-  const amenity = (tags.amenity ?? '').toLowerCase();
+  const r = hash01(seed * 0.137 + 11.3);
+  const t = btype.toLowerCase();
 
-  // Near 200ft Radial Road (z ~ 85) or Medavakkam Main Road (x ~ -470) tends to have taller commercial/apartments
+  // Near 200ft Radial Road (z ~ 88) or Medavakkam Main Road (x ~ -470) tends to have taller commercial/apartments
   const nearRadial = Math.abs(cz - 88) < 75 && cx > -600 && cx < 120;
   const nearMedavakkam = Math.abs(cx + 470) < 60;
 
-  if (btype === 'apartments' || amenity === 'hospital') {
-    return round1(14 + r * 14); // 5-9 floors
-  }
-  if (btype === 'commercial' || btype === 'retail' || btype === 'office' || btype === 'hotel') {
-    return round1(10 + r * 10); // 3-6 floors
-  }
-  if (btype === 'school' || btype === 'college' || btype === 'public') {
-    return round1(9 + r * 5);
-  }
-  if (btype === 'industrial' || btype === 'warehouse') {
-    return round1(7 + r * 4);
-  }
-  if (btype === 'shed' || btype === 'garage' || btype === 'hut' || area < 35) {
-    return round1(3.4 + r * 1.4);
-  }
+  if (t === 'apartments' || t === 'hospital') return round1(15 + r * 14);
+  if (t === 'commercial' || t === 'retail' || t === 'office' || t === 'hotel') return round1(10 + r * 10);
+  if (t === 'school' || t === 'college' || t === 'public') return round1(9 + r * 5);
+  if (t === 'industrial' || t === 'warehouse') return round1(7 + r * 4);
+  if (t === 'shed' || t === 'garage' || t === 'hut' || area < 35) return round1(3.4 + r * 1.4);
 
-  // Footprint-area heuristic tuned for South Chennai (Kovilambakkam / Keelkattalai)
   let base: number;
-  if (area > 1200) {
-    base = 16 + r * 15; // Large apartment / commercial block (5-10 floors)
-  } else if (area > 550) {
-    base = 11 + r * 9; // Mid-rise apartment / complex (4-6 floors)
-  } else if (area > 220) {
-    base = 8.5 + r * 5.5; // 3-4 floor residential / small apartment
-  } else if (area > 95) {
-    base = 6.5 + r * 4.5; // 2-3 floor house
-  } else {
-    base = 4.2 + r * 3.8; // 1-2 floor house
-  }
+  if (area > 1200) base = 16 + r * 15;
+  else if (area > 550) base = 11 + r * 9;
+  else if (area > 220) base = 8.5 + r * 5.5;
+  else if (area > 95) base = 6.5 + r * 4.5;
+  else base = 4.2 + r * 3.8;
 
   if ((nearRadial || nearMedavakkam) && area > 140) {
     base += 3.0 + r * 3.5;
@@ -252,13 +296,11 @@ function estimateHeight(
 function classifyRoad(tags: Record<string, string>): { w: number; k: number } | null {
   const hw = tags.highway;
   if (!hw) return null;
-  const isFlyover =
-    tags.bridge === 'yes' ||
-    tags.layer === '1' ||
-    (tags.name != null && tags.name.toLowerCase().includes('flyover'));
-
-  if (isFlyover && (hw === 'primary' || hw === 'trunk' || hw === 'secondary')) {
-    return { w: 7.5, k: 3 };
+  const isNamedFlyover = tags.name != null && tags.name.toLowerCase().includes('flyover');
+  if (isNamedFlyover && (hw === 'primary' || hw === 'trunk' || hw === 'secondary')) {
+    // Elevated deck has bridge=yes / layer=1; approach ramps connect ground to deck
+    const isDeck = tags.bridge === 'yes' || tags.layer === '1';
+    return { w: 7.5, k: isDeck ? 3 : 4 };
   }
   switch (hw) {
     case 'motorway':
@@ -283,6 +325,18 @@ function classifyRoad(tags: Record<string, string>): { w: number; k: number } | 
   }
 }
 
+function parseArgs(): { osmPath?: string; overturePath?: string } {
+  const args = process.argv.slice(2);
+  let osmPath: string | undefined;
+  let overturePath: string | undefined;
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === '--osm' && args[i + 1]) osmPath = args[++i];
+    else if (args[i] === '--overture' && args[i + 1]) overturePath = args[++i];
+    else if (!args[i].startsWith('--') && !osmPath) osmPath = args[i];
+  }
+  return { osmPath, overturePath };
+}
+
 async function loadOsm(inputPath?: string): Promise<OsmResponse> {
   if (inputPath) {
     console.log(`Reading cached OSM JSON from ${inputPath}...`);
@@ -296,15 +350,13 @@ async function loadOsm(inputPath?: string): Promise<OsmResponse> {
       Accept: 'application/json',
     },
   });
-  if (!res.ok) {
-    throw new Error(`OSM API returned ${res.status} ${res.statusText}`);
-  }
+  if (!res.ok) throw new Error(`OSM API returned ${res.status} ${res.statusText}`);
   return (await res.json()) as OsmResponse;
 }
 
 async function main() {
-  const inputPath = process.argv[2];
-  const osm = await loadOsm(inputPath);
+  const { osmPath, overturePath } = parseArgs();
+  const osm = await loadOsm(osmPath);
 
   const nodesById = new Map<number, [number, number]>();
   const waysById = new Map<number, OsmWay>();
@@ -312,14 +364,11 @@ async function main() {
   const relations: OsmRelation[] = [];
 
   for (const el of osm.elements) {
-    if (el.type === 'node') {
-      nodesById.set(el.id, toXZ(el.lat, el.lon));
-    } else if (el.type === 'way') {
+    if (el.type === 'node') nodesById.set(el.id, toXZ(el.lat, el.lon));
+    else if (el.type === 'way') {
       waysById.set(el.id, el);
       ways.push(el);
-    } else if (el.type === 'relation') {
-      relations.push(el);
-    }
+    } else if (el.type === 'relation') relations.push(el);
   }
 
   const buildings: CityBuilding[] = [];
@@ -327,11 +376,17 @@ async function main() {
   const waters: number[][] = [];
   const greens: number[][] = [];
 
-  const pushBuilding = (id: number, rawPts: Array<[number, number]>, tags: Record<string, string>) => {
-    const pts = simplifyRing(rawPts, 0.7);
+  const pushBuilding = (
+    seed: number,
+    rawPts: Array<[number, number]>,
+    btype: string,
+    explicitH?: number | null,
+    explicitFloors?: number | null,
+  ) => {
+    const pts = simplifyRing(rawPts, 0.75);
     if (pts.length < 3) return;
     const area = polygonArea(pts);
-    if (area < 14) return;
+    if (area < 16) return;
 
     let sx = 0;
     let sz = 0;
@@ -352,15 +407,26 @@ async function main() {
       return;
     }
 
-    // Keep mostly West/SW/NW visible area + modest East buffer
+    // Keep West/SW/NW visible area + modest East buffer
     if (cx > 180 || cx < -1120 || Math.abs(cz) > 880) return;
 
-    const h = estimateHeight(id, area, tags, cx, cz);
+    let h = estimateHeight(seed, area, btype, cx, cz, explicitH, explicitFloors);
+    let c = Math.floor(hash01(seed * 0.71 + 3.1) * 8);
+
+    // Apply foreground landmark height/color overrides
+    for (const lm of LANDMARK_OVERRIDES) {
+      if (Math.hypot(cx - lm.cx, cz - lm.cz) <= lm.radius && area >= (lm.minArea ?? 0)) {
+        h = lm.height;
+        if (lm.colorIndex != null) c = lm.colorIndex;
+        console.log(`  Matched landmark override "${lm.label}" at (${round1(cx)}, ${round1(cz)}), area=${Math.round(area)}m² -> h=${h}m`);
+        break;
+      }
+    }
+
     const dist = Math.hypot(cx, cz);
-    const c = Math.floor(hash01(id * 0.71 + 3.1) * 8);
     let r = 0;
     if (dist < 420 && area > 55 && h >= 6) {
-      r = hash01(id * 1.37 + 9.2) > 0.45 ? 2 : 1;
+      r = hash01(seed * 1.37 + 9.2) > 0.45 ? 2 : 1;
     } else if (dist < 650 && area > 120) {
       r = 1;
     }
@@ -368,18 +434,47 @@ async function main() {
     buildings.push({ p: flatten(pts), h, c, r });
   };
 
+  // Prefer Overture Maps buildings (Microsoft ML + Google Open Buildings + OSM) when provided
+  if (overturePath) {
+    console.log(`Reading Overture Maps buildings from ${overturePath}...`);
+    const gj = JSON.parse(fs.readFileSync(overturePath, 'utf8')) as GeoJsonCollection;
+    let idx = 1;
+    for (const feat of gj.features) {
+      const props = feat.properties ?? {};
+      const btype = props.class ?? props.subtype ?? '';
+      const rings: number[][][] =
+        feat.geometry.type === 'Polygon'
+          ? [feat.geometry.coordinates[0]]
+          : feat.geometry.type === 'MultiPolygon'
+            ? feat.geometry.coordinates.map((poly) => poly[0])
+            : [];
+      for (const ring of rings) {
+        if (!ring || ring.length < 4) continue;
+        const pts: Array<[number, number]> = [];
+        for (let i = 0; i < ring.length - 1; i++) {
+          const [lon, lat] = ring[i];
+          pts.push(toXZ(lat, lon));
+        }
+        pushBuilding(idx++, pts, btype, props.height, props.num_floors);
+      }
+    }
+  }
+
+  // Extract roads, waters, greens (and buildings if no Overture file was provided) from OSM
   for (const w of ways) {
     const tags = w.tags;
     if (!tags) continue;
 
-    if (tags.building && tags.building !== 'no') {
+    if (!overturePath && tags.building && tags.building !== 'no') {
       const pts: Array<[number, number]> = [];
       const nCount = w.nodes[0] === w.nodes[w.nodes.length - 1] ? w.nodes.length - 1 : w.nodes.length;
       for (let i = 0; i < nCount; i++) {
         const p = nodesById.get(w.nodes[i]);
         if (p) pts.push(p);
       }
-      pushBuilding(w.id, pts, tags);
+      const explicitH = tags.height ? parseFloat(tags.height) : null;
+      const explicitF = tags['building:levels'] ? parseFloat(tags['building:levels']) : null;
+      pushBuilding(w.id, pts, tags.amenity ?? tags.building, explicitH, explicitF);
       continue;
     }
 
@@ -392,7 +487,6 @@ async function main() {
         if (p) pts.push(p);
       }
       if (pts.length < 2) continue;
-      // Clip roads that are completely East of our view
       if (pts.every(([x]) => x > 220)) continue;
       roads.push({ p: flatten(pts), w: cls.w, k: cls.k });
       continue;
@@ -406,9 +500,7 @@ async function main() {
         if (p) pts.push(p);
       }
       const simp = simplifyRing(pts, 2.5);
-      if (simp.length >= 3 && polygonArea(simp) > 100) {
-        waters.push(flatten(simp));
-      }
+      if (simp.length >= 3 && polygonArea(simp) > 100) waters.push(flatten(simp));
       continue;
     }
 
@@ -427,9 +519,7 @@ async function main() {
         if (p) pts.push(p);
       }
       const simp = simplifyRing(pts, 2.5);
-      if (simp.length >= 3 && polygonArea(simp) > 80) {
-        greens.push(flatten(simp));
-      }
+      if (simp.length >= 3 && polygonArea(simp) > 80) greens.push(flatten(simp));
     }
   }
 
@@ -437,8 +527,8 @@ async function main() {
     const tags = rel.tags;
     if (!tags || tags.type !== 'multipolygon') continue;
     const rings = stitchOuterRings(rel, waysById, nodesById);
-    if (tags.building && tags.building !== 'no') {
-      for (const ring of rings) pushBuilding(rel.id, ring, tags);
+    if (!overturePath && tags.building && tags.building !== 'no') {
+      for (const ring of rings) pushBuilding(rel.id, ring, tags.building);
     } else if (tags.natural === 'water' || tags.water) {
       for (const ring of rings) {
         const simp = simplifyRing(ring, 3.0);
@@ -452,8 +542,36 @@ async function main() {
     }
   }
 
-  // Generate deterministic roadside & open-plot blocky trees along primary/secondary roads
-  // (keeping clear of buildings via a simple coarse grid occupancy check)
+  // Orient every flyover ramp (k === 4) so vertex 0 is the ground end and the last vertex is the elevated deck end
+  const deckEndpoints: Array<[number, number]> = [];
+  for (const rd of roads) {
+    if (rd.k === 3 && rd.p.length >= 4) {
+      deckEndpoints.push([rd.p[0], rd.p[1]], [rd.p[rd.p.length - 2], rd.p[rd.p.length - 1]]);
+    }
+  }
+  const distToDeck = (x: number, z: number) => {
+    let best = Infinity;
+    for (const [dx, dz] of deckEndpoints) {
+      const d = Math.hypot(x - dx, z - dz);
+      if (d < best) best = d;
+    }
+    return best;
+  };
+  for (const rd of roads) {
+    if (rd.k !== 4 || rd.p.length < 4) continue;
+    const dStart = distToDeck(rd.p[0], rd.p[1]);
+    const dEnd = distToDeck(rd.p[rd.p.length - 2], rd.p[rd.p.length - 1]);
+    if (dStart < dEnd) {
+      // Currently starts at deck -> reverse so it runs ground -> deck
+      const rev: number[] = [];
+      for (let i = rd.p.length - 2; i >= 0; i -= 2) {
+        rev.push(rd.p[i], rd.p[i + 1]);
+      }
+      rd.p = rev;
+    }
+  }
+
+  // Deterministic roadside blocky trees avoiding building footprints
   const occupied = new Set<string>();
   const markCell = (x: number, z: number, pad = 1) => {
     const gx = Math.floor(x / 8);
@@ -473,7 +591,7 @@ async function main() {
   const trees: number[] = [];
   let treeSeed = 1;
   for (const rd of roads) {
-    if (rd.k === 3) continue; // no trees on elevated flyover
+    if (rd.k === 3) continue;
     const spacing = rd.k === 0 ? 22 : rd.k === 1 ? 28 : 42;
     for (let i = 0; i + 2 < rd.p.length; i += 2) {
       const x0 = rd.p[i];
@@ -493,7 +611,7 @@ async function main() {
         const tx = x0 + (x1 - x0) * t + nx * offset * side;
         const tz = z0 + (z1 - z0) * t + nz * offset * side;
         if (tx > 80 || tx < -980 || Math.abs(tz) > 780) continue;
-        if (Math.hypot(tx, tz) < 38) continue; // keep immediate compound clean
+        if (Math.hypot(tx, tz) < 38) continue;
         const key = `${Math.floor(tx / 8)},${Math.floor(tz / 8)}`;
         if (occupied.has(key)) continue;
         occupied.add(key);

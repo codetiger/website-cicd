@@ -326,6 +326,82 @@ function appendRoadRibbon(
   }
 }
 
+function appendSlopedRamp(
+  b: MeshBuilder,
+  pts: number[],
+  halfW: number,
+  yStart: number,
+  yEnd: number,
+  groundY: number,
+  deckCol: THREE.Color,
+  wallCol: THREE.Color,
+) {
+  const n = pts.length / 2;
+  if (n < 2) return;
+
+  // Compute cumulative arc length so elevation slopes smoothly from ground (yStart) to deck (yEnd)
+  const cumLen = new Float64Array(n);
+  for (let i = 1; i < n; i++) {
+    cumLen[i] = cumLen[i - 1] + Math.hypot(pts[i * 2] - pts[(i - 1) * 2], pts[i * 2 + 1] - pts[(i - 1) * 2 + 1]);
+  }
+  const totalLen = Math.max(cumLen[n - 1], 1e-3);
+
+  const r = deckCol.r;
+  const g = deckCol.g;
+  const bl = deckCol.b;
+  const wr = wallCol.r;
+  const wg = wallCol.g;
+  const wb = wallCol.b;
+  const wrb = wr * 0.72;
+  const wgb = wg * 0.72;
+  const wbb = wb * 0.72;
+
+  for (let i = 0; i < n - 1; i++) {
+    const x0 = pts[i * 2];
+    const z0 = pts[i * 2 + 1];
+    const x1 = pts[(i + 1) * 2];
+    const z1 = pts[(i + 1) * 2 + 1];
+    const dx = x1 - x0;
+    const dz = z1 - z0;
+    const len = Math.hypot(dx, dz);
+    if (len < 0.2) continue;
+
+    const y0 = yStart + (yEnd - yStart) * (cumLen[i] / totalLen);
+    const y1 = yStart + (yEnd - yStart) * (cumLen[i + 1] / totalLen);
+
+    const ux = dx / len;
+    const uz = dz / len;
+    const nx = -uz * halfW;
+    const nz = ux * halfW;
+
+    const l0x = x0 + nx;
+    const l0z = z0 + nz;
+    const r0x = x0 - nx;
+    const r0z = z0 - nz;
+    const l1x = x1 + nx;
+    const l1z = z1 + nz;
+    const r1x = x1 - nx;
+    const r1z = z1 - nz;
+
+    // Sloped deck top surface
+    const dy = y1 - y0;
+    const slopeLen = Math.hypot(len, dy);
+    const tny = len / slopeLen;
+    const tnx = (-dy / slopeLen) * ux;
+    const tnz = (-dy / slopeLen) * uz;
+    pushTri(b, l0x, y0, l0z, l1x, y1, l1z, r1x, y1, r1z, tnx, tny, tnz, r, g, bl);
+    pushTri(b, l0x, y0, l0z, r1x, y1, r1z, r0x, y0, r0z, tnx, tny, tnz, r, g, bl);
+
+    // Solid concrete retaining side walls down to groundY so the ramp sits solidly on the road
+    const snx = -uz;
+    const snz = ux;
+    pushTri(b, l0x, groundY, l0z, l1x, groundY, l1z, l1x, y1, l1z, snx, 0, snz, wrb, wgb, wbb, wrb, wgb, wbb, wr, wg, wb);
+    pushTri(b, l0x, groundY, l0z, l1x, y1, l1z, l0x, y0, l0z, snx, 0, snz, wrb, wgb, wbb, wr, wg, wb, wr, wg, wb);
+    pushTri(b, r1x, groundY, r1z, r0x, groundY, r0z, r0x, y0, r0z, -snx, 0, -snz, wrb, wgb, wbb, wrb, wgb, wbb, wr, wg, wb);
+    pushTri(b, r1x, groundY, r1z, r0x, y0, r0z, r1x, y1, r1z, -snx, 0, -snz, wrb, wgb, wbb, wr, wg, wb, wr, wg, wb);
+  }
+}
+
 export class CityExterior {
   readonly root = new THREE.Group();
 
@@ -444,8 +520,11 @@ export class CityExterior {
     const streetLightPoints: Array<[number, number, number]> = [];
 
     for (const rd of data.roads) {
-      if (rd.k === 3) {
-        // Elevated flyover (Keelkattalai Flyover / bridges)
+      if (rd.k === 4) {
+        // Sloped flyover approach ramp: smoothly connects ground road (baseY + 0.2) to deck (baseY + 6.2)
+        appendSlopedRamp(roadBuilder, rd.p, rd.w, baseY + 0.2, baseY + 6.2, baseY, flyoverDeckCol, pierCol);
+      } else if (rd.k === 3) {
+        // Elevated flyover deck (Keelkattalai Flyover)
         const deckY = baseY + 6.2;
         appendRoadRibbon(roadBuilder, rd.p, rd.w, deckY, flyoverDeckCol, 1.1);
         // Support piers every ~28 m
