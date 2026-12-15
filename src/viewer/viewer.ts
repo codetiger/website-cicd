@@ -35,6 +35,7 @@ import { AdaptiveScale } from './renderScale';
 // a phone or tablet: a slower GPU and less memory to spare
 import { HANDHELD } from './device';
 import { PostPipeline } from './postprocess';
+import { ExteriorScene } from './exterior';
 import { replaceOnce } from './shaderUtils';
 import { bakeCodeHash } from 'virtual:bake-code-hash';
 
@@ -101,7 +102,7 @@ export class Viewer {
   private lockChangedAt = -Infinity;
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
-  readonly camera = new THREE.PerspectiveCamera(60, 1, 0.05, 160);
+  readonly camera = new THREE.PerspectiveCamera(60, 1, 0.05, 1600);
   readonly controls: BoundedFpsControls;
   private sun = new THREE.DirectionalLight('#ffffff', 0);
   private hemi = new THREE.HemisphereLight('#dfe8f5', '#6b5a48', 0.4);
@@ -130,6 +131,8 @@ export class Viewer {
   private plan: THREE.OrthographicCamera | null = null;
   /** Sky dome seen through the windows (public for the `?rt` path tracer, which renders it to an environment map). */
   readonly sky = new Sky();
+  /** Exterior tower facades and ground plane seen through the windows (kept outside room.root). */
+  readonly exterior = new ExteriorScene();
   private override: RenderOverride | null = null;
   /** Scene -> HDR MSAA target -> bloom -> tone mapped canvas (see postprocess.ts). */
   private post: PostPipeline;
@@ -141,7 +144,7 @@ export class Viewer {
     generateMipmaps: true,
     minFilter: THREE.LinearMipmapLinearFilter,
   });
-  private probeCamera = new THREE.CubeCamera(0.05, 200, this.probeCube);
+  private probeCamera = new THREE.CubeCamera(0.05, 1600, this.probeCube);
   private probeEnv: THREE.WebGLRenderTarget | null = null;
   private probeTimer = 0;
   private roomUniforms = createRoomShaderUniforms();
@@ -204,7 +207,7 @@ export class Viewer {
     // Three's Sky shader outputs high-radiance outdoor values (~10-40+ linear, designed
     // for ~0.1-0.5 exposure); attenuate and soft-clamp it to match interior exposure
     // so windows don't bleach the reflection probe or trigger runaway bloom.
-    this.sky.scale.setScalar(120);
+    this.sky.scale.setScalar(1200);
     this.sky.renderOrder = -1000;
     this.sky.frustumCulled = false;
     const skyU = this.sky.material.uniforms;
@@ -220,7 +223,7 @@ export class Viewer {
       'Sky fragment shader',
     );
     this.sky.visible = false;
-    this.scene.add(this.sky);
+    this.scene.add(this.sky, this.exterior.root);
 
     // Post-processing: HDR MSAA target -> bloom -> AgX output. Screen-space GTAO is
     // retired in favour of high-res baked UV2 AO + Bent Normals.
@@ -719,10 +722,12 @@ export class Viewer {
       this.plan = null;
       this.renderer.clippingPlanes = [];
       this.sky.visible = !!this.env.sun && this.daylight > 0.01;
+      this.exterior.root.visible = true;
       return;
     }
     setSides(true);
     this.sky.visible = false;
+    this.exterior.root.visible = false;
     const box = new THREE.Box3().setFromObject(this.room.root);
     const c = box.getCenter(new THREE.Vector3());
     const size = box.getSize(new THREE.Vector3());
@@ -759,10 +764,14 @@ export class Viewer {
       this.sky.material.uniforms.sunPosition.value.copy(s.dir);
       this.sunDir.copy(s.dir);
       this.sky.visible = !this.plan && daylight > 0.01;
+      // Horizon haze blends slightly paler than zenith sky during daylight
+      const horizon = bg.clone().lerp(new THREE.Color('#dce6ef'), daylight * (1 - low * 0.5) * 0.45);
+      this.exterior.update(daylight, this.sunDir, this.sun.color, horizon);
     } else {
       this.sun.intensity = 0;
       this.scene.background = day;
       this.sky.visible = false;
+      this.exterior.update(1, this.sunDir, this.sun.color, day);
     }
     this.daylight = daylight;
     this.applyAmbientBalance();
