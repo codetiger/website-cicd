@@ -36,7 +36,7 @@ export function cushion({ params, materials }: GeneratorCtx): THREE.Object3D {
     const out: number[] = [];
     for (let i = 0; i <= n; i++) out.push(-Math.cos((i / n) * Math.PI));
     if (hole) {
-      const steps = 10;
+      const steps = 5;
       for (let k = 0; k <= steps; k++) {
         const t = (k / steps) ** 2 * hBevel;
         out.push(toUnit(lo - t), toUnit(hi + t));
@@ -50,8 +50,8 @@ export function cushion({ params, materials }: GeneratorCtx): THREE.Object3D {
         .filter((c, i, a) => i === 0 || c - a[i - 1] > eps),
     );
   };
-  const uCoords = coords(36, w, hx0, hx1, (x) => x / (w * 0.5));
-  const vCoords = coords(48, h, hy0, hy1, (y) => (y / h) * 2 - 1);
+  const uCoords = coords(16, w, hx0, hx1, (x) => x / (w * 0.5));
+  const vCoords = coords(20, h, hy0, hy1, (y) => (y / h) * 2 - 1);
   const segX = uCoords.length - 1;
   const segY = vCoords.length - 1;
   const cols = segX + 1;
