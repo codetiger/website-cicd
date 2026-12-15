@@ -11,7 +11,7 @@ params:
   face: "2in"       # frame face width
 materials:
   upvc:  { base: "#f6f6f3", rough: 0.35, clearcoat: 0.3 }
-  glass: { base: "#d8ebe6", opacity: 0.14, rough: 0.03, clearcoat: 1, clearcoatRough: 0.02, ior: 1.52 }
+  glass: { base: "#101518", opacity: 0.6, rough: 0.03, clearcoat: 1, clearcoatRough: 0.02, ior: 1.52 }
 children:
   - id: frame
     geo: { extrude: { shape: { rect: [$sw, $sh], holes: [{ rect: ["$sw - 2 * $face", "$sh - 2 * $face"] }] }, depth: "1.25in" } }
