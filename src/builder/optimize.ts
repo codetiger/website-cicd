@@ -96,10 +96,11 @@ export function optimizeStaticMeshes(root: THREE.Object3D): { before: number; af
   for (const [mat, byFlag] of buckets) {
     for (const [flags, meshes] of byFlag) {
       if (meshes.length < 2 && !meshes.some((e) => e.geom)) continue;
+      const indexed = (flags & 4) === 0;
       const prepared: THREE.BufferGeometry[] = [];
       for (const { mesh, geom } of meshes) {
         relMatrix.multiplyMatrices(rootInv, mesh.matrixWorld);
-        const g = prepareForMerge(geom ?? mesh.geometry, relMatrix);
+        const g = prepareForMerge(geom ?? mesh.geometry, relMatrix, [], indexed);
         geom?.dispose();
         if (g) prepared.push(g);
       }
@@ -165,7 +166,7 @@ export function optimizeStaticMeshes(root: THREE.Object3D): { before: number; af
         geom?.dispose();
         tagged.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(idx, 4));
         tagged.setAttribute('skinWeight', new THREE.Float32BufferAttribute(wt, 4));
-        const g = prepareForMerge(tagged, relMatrix, ['skinIndex', 'skinWeight']);
+        const g = prepareForMerge(tagged, relMatrix, ['skinIndex', 'skinWeight'], true);
         tagged.dispose();
         if (g) prepared.push(g);
       }
@@ -278,11 +279,16 @@ function splitByMaterial(
   return out;
 }
 
-function prepareForMerge(src: THREE.BufferGeometry, matrix: THREE.Matrix4, keep: string[] = []): THREE.BufferGeometry | null {
+function prepareForMerge(
+  src: THREE.BufferGeometry,
+  matrix: THREE.Matrix4,
+  keep: string[] = [],
+  indexed = false,
+): THREE.BufferGeometry | null {
   const posAttr = src.getAttribute('position');
   if (!posAttr || posAttr.count === 0) return null;
 
-  const g = src.index ? src.toNonIndexed() : src.clone();
+  const g = indexed ? src.clone() : src.index ? src.toNonIndexed() : src.clone();
 
   for (const name of Object.keys(g.attributes)) {
     if (name !== 'position' && name !== 'normal' && name !== 'uv' && name !== BEVEL_ATTR && !keep.includes(name)) {
@@ -293,14 +299,35 @@ function prepareForMerge(src: THREE.BufferGeometry, matrix: THREE.Matrix4, keep:
   if (!g.getAttribute('uv')) {
     g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.getAttribute('position').count * 2), 2));
   }
+  if (indexed && !g.index) {
+    const count = g.getAttribute('position').count;
+    const arr = count <= 65535 ? new Uint16Array(count) : new Uint32Array(count);
+    for (let i = 0; i < count; i++) arr[i] = i;
+    g.setIndex(new THREE.BufferAttribute(arr, 1));
+  }
   g.applyMatrix4(matrix);
 
   // Mirrored meshes have negative determinant; flip triangle winding so front faces stay outward.
   if (matrix.determinant() < 0) {
-    flipNonIndexedWinding(g);
+    if (g.index) flipIndexedWinding(g);
+    else flipNonIndexedWinding(g);
   }
 
   return g;
+}
+
+function flipIndexedWinding(g: THREE.BufferGeometry) {
+  const index = g.index!;
+  const arr = index.array as Uint16Array | Uint32Array;
+  const triCount = Math.floor(index.count / 3);
+  for (let t = 0; t < triCount; t++) {
+    const i1 = t * 3 + 1;
+    const i2 = t * 3 + 2;
+    const tmp = arr[i1];
+    arr[i1] = arr[i2];
+    arr[i2] = tmp;
+  }
+  index.needsUpdate = true;
 }
 
 function flipNonIndexedWinding(g: THREE.BufferGeometry) {
