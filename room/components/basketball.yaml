@@ -17,4 +17,3 @@ params:
   seam: "6mm"       # channel width (assumed)
 materials:
   ballRubber: { base: "#c4561f", rough: 0.78 }
-  ballSeam: { base: "#16110e", rough: 0.7 }
