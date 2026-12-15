@@ -108,7 +108,7 @@ export function styluxChair({ params, materials, rng, warn }: GeneratorCtx): THR
     deform?: (rx: number, rz: number, up: number) => number,
   ) => {
     const rings: THREE.Vector3[][] = [];
-    const nPhi = 28, nTh = 72;
+    const nPhi = 14, nTh = 36;
     for (let j = 0; j <= nPhi; j++) {
       const ph = -Math.PI / 2 + (Math.PI * j) / nPhi;
       const cv = spow(Math.cos(ph), eV), sv = spow(Math.sin(ph), eV);
@@ -157,7 +157,7 @@ export function styluxChair({ params, materials, rng, warn }: GeneratorCtx): THR
   add(cylinder(V(0, (0.215 + mechBot) / 2, 0), 0.0145, Math.max(0.01, mechBot - 0.215), liftMat)); // piston
   const hub = new THREE.LatheGeometry(
     ([[0.026, 0.112], [0.044, 0.112], [0.05, 0.118], [0.05, 0.158], [0.046, 0.166], [0.026, 0.166]] as const).map(([r, y]) => new THREE.Vector2(r, y)),
-    48,
+    24,
   );
   solid(hub, chrome, baseG);
 
@@ -172,16 +172,16 @@ export function styluxChair({ params, materials, rng, warn }: GeneratorCtx): THR
     const d = V(Math.sin(al), 0, Math.cos(al));
     const sd = V(Math.cos(al), 0, -Math.sin(al));
     const ring = (r: number, t: number, sc: number) =>
-      squircle(24, (legW(t) / 2) * sc, (legH(t) / 2) * sc, 0.45).map(([a, b]) =>
+      squircle(12, (legW(t) / 2) * sc, (legH(t) / 2) * sc, 0.45).map(([a, b]) =>
         d.clone().multiplyScalar(r).addScaledVector(sd, a).add(V(0, legTop(t) - legH(t) / 2 + b, 0)),
       );
     const rings = [ring(0.02, 0, 0)];
-    for (let i = 0; i <= 20; i++) {
-      const t = i / 20;
+    for (let i = 0; i <= 10; i++) {
+      const t = i / 10;
       rings.push(ring(0.025 + (rTip - 0.025) * t, t, 1));
     }
-    for (let i = 1; i <= 6; i++) {
-      const a = (Math.PI / 2) * (i / 6); // rounded nose past the caster
+    for (let i = 1; i <= 3; i++) {
+      const a = (Math.PI / 2) * (i / 3); // rounded nose past the caster
       rings.push(ring(rTip + 0.02 * Math.sin(a), 1, Math.cos(a)));
     }
     solid(loftRings(rings), chrome, baseG);
@@ -193,13 +193,13 @@ export function styluxChair({ params, materials, rng, warn }: GeneratorCtx): THR
     const trail = -0.025;
     add(cylinder(V(0, (wr * 2.4 + tipBottom + 0.002) / 2, 0), 0.012, tipBottom + 0.002 - wr * 2.4, casterMat), c);
     add(box(V(0, wr * 2.05, trail / 2), [0.026, 0.024, 0.042], casterMat, 0.006), c);
-    const hood = new THREE.CylinderGeometry(wr + 0.004, wr + 0.004, 0.026, 24, 1, false, 0, Math.PI);
+    const hood = new THREE.CylinderGeometry(wr + 0.004, wr + 0.004, 0.026, 12, 1, false, 0, Math.PI);
     hood.rotateZ(Math.PI / 2);
     hood.translate(0, wr, trail);
     solid(hood, casterMat, c);
     for (const sx of [-1, 1]) {
-      add(cylinder(V(sx * 0.0215, wr, trail), wr, 0.016, casterMat, 'x', 28), c);
-      add(cylinder(V(sx * 0.0302, wr, trail), wr * 0.4, 0.0018, liftMat, 'x', 20), c);
+      add(cylinder(V(sx * 0.0215, wr, trail), wr, 0.016, casterMat, 'x', 16), c);
+      add(cylinder(V(sx * 0.0302, wr, trail), wr * 0.4, 0.0018, liftMat, 'x', 12), c);
     }
     add(c, baseG);
   }
@@ -241,12 +241,12 @@ export function styluxChair({ params, materials, rng, warn }: GeneratorCtx): THR
 
   // Frame rail round the outline (mesh edge at the rail's centre).
   const loop: [number, number][] = [];
-  const vs = clustered(48);
+  const vs = clustered(24);
   for (const v of vs) loop.push([-hw(v), v]);
-  for (const s of clustered(16).slice(1, -1)) loop.push([-hw(1) + 2 * hw(1) * s, 1]);
+  for (const s of clustered(10).slice(1, -1)) loop.push([-hw(1) + 2 * hw(1) * s, 1]);
   for (const v of [...vs].reverse()) loop.push([hw(v), v]);
-  for (const s of clustered(12).slice(1, -1)) loop.push([hw(0) - 2 * hw(0) * s, 0]);
-  const railProfile = squircle(16, 0.014, 0.015, 0.5);
+  for (const s of clustered(8).slice(1, -1)) loop.push([hw(0) - 2 * hw(0) * s, 0]);
+  const railProfile = squircle(10, 0.014, 0.015, 0.5);
   const railRings = loop.map(([x, v], i) => {
     const P = F(x, v);
     const [xp, vp] = loop[(i - 1 + loop.length) % loop.length];
@@ -261,7 +261,7 @@ export function styluxChair({ params, materials, rng, warn }: GeneratorCtx): THR
   // Woven mesh: a double-sided see-through sheet, 7 mm weave repeat.
   const cl = (t: number) => 0.5 - 0.5 * Math.cos(Math.PI * t);
   const meshGeo = sheet(
-    40, 56,
+    20, 28,
     (s, t) => F((2 * s - 1) * hw(cl(t)), cl(t)),
     (s, t) => [((2 * s - 1) * hw(cl(t))) / 0.007, (cl(t) * backH) / 0.007],
   );
@@ -275,7 +275,7 @@ export function styluxChair({ params, materials, rng, warn }: GeneratorCtx): THR
     cx?: number; half: (t: number, v: number) => number; v0: number | ((s: number) => number); v1: number;
     off0: number; off1: number; pillow?: boolean; nu?: number; nv?: number;
   };
-  const plate = ({ cx = 0, half, v0, v1, off0, off1, pillow, nu = 20, nv = 14 }: Plate) => {
+  const plate = ({ cx = 0, half, v0, v1, off0, off1, pillow, nu = 12, nv = 8 }: Plate) => {
     const ss = clustered(nu, -1, 1);
     const rings = clustered(nv).map((t) => {
       const front: THREE.Vector3[] = [], rear: THREE.Vector3[] = [];
@@ -302,7 +302,7 @@ export function styluxChair({ params, materials, rng, warn }: GeneratorCtx): THR
 
   // Lower cover on the back, the full width up to 35% of the height, with a
   // small dark mesh window (straight top, curved bottom).
-  solid(plate({ half: (_t, v) => hw(v) - 0.002, v0: 0, v1: 0.35, off0: -0.03, off1: -0.014, nu: 24, nv: 12 }), frameMat, back);
+  solid(plate({ half: (_t, v) => hw(v) - 0.002, v0: 0, v1: 0.35, off0: -0.03, off1: -0.014, nu: 14, nv: 8 }), frameMat, back);
   solid(plate({ half: () => 0.125 * kW, v0: (s) => 0.12 + 0.04 * s * s, v1: 0.253, off0: -0.0318, off1: -0.0302, nv: 6 }), meshDark, back);
   // SpinePro lumbar unit on the back: wings, spine, round knob with a bright ring.
   solid(plate({ half: rounded(0.135 * kW, 0.36, 0.556, 0.03), v0: 0.36, v1: 0.556, off0: -0.042, off1: -0.03 }), frameMat, back);
@@ -312,8 +312,8 @@ export function styluxChair({ params, materials, rng, warn }: GeneratorCtx): THR
     const z = X.clone().cross(n).normalize();
     const xb = n.clone().cross(z).normalize();
     const c0 = F(0, 0.42).addScaledVector(n, 0.056);
-    add(placed(new THREE.CylinderGeometry(0.019, 0.019, 0.01, 32), frameMat, c0, xb, n, z), back);
-    const ring = placed(new THREE.TorusGeometry(0.019, 0.0032, 10, 40), chrome, c0.clone().addScaledVector(n, 0.004), xb, z.clone().negate(), n);
+    add(placed(new THREE.CylinderGeometry(0.019, 0.019, 0.01, 18), frameMat, c0, xb, n, z), back);
+    const ring = placed(new THREE.TorusGeometry(0.019, 0.0032, 6, 20), chrome, c0.clone().addScaledVector(n, 0.004), xb, z.clone().negate(), n);
     add(ring, back);
   }
   // Mesh-covered lumbar cushion in front of the mesh.
@@ -324,8 +324,8 @@ export function styluxChair({ params, materials, rng, warn }: GeneratorCtx): THR
   // J bracket: from inside the bottom of the back, down and forward under the seat to the mechanism.
   {
     const p0 = F(0, 0.07).addScaledVector(N(0, 0.07), -0.022);
-    const path = bezier(p0, p0.clone().add(V(0, -0.06, 0)), V(0, S - 0.125, zr + 0.02), V(0, S - 0.122, -0.08), 24);
-    const j = sweep(path, X, squircle(20, 0.07, 0.013, 0.5), frameMat);
+    const path = bezier(p0, p0.clone().add(V(0, -0.06, 0)), V(0, S - 0.125, zr + 0.02), V(0, S - 0.122, -0.08), 12);
+    const j = sweep(path, X, squircle(10, 0.07, 0.013, 0.5), frameMat);
     ensureOutward(j.geometry);
     add(j, back);
   }
@@ -343,8 +343,8 @@ export function styluxChair({ params, materials, rng, warn }: GeneratorCtx): THR
     const at = (x: number, y: number, z: number) => O.clone().addScaledVector(X, x).addScaledVector(U, y).addScaledVector(Fw, z);
     const surf = (x: number, y: number) => (x * x) / (2 * 0.28) + 1.2 * (y - 0.075) * (y - 0.075);
     const head = (half: (t: number) => number, h: number, y0: number, o0: number, o1: number, pillow: boolean) => {
-      const ss = clustered(20, -1, 1);
-      const rings = clustered(16).map((t) => {
+      const ss = clustered(12, -1, 1);
+      const rings = clustered(10).map((t) => {
         const front: THREE.Vector3[] = [], rear: THREE.Vector3[] = [];
         for (const s of ss) {
           const x = s * half(t);

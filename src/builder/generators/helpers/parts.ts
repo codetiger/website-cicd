@@ -5,7 +5,7 @@ import { roundedBoxGeometry } from '../../geometryCache';
 
 export const Y = new THREE.Vector3(0, 1, 0);
 
-export function cylinder(at: THREE.Vector3, r: number, h: number, mat: THREE.Material, axis: 'x' | 'y' | 'z' = 'y', seg = 32) {
+export function cylinder(at: THREE.Vector3, r: number, h: number, mat: THREE.Material, axis: 'x' | 'y' | 'z' = 'y', seg = 20) {
   const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, seg), mat);
   if (axis === 'x') mesh.rotation.z = Math.PI / 2;
   if (axis === 'z') mesh.rotation.x = Math.PI / 2;
@@ -14,13 +14,13 @@ export function cylinder(at: THREE.Vector3, r: number, h: number, mat: THREE.Mat
 }
 
 export function box(at: THREE.Vector3, size: [number, number, number], mat: THREE.Material, radius = 0.002) {
-  const mesh = new THREE.Mesh(roundedBoxGeometry(size[0], size[1], size[2], 2, Math.min(radius, ...size.map((v) => v / 2.01))), mat);
+  const mesh = new THREE.Mesh(roundedBoxGeometry(size[0], size[1], size[2], 1, Math.min(radius, ...size.map((v) => v / 2.01))), mat);
   mesh.position.copy(at);
   return mesh;
 }
 
 /** A cylinder whose axis runs from a to b. */
-export function rod(a: THREE.Vector3, b: THREE.Vector3, r: number, mat: THREE.Material, seg = 20) {
+export function rod(a: THREE.Vector3, b: THREE.Vector3, r: number, mat: THREE.Material, seg = 12) {
   const d = b.clone().sub(a);
   const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r, r, d.length(), seg), mat);
   mesh.quaternion.setFromUnitVectors(Y, d.normalize());
@@ -44,7 +44,7 @@ export function placed(geo: THREE.BufferGeometry, mat: THREE.Material, origin: T
 }
 
 /** Rounded-rectangle outline (w across, h tall, corner radius r) as 2D points, counter-clockwise. */
-export function roundRect(w: number, h: number, r: number, seg = 4): [number, number][] {
+export function roundRect(w: number, h: number, r: number, seg = 2): [number, number][] {
   r = Math.min(r, w / 2, h / 2);
   const pts: [number, number][] = [];
   const corners: [number, number, number][] = [

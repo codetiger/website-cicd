@@ -157,7 +157,7 @@ export function ldtDualArm({ params, materials, warn }: GeneratorCtx): THREE.Obj
         [V(edge + barT + 0.006, -0.45, s * 0.04), null],
       ];
       const curve = new THREE.CatmullRomCurve3(pts.map(([q]) => q), false, 'centripetal');
-      const segs = 200, nRad = 8;
+      const segs = 64, nRad = 5;
       const tube = new THREE.TubeGeometry(curve, segs, 0.0035, nRad, false);
       const boneList: THREE.Object3D[] = [g, ...ARM_BONES.map((b) => bones[b])];
       const boneIdx = (b: ArmBone | null) => (b ? ARM_BONES.indexOf(b) + 1 : 0);
@@ -208,27 +208,27 @@ export function ldtDualArm({ params, materials, warn }: GeneratorCtx): THREE.Obj
     const side = new THREE.Vector3().crossVectors(dir, Y).normalize();
     // post knuckle
     const k0 = P.y + 0.003, k1 = P.y + 0.068;
-    add(cylinder(V(P.x, (k0 + k1) / 2, P.z), knuckleR, k1 - k0, frame, 'y', 40));
-    add(cylinder(V(P.x, k1 + 0.001, P.z), knuckleR - 0.004, 0.002, frame, 'y', 40));
+    add(cylinder(V(P.x, (k0 + k1) / 2, P.z), knuckleR, k1 - k0, frame, 'y', 20));
+    add(cylinder(V(P.x, k1 + 0.001, P.z), knuckleR - 0.004, 0.002, frame, 'y', 20));
     dot(V(P.x, k0 + 0.02, P.z), dir.clone().negate(), knuckleR);
     // S-shaped casting: up out of the knuckle, diagonal, up into the elbow
     const y0 = k1 - 0.03, y1 = pivotH - 0.105;
     const at = (u: number, y: number) => V(P.x, y, P.z).addScaledVector(dir, u);
-    const path = bezier(at(0, y0), at(0, y0 + 0.085), at(r1, y1 - 0.085), at(r1, y1), 32);
+    const path = bezier(at(0, y0), at(0, y0 + 0.085), at(r1, y1 - 0.085), at(r1, y1), 16);
     add(sweep(path, side, roundRect(0.04, 0.038, 0.012), frame));
     // cable channel cover under the diagonal; the cable runs inside it
     const under = (d: number) => path.map((v, i) => {
       const tng = path[Math.min(i + 1, path.length - 1)].clone().sub(path[Math.max(i - 1, 0)]).normalize();
       return v.clone().addScaledVector(new THREE.Vector3().crossVectors(side, tng).normalize(), -d);
     });
-    add(sweep(under(0.0185).slice(9, 24), side, roundRect(0.03, 0.006, 0.0025), cover));
+    add(sweep(under(0.0185).slice(5, 13), side, roundRect(0.03, 0.006, 0.0025), cover));
     // elbow knuckle, ring
     const e0 = y1 - 0.03, e1 = pivotH - 0.046;
-    add(cylinder(V(E.x, (e0 + e1) / 2, E.z), knuckleR - 0.001, e1 - e0, frame, 'y', 40));
-    add(cylinder(V(E.x, e1 + 0.002, E.z), knuckleR - 0.0005, 0.004, rubber, 'y', 40));
+    add(cylinder(V(E.x, (e0 + e1) / 2, E.z), knuckleR - 0.001, e1 - e0, frame, 'y', 20));
+    add(cylinder(V(E.x, e1 + 0.002, E.z), knuckleR - 0.0005, 0.004, rubber, 'y', 20));
     dot(V(E.x, e0 + 0.02, E.z), dir, knuckleR - 0.001);
     // cable path, elbow to base, hidden inside the channel
-    const points = under(0.011).slice(9, 25).filter((_, i) => i % 3 === 0).reverse();
+    const points = under(0.011).slice(5, 13).filter((_, i) => i % 2 === 0).reverse();
     return { points, back: dir.clone().negate() };
   }
 
@@ -298,8 +298,8 @@ export function ldtDualArm({ params, materials, warn }: GeneratorCtx): THREE.Obj
     // head knuckle (swivel axis) rising out of the front block
     into = bones.head;
     const h0 = Fu.y - 0.01, h1 = t.y + 0.022;
-    add(cylinder(V(K.x, (h0 + h1) / 2, K.z), 0.017, h1 - h0, frame, 'y', 36));
-    add(cylinder(V(K.x, h1 + 0.0015, K.z), 0.0155, 0.003, cover, 'y', 36));
+    add(cylinder(V(K.x, (h0 + h1) / 2, K.z), 0.017, h1 - h0, frame, 'y', 20));
+    add(cylinder(V(K.x, h1 + 0.0015, K.z), 0.0155, 0.003, cover, 'y', 20));
 
     // neck to the tilt clevis, tilt pin with tension screws
     const tiltX = t.x + 0.026;
@@ -310,7 +310,7 @@ export function ldtDualArm({ params, materials, warn }: GeneratorCtx): THREE.Obj
     add(cylinder(V(tiltX, t.y, t.z + 0.0215), 0.0062, 0.003, chrome, 'z', 24));
 
     // rotation hub, quick-release carrier, thumb screw
-    add(cylinder(V(t.x + 0.0115, t.y, t.z), 0.024, 0.007, frame, 'x', 40));
+    add(cylinder(V(t.x + 0.0115, t.y, t.z), 0.024, 0.007, frame, 'x', 20));
     add(box(V(t.x + 0.0055, t.y, t.z), [0.004, 0.084, 0.058], frame, 0.003));
     add(box(V(t.x + 0.0065, t.y + 0.043, t.z), [0.008, 0.006, 0.03], frame, 0.0015)); // hook lip
     add(rod(V(t.x + 0.004, t.y + 0.046, t.z), V(t.x + 0.004, t.y + 0.058, t.z), 0.0022, chrome, 10));
