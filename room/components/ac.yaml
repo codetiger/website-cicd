@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=../component.schema.json
 #
-# F23 LG 1.5 ton split AC indoor unit, US-Q19PNZE (Dual Inverter, AI Convertible 6-in-1).
+# F23 LG 2 ton 5 star Dual Inverter split AC indoor unit.
 # LG spec: indoor unit 998 W x 345 H x 210 D mm, white body, hidden display.
 # Local frame: origin on the wall at the bottom of the unit, centred on its
 # width; front facing +z, x = width, y up. The back sits flat on the wall (z = 0).
@@ -14,7 +14,8 @@
 # underside near the right end (powerIn, towards the stabiliser).
 
 component: ac
-note: LG US-Q19PNZE split AC indoor unit, 998 x 345 x 210 mm (F23)
+note: LG 2 ton 5 star Dual Inverter split AC indoor unit, 998 x 345 x 210 mm (F23)
+model: "LG 2 Ton 5 Star Dual Inverter AC"
 device: { kind: ac, label: AC }
 params:
   w: "998mm"        # LG spec
