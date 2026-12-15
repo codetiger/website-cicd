@@ -179,8 +179,6 @@ export class Viewer {
   private lastCam = new Float32Array(32);
   /** Still frames to average (see STILL_FRAMES). */
   private stillFrames = STILL_FRAMES;
-  /** The sun's shadow map was drawn from a jittered sun (redraw it before a plain frame). */
-  private sunJittered = false;
 
   constructor(private container: HTMLElement) {
     // The scene renders into the post-processing MSAA target, so the canvas default
@@ -1021,10 +1019,6 @@ export class Viewer {
    * its disc (see STILL_FRAMES).
    */
   private drawView(sample: number, accumulate: boolean) {
-    if ((sample === 0 || !accumulate) && this.sunJittered) {
-      this.renderer.shadowMap.needsUpdate = true;
-      this.sunJittered = false;
-    }
     if (sample === 0 || !accumulate) {
       this.post.accumulated = 0; // the mean starts over from this frame
       this.post.render(this.scene, this.camera, accumulate);
@@ -1054,7 +1048,6 @@ export class Viewer {
         .multiplyScalar(dist)
         .add(this.sun.target.position);
       this.renderer.shadowMap.needsUpdate = true;
-      this.sunJittered = true;
     }
     this.post.render(this.scene, this.camera, true);
     sunAt.copy(sunWas);
