@@ -117,9 +117,9 @@ export function curtain({ params, materials, rng }: GeneratorCtx): THREE.Object3
   };
 
   // Grid: columns at equal fabric spacing, rows denser near the top.
-  const perFold = 14;
+  const perFold = 8;
   const cols = H * perFold + 1;
-  const rowsN = 40;
+  const rowsN = 22;
   const ys: number[] = [];
   for (let j = 0; j <= rowsN; j++) {
     const t = j / rowsN;
@@ -203,14 +203,12 @@ export function curtain({ params, materials, rng }: GeneratorCtx): THREE.Object3
   const hookOf: number[] = [];
   const wireLen = hookDrop - railH / 2;
   for (let k = 0; k <= H; k++) {
-    const wire = new THREE.CylinderGeometry(0.0011, 0.0011, wireLen + 0.004, 6);
+    const wire = new THREE.CylinderGeometry(0.0011, 0.0011, wireLen + 0.004, 5, 1, true);
     wire.translate(0, -railH / 2 - wireLen / 2 + 0.002, 0);
-    const curl = new THREE.TorusGeometry(0.003, 0.0011, 5, 10, Math.PI * 1.4);
+    const curl = new THREE.TorusGeometry(0.003, 0.0011, 4, 6, Math.PI * 1.4);
     curl.rotateY(Math.PI / 2);
     curl.translate(0, -hookDrop + 0.002, 0);
-    for (const indexed of [wire, curl]) {
-      const g = indexed.toNonIndexed();
-      indexed.dispose();
+    for (const g of [wire, curl]) {
       parts.push(g);
       for (let v = 0; v < g.getAttribute('position').count; v++) hookOf.push(k);
     }
