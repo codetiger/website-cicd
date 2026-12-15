@@ -465,14 +465,21 @@ export class CityExterior {
 
     // 1. Buildings (1 merged draw call)
     const bldBuilder = createBuilder();
+    const wallTmp = new THREE.Color();
     const roofTmp = new THREE.Color();
+    const distCool = new THREE.Color('#8e97a3');
     const windowLightPoints: Array<[number, number, number]> = [];
 
     for (let i = 0; i < data.buildings.length; i++) {
       const bld = data.buildings[i];
-      const wallCol = BUILDING_PALETTE[bld.c % BUILDING_PALETTE.length];
-      roofTmp.copy(wallCol).lerp(ROOF_BASE, 0.42);
-      appendExtrudedBuilding(bldBuilder, bld, baseY, wallCol, roofTmp);
+      const baseCol = BUILDING_PALETTE[bld.c % BUILDING_PALETTE.length];
+      // Subtle natural aerial perspective: gently desaturate & cool distant buildings
+      // without washing them out into bright fog (actual brightness stays driven by sun/hemi)
+      const dist = bld.p.length >= 2 ? Math.hypot(bld.p[0], bld.p[1]) : 0;
+      const distFade = THREE.MathUtils.clamp((dist - 180) / 850, 0, 1);
+      wallTmp.copy(baseCol).lerp(distCool, distFade * 0.38);
+      roofTmp.copy(wallTmp).lerp(ROOF_BASE, 0.42);
+      appendExtrudedBuilding(bldBuilder, bld, baseY, wallTmp, roofTmp);
 
       // Sparse night window glow blocks on buildings within 650 m
       if (bld.p.length >= 6 && bld.h >= 6.5) {

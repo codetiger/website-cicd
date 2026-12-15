@@ -133,8 +133,6 @@ export class Viewer {
   readonly sky = new Sky();
   /** Exterior tower facades and ground plane seen through the windows (kept outside room.root). */
   readonly exterior = new ExteriorScene();
-  /** Light outdoor atmospheric fog (starts past the room walls so the interior stays untouched). */
-  private outsideFog = new THREE.Fog('#c8d9e8', 12, 950);
   private override: RenderOverride | null = null;
   /** Scene -> HDR MSAA target -> bloom -> tone mapped canvas (see postprocess.ts). */
   private post: PostPipeline;
@@ -225,7 +223,6 @@ export class Viewer {
       'Sky fragment shader',
     );
     this.sky.visible = false;
-    this.scene.fog = this.outsideFog;
     this.scene.add(this.sky, this.exterior.root);
     this.exterior.loadCity(() => {
       this.needsRender = true;
@@ -730,13 +727,11 @@ export class Viewer {
       this.renderer.clippingPlanes = [];
       this.sky.visible = !!this.env.sun && this.daylight > 0.01;
       this.exterior.root.visible = true;
-      this.scene.fog = this.outsideFog;
       return;
     }
     setSides(true);
     this.sky.visible = false;
     this.exterior.root.visible = false;
-    this.scene.fog = null;
     const box = new THREE.Box3().setFromObject(this.room.root);
     const c = box.getCenter(new THREE.Vector3());
     const size = box.getSize(new THREE.Vector3());
@@ -773,16 +768,23 @@ export class Viewer {
       this.sky.material.uniforms.sunPosition.value.copy(s.dir);
       this.sunDir.copy(s.dir);
       this.sky.visible = !this.plan && daylight > 0.01;
-      // Horizon haze blends slightly paler than zenith sky during daylight
-      const horizon = bg.clone().lerp(new THREE.Color('#dce6ef'), daylight * (1 - low * 0.5) * 0.45);
-      this.outsideFog.color.copy(horizon);
+      // Match horizon ground-fade color to the attenuated physical sky luminance
+      // (deep night navy -> warm muted dusk -> soft midday sky blue, never bright grey)
+      const skyDayHorizon = new THREE.Color('#5a7796');
+      const skyDuskHorizon = new THREE.Color('#3b323b');
+      const skyNightHorizon = new THREE.Color('#090f1b');
+      const dayFactor = THREE.MathUtils.smoothstep(s.altitudeDeg, -2, 22);
+      const duskFactor = Math.sin(THREE.MathUtils.clamp((s.altitudeDeg + 4) / 26, 0, 1) * Math.PI);
+      const horizon = skyNightHorizon
+        .clone()
+        .lerp(skyDayHorizon, dayFactor)
+        .lerp(skyDuskHorizon, duskFactor * 0.65);
       this.exterior.update(daylight, this.sunDir, this.sun.color, horizon);
     } else {
       this.sun.intensity = 0;
       this.scene.background = day;
       this.sky.visible = false;
-      this.outsideFog.color.copy(day);
-      this.exterior.update(1, this.sunDir, this.sun.color, day);
+      this.exterior.update(1, this.sunDir, this.sun.color, new THREE.Color('#5a7796'));
     }
     this.daylight = daylight;
     this.applyAmbientBalance();
