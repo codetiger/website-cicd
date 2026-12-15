@@ -26,7 +26,7 @@ export function optimizeStaticMeshes(root: THREE.Object3D): { before: number; af
   const rootInv = root.matrixWorld.clone().invert();
   const relMatrix = new THREE.Matrix4();
 
-  type Entry = { mesh: THREE.Mesh; bone: THREE.Object3D | null };
+  type Entry = { mesh: THREE.Mesh; bone: THREE.Object3D | null; geom?: THREE.BufferGeometry };
   // Map<Material, Map<shadowFlags, Entry[]>>, static and moving
   const buckets = new Map<THREE.Material, Map<number, Entry[]>>();
   const movingBuckets = new Map<THREE.Material, Map<number, Entry[]>>();
@@ -50,16 +50,24 @@ export function optimizeStaticMeshes(root: THREE.Object3D): { before: number; af
         isReflector(mesh) ||
         (mesh as THREE.InstancedMesh).isInstancedMesh ||
         (mesh as THREE.SkinnedMesh).isSkinnedMesh ||
-        Array.isArray(mesh.material) ||
         !!mesh.morphTargetInfluences ||
         !!mesh.userData.cloth ||
         !!mesh.userData.dynamicGeometry;
       if (!isSpecial && mesh.geometry) {
-        const mat = mesh.material as THREE.Material;
         const isBox = mesh.geometry.type === 'BoxGeometry' || mesh.geometry.type === 'PlaneGeometry';
         const flags = (mesh.castShadow ? 1 : 0) | (mesh.receiveShadow ? 2 : 0) | (isBox && !bone ? 4 : 0);
-        if (bone || mesh.userData.skinBones) push(movingBuckets, mat, flags, { mesh, bone });
-        else push(buckets, mat, flags, { mesh, bone: null });
+        const target = bone || mesh.userData.skinBones ? movingBuckets : buckets;
+        if (Array.isArray(mesh.material)) {
+          const split = splitByMaterial(mesh.geometry, mesh.material);
+          if (split) {
+            for (const [mat, geom] of split) {
+              push(target, mat, flags, { mesh, bone: target === movingBuckets ? bone : null, geom });
+            }
+          }
+        } else {
+          const mat = mesh.material as THREE.Material;
+          push(target, mat, flags, { mesh, bone: target === movingBuckets ? bone : null });
+        }
       }
     }
     for (const child of obj.children) collect(child, bone);
@@ -87,11 +95,12 @@ export function optimizeStaticMeshes(root: THREE.Object3D): { before: number; af
   mergedGroup.name = '__mergedStatic';
   for (const [mat, byFlag] of buckets) {
     for (const [flags, meshes] of byFlag) {
-      if (meshes.length < 2) continue;
+      if (meshes.length < 2 && !meshes.some((e) => e.geom)) continue;
       const prepared: THREE.BufferGeometry[] = [];
-      for (const { mesh } of meshes) {
+      for (const { mesh, geom } of meshes) {
         relMatrix.multiplyMatrices(rootInv, mesh.matrixWorld);
-        const g = prepareForMerge(mesh.geometry, relMatrix);
+        const g = prepareForMerge(geom ?? mesh.geometry, relMatrix);
+        geom?.dispose();
         if (g) prepared.push(g);
       }
       if (prepared.length === 0) continue;
@@ -129,9 +138,9 @@ export function optimizeStaticMeshes(root: THREE.Object3D): { before: number; af
   for (const [mat, byFlag] of movingBuckets) {
     for (const [flags, meshes] of byFlag) {
       const prepared: THREE.BufferGeometry[] = [];
-      for (const { mesh, bone } of meshes) {
+      for (const { mesh, bone, geom } of meshes) {
         relMatrix.multiplyMatrices(rootInv, mesh.matrixWorld);
-        const src = mesh.geometry;
+        const src = geom ?? mesh.geometry;
         const skin = mesh.userData.skinBones as THREE.Object3D[] | undefined;
         const n = src.getAttribute('position')?.count ?? 0;
         const idx = new Uint16Array(n * 4);
@@ -153,6 +162,7 @@ export function optimizeStaticMeshes(root: THREE.Object3D): { before: number; af
           }
         }
         const tagged = src.clone();
+        geom?.dispose();
         tagged.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(idx, 4));
         tagged.setAttribute('skinWeight', new THREE.Float32BufferAttribute(wt, 4));
         const g = prepareForMerge(tagged, relMatrix, ['skinIndex', 'skinWeight']);
@@ -214,6 +224,58 @@ function matchBevels(geoms: THREE.BufferGeometry[]) {
       g.setAttribute(BEVEL_ATTR, new THREE.BufferAttribute(new Float32Array(g.getAttribute('position').count * 4), 4));
     }
   }
+}
+
+/**
+ * Splits a multi-material geometry by `geometry.groups` into one sub-geometry
+ * per distinct material so its faces merge into the single-material buckets.
+ */
+function splitByMaterial(
+  src: THREE.BufferGeometry,
+  materials: THREE.Material[],
+): Map<THREE.Material, THREE.BufferGeometry> | null {
+  if (src.groups.length === 0) return null;
+  const byMat = new Map<THREE.Material, { start: number; count: number }[]>();
+  for (const grp of src.groups) {
+    const mat = materials[grp.materialIndex ?? 0];
+    if (!mat) continue;
+    let list = byMat.get(mat);
+    if (!list) byMat.set(mat, (list = []));
+    list.push({ start: grp.start, count: grp.count });
+  }
+  if (byMat.size === 0) return null;
+
+  const out = new Map<THREE.Material, THREE.BufferGeometry>();
+  const index = src.index;
+  for (const [mat, groups] of byMat) {
+    const total = groups.reduce((s, g) => s + g.count, 0);
+    if (total === 0) continue;
+    const sub = new THREE.BufferGeometry();
+    if (index) {
+      for (const name of Object.keys(src.attributes)) sub.setAttribute(name, src.attributes[name]);
+      const dst = new Uint32Array(total);
+      let off = 0;
+      for (const g of groups) {
+        for (let i = 0; i < g.count; i++) dst[off++] = index.getX(g.start + i);
+      }
+      sub.setIndex(new THREE.BufferAttribute(dst, 1));
+    } else {
+      for (const name of Object.keys(src.attributes)) {
+        const attr = src.attributes[name];
+        const itemSize = attr.itemSize;
+        const arr = new Float32Array(total * itemSize);
+        let off = 0;
+        for (const g of groups) {
+          for (let i = 0; i < g.count; i++) {
+            for (let k = 0; k < itemSize; k++) arr[off++] = attr.array[(g.start + i) * itemSize + k];
+          }
+        }
+        sub.setAttribute(name, new THREE.BufferAttribute(arr, itemSize, attr.normalized));
+      }
+    }
+    out.set(mat, sub);
+  }
+  return out;
 }
 
 function prepareForMerge(src: THREE.BufferGeometry, matrix: THREE.Matrix4, keep: string[] = []): THREE.BufferGeometry | null {
