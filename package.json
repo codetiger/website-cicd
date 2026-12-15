@@ -12,6 +12,7 @@
     "check": "tsx scripts/check-room.ts",
     "schema": "tsx scripts/gen-schema.ts",
     "bake": "tsx scripts/bake-room.ts",
+    "city": "tsx scripts/fetch-city.ts",
     "motions": "tsx scripts/motions.ts",
     "minify": "node scripts/minify.mjs",
     "site": "./scripts/build.sh"

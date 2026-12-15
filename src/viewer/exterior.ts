@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CityExterior } from './cityExterior';
 import { replaceOnce } from './shaderUtils';
 
 /**
@@ -136,6 +137,8 @@ export class ExteriorScene {
   private litWindowWarmMat!: THREE.MeshBasicMaterial;
   private stairLightMat!: THREE.MeshBasicMaterial;
   private stiltLampMat!: THREE.MeshBasicMaterial;
+  private city = new CityExterior(GROUND_Y);
+  private lastDaylight = 1;
   private groundUniforms!: {
     uHorizonColor: { value: THREE.Color };
     uDaylight: { value: number };
@@ -146,10 +149,21 @@ export class ExteriorScene {
   constructor() {
     this.root.name = 'exterior';
     this.buildMaterialsAndScene();
+    this.root.add(this.city.root);
+  }
+
+  /** Loads the map-based blocky city exterior around Jones Blazia asynchronously. */
+  loadCity(onReady?: () => void) {
+    void this.city.load(() => {
+      this.city.update(this.lastDaylight);
+      onReady?.();
+    });
   }
 
   /** Update exterior lighting/haze/night windows for the current time of day. */
   update(daylight: number, sunDir: THREE.Vector3, sunColor: THREE.Color, horizonColor: THREE.Color) {
+    this.lastDaylight = daylight;
+    this.city.update(daylight);
     const nightGlow = THREE.MathUtils.smoothstep(1 - daylight, 0.35, 0.92);
     this.litWindowMat.color.setRGB(
       0.06 + nightGlow * 0.92,
@@ -182,6 +196,7 @@ export class ExteriorScene {
   }
 
   dispose() {
+    this.city.dispose();
     for (const g of this.geometries) g.dispose();
     for (const m of this.materials) m.dispose();
     for (const t of this.textures) t.dispose();
@@ -945,7 +960,7 @@ export class ExteriorScene {
       uSunColor: { value: new THREE.Color('#fff6e8') },
     };
 
-    const groundGeo = this.trackGeo(new THREE.CircleGeometry(1100, 64));
+    const groundGeo = this.trackGeo(new THREE.CircleGeometry(1350, 64));
     groundGeo.rotateX(-Math.PI / 2);
 
     const groundMat = this.trackMat(
@@ -1000,7 +1015,7 @@ export class ExteriorScene {
             vec3 lit = base * (0.28 + 0.95 * uDaylight * (0.35 + 0.65 * sunElev) * uSunColor);
             lit = mix(vec3(0.012, 0.016, 0.024), lit, 0.15 + 0.85 * uDaylight);
 
-            float fog = 1.0 - exp(-pow(dist / 420.0, 1.45));
+            float fog = 1.0 - exp(-pow(dist / 780.0, 1.55));
             vec3 col = mix(lit, uHorizonColor, clamp(fog, 0.0, 1.0));
             gl_FragColor = vec4(col, 1.0);
           }

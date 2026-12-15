@@ -134,7 +134,7 @@ export class Viewer {
   /** Exterior tower facades and ground plane seen through the windows (kept outside room.root). */
   readonly exterior = new ExteriorScene();
   /** Light outdoor atmospheric fog (starts past the room walls so the interior stays untouched). */
-  private outsideFog = new THREE.Fog('#c8d9e8', 7.5, 190);
+  private outsideFog = new THREE.Fog('#c8d9e8', 12, 950);
   private override: RenderOverride | null = null;
   /** Scene -> HDR MSAA target -> bloom -> tone mapped canvas (see postprocess.ts). */
   private post: PostPipeline;
@@ -227,6 +227,10 @@ export class Viewer {
     this.sky.visible = false;
     this.scene.fog = this.outsideFog;
     this.scene.add(this.sky, this.exterior.root);
+    this.exterior.loadCity(() => {
+      this.needsRender = true;
+      this.stillFrames = STILL_FRAMES;
+    });
 
     // Post-processing: HDR MSAA target -> bloom -> AgX output. Screen-space GTAO is
     // retired in favour of high-res baked UV2 AO + Bent Normals.
