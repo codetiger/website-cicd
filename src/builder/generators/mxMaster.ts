@@ -58,12 +58,12 @@ export function mxMaster({ params, materials }: GeneratorCtx): THREE.Object3D {
 
   const steps = (n: number, a: number, b: number) =>
     Array.from({ length: n + 1 }, (_, i) => a + (b - a) * (0.5 - 0.5 * Math.cos((Math.PI * i) / n)));
-  const mainSections = steps(80, 0, 1).map((u) => ({ z: zOf(u), s: main(u) }));
-  const thumbSections = steps(56, T0, T1).map((u) => ({ z: zOf(u), s: thumb(u) }));
+  const mainSections = steps(32, 0, 1).map((u) => ({ z: zOf(u), s: main(u) }));
+  const thumbSections = steps(24, T0, T1).map((u) => ({ z: zOf(u), s: thumb(u) }));
 
   const inner = new THREE.Group();
-  const [mainShell, mainBottom] = loft(mainSections);
-  const [thumbShell, thumbBottom] = loft(thumbSections);
+  const [mainShell, mainBottom] = loft(mainSections, 20);
+  const [thumbShell, thumbBottom] = loft(thumbSections, 16);
   thumbBottom.translate(0, 0.2, 0);
   inner.add(new THREE.Mesh(mainShell, shellMat), new THREE.Mesh(mainBottom, baseMat));
   inner.add(new THREE.Mesh(thumbShell, shellMat), new THREE.Mesh(thumbBottom, baseMat));

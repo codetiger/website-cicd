@@ -37,14 +37,14 @@ export function wristRest({ params, materials }: GeneratorCtx): THREE.Object3D {
     const a = a0 * e;
     return { cx: bow * (1 - v * v), aL: a, aR: a, h: (H - baseT) * Math.pow(e, 0.5), k: 0 };
   };
-  const n = bean ? 64 : 96;
+  const n = bean ? 28 : 36;
   const sections = Array.from({ length: n + 1 }, (_, i) => {
     const u = 0.5 - 0.5 * Math.cos((Math.PI * i) / n);
     return { z: -L / 2 + u * L, s: section(u) };
   });
 
   const inner = new THREE.Group();
-  const [shell, bottom] = loft(sections, 40);
+  const [shell, bottom] = loft(sections, 18);
   bottom.dispose();
   shell.translate(0, baseT, 0);
   const base = footprintSlab(sections, lipOut, 0, baseT);

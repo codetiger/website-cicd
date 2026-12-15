@@ -117,7 +117,7 @@ export function footprintSlab(sections: { z: number; s: Section }[], out: number
     bevelThickness: r,
     bevelSize: r,
     bevelOffset: -r,
-    bevelSegments: 2,
+    bevelSegments: 1,
   });
   g.translate(0, 0, r);
   g.rotateX(-Math.PI / 2); // shape (x, -z) -> floor plane, extruded up
