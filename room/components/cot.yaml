@@ -47,6 +47,6 @@ children:
     mat: cotWhite
   - id: mattress
     note: 8" mattress, the size of the box, on the lid
-    geo: { roundedBox: { size: [$width, $mattH, $length], radius: $mattR, segments: 8 } }
+    geo: { roundedBox: { size: [$width, $mattH, $length], radius: $mattR, segments: 4 } }
     at: [0, "$height + $mattH / 2", "$length / 2"]
     mat: mattress

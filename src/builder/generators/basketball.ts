@@ -17,16 +17,16 @@ export function basketball({ params, materials }: GeneratorCtx): THREE.Object3D 
   const channel = named(materials, 'ballSeam', { base: '#16110e', rough: 0.7 });
 
   const g = new THREE.Group();
-  const ball = new THREE.Mesh(new THREE.SphereGeometry(r, 48, 32), rubber);
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(r, 32, 20), rubber);
   ball.position.y = r;
   g.add(ball);
 
   // channels: thin tubes sunk halfway into the surface
   const loop = (f: (a: number) => THREE.Vector3) => {
     const pts: THREE.Vector3[] = [];
-    for (let k = 0; k < 96; k++) pts.push(f((k / 96) * Math.PI * 2).normalize().multiplyScalar(r));
+    for (let k = 0; k < 64; k++) pts.push(f((k / 64) * Math.PI * 2).normalize().multiplyScalar(r));
     const curve = new THREE.CatmullRomCurve3(pts, true, 'centripetal');
-    const m = new THREE.Mesh(new THREE.TubeGeometry(curve, 160, seam / 2, 6, true), channel);
+    const m = new THREE.Mesh(new THREE.TubeGeometry(curve, 64, seam / 2, 4, true), channel);
     m.position.y = r;
     g.add(m);
   };

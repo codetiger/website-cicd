@@ -34,8 +34,8 @@ export function buildCables(
     black: lib.get({ base: '#1b1c1e', rough: 0.4 }),
     white: lib.get({ base: '#f3f2ee', rough: 0.3, clearcoat: 0.4 }),
   };
-  const plugGeo = buildGeometry({ roundedBox: { size: [0.036, 0.046, 0.026], radius: 0.005 } }, { scope: {}, curveSegments: 16, bevelSegments: 3 });
-  const reliefGeo = new THREE.CylinderGeometry(0.0042, 0.0055, 0.016, 12);
+  const plugGeo = buildGeometry({ roundedBox: { size: [0.036, 0.046, 0.026], radius: 0.005 } }, { scope: {}, curveSegments: 12, bevelSegments: 1 });
+  const reliefGeo = new THREE.CylinderGeometry(0.0042, 0.0055, 0.016, 8);
   let usedPlug = false;
   let usedRelief = false;
   const evalN = (v: Parameters<typeof num>[0]) => num(v, scope);
@@ -85,8 +85,8 @@ export function buildCables(
     const pts = [at(from, 0, -0.036, plugZ), at(from, 0, -0.042, plugZ), ...via, at(to, 0, 0, 0.02), at(to, 0, 0, 0.004)];
     const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
     const len = curve.getLength();
-    const segs = Math.max(8, Math.ceil(len / 0.006));
-    const tube = new THREE.TubeGeometry(curve, segs, r, 8, false);
+    const segs = Math.max(12, Math.ceil(len / 0.012));
+    const tube = new THREE.TubeGeometry(curve, segs, r, 6, false);
     const mesh = new THREE.Mesh(tube, cordMat[color]);
     mesh.name = `cable_${i}`;
     mesh.castShadow = true;

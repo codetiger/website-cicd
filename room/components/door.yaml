@@ -68,7 +68,7 @@ children:
   - id: leaf
     # leaf size: the opening less the jamb, with 1/16" gaps
     params: { lw: "$w - 2 * $jamb - 0.125in", lh: "$h - $jamb - 0.5in - 0.0625in" }
-    geo: { roundedBox: { size: [$lw, $lh, $leafT], radius: "2mm" } }
+    geo: { box: { size: [$lw, $lh, $leafT], bevel: "2mm" } }
     at: [0, "0.5in + ($h - $jamb - 0.5in - 0.0625in) / 2", "-$wall / 2"]
     mat: doorLeaf
     children:
@@ -77,7 +77,7 @@ children:
       - id: panelBottom
         params: { pw: "0.29 * $lw", ph: "0.29 * $lh" }
         at: ["0.205 * $lw", "-0.265 * $lh", "$leafT / 2"]
-        mirror: [x, z]
+        mirror: [x]
         children: &mouldedPanel
           - id: outerMould
             geo:
@@ -99,17 +99,16 @@ children:
       - id: panelMiddle
         params: { pw: "0.29 * $lw", ph: "0.305 * $lh" }
         at: ["0.205 * $lw", "0.1175 * $lh", "$leafT / 2"]
-        mirror: [x, z]
+        mirror: [x]
         children: *mouldedPanel
       - id: panelTop
         params: { pw: "0.29 * $lw", ph: "0.105 * $lh" }
         at: ["0.205 * $lw", "0.3775 * $lh", "$leafT / 2"]
-        mirror: [x, z]
+        mirror: [x]
         children: *mouldedPanel
-      # Lever handle on a vertical rectangular backplate (escutcheon), both faces
+      # Lever handle on a vertical rectangular backplate (escutcheon), inner face
       - id: handle
         at: ["-$lw / 2 + $backset", "$handleH - 0.5in - $lh / 2", "$leafT / 2"]
-        mirror: [z]
         children:
           - id: backplate
             geo: { roundedBox: { size: ["1.25in", "6in", "0.2in"], radius: "2mm" } }

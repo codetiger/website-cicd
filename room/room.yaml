@@ -829,7 +829,7 @@ electrical:
     - note: TV cord, from E3 socket 2 down in a loop and up the wall to the bottom of the TV
       from: tvBoard/main/socket2
       to: tv/powerIn
-      via: [[3.337, 0.80, 2.99], [3.346, 0.86, 3.025], [3.346, 1.00, 3.042], [3.334, 1.10, 3.044]]
+      via: [[3.328, 0.81, 2.995], [3.326, 0.84, 3.035], [3.322, 0.98, 3.045], [3.316, 1.08, 3.044]]
     - note: stabiliser input cord, a short loop from E6 up into the stabiliser's underside
       from: stabiliserBoard/socket
       to: stabiliser/powerIn

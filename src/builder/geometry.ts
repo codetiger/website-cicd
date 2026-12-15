@@ -98,8 +98,8 @@ function buildRaw(g: GeoDef, c: GeoCtx): THREE.BufferGeometry {
       bevelThickness: bevel,
       bevelSize: bevel,
       bevelOffset: -bevel,
-      bevelSegments: Math.max(6, c.bevelSegments * 2),
-      curveSegments: Math.max(12, Math.round(c.curveSegments / 2)),
+      bevelSegments: Math.max(2, c.bevelSegments),
+      curveSegments: Math.max(6, Math.round(c.curveSegments / 4)),
     });
     geom.translate(0, 0, -(depth - 2 * bevel) / 2);
     if (d.axis === 'y') geom.rotateX(-Math.PI / 2); // shape XY -> XZ (shape +y becomes -z)

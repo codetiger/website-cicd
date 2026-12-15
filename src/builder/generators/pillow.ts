@@ -21,7 +21,7 @@ export function pillow({ params, materials, rng }: GeneratorCtx): THREE.Object3D
   const mat = named(materials, 'mattress', { base: '#A69786', rough: 0.9, sheen: 0.3, sheenColor: '#c6bbae' });
 
   // cosine-clustered, so the rounded edge gets most of the rows
-  const NU = 40, NV = 28;
+  const NU = 20, NV = 14;
   const coords = (n: number) => Array.from({ length: n + 1 }, (_, i) => -Math.cos((i / n) * Math.PI));
   const us = coords(NU), vs = coords(NV);
   // the bulge across one side: upright at the seam, flat-ish in the middle
