@@ -154,17 +154,56 @@ export function standInFront(camera: THREE.Camera, canStand: (at: THREE.Vector3)
 }
 
 /**
- * Dev sandbox (`?character`): the character standing in front of you once the room's
- * physics is up, on its muscles (`BehaviourController`, playing the Mixamo clips in
- * humans/buddy.motions.json; `?character=procedural` for the hand-made poses instead,
- * `?character=limp` for the bare ragdoll). Drag it to pick it up and throw it, click to poke it, C to stand it in front of
- * you again, R puts it back with everything else. Click the floor and it walks there (or as
- * near as it can get); click furniture and it walks to the floor beside it. `window.buddy` is
- * its controller.
+ * Reads the LIVE physics transform of the desk chair (`chair` -> moving `swivel` child)
+ * and confirms whether it is in place at the desk (within 28 cm of its rest spot and
+ * facing the keyboard within ±35°). Returns null if the room has no chair.
+ */
+function chairSeatPose(scene: THREE.Scene): { spawn: THREE.Matrix4; position: THREE.Vector3; yaw: number; atDesk: boolean } | null {
+  const chair = scene.getObjectByName('chair');
+  if (!chair) return null;
+  // The physics body moves the `swivel` child of the chair, not the outer `chair` wrapper!
+  const swivel = chair.getObjectByName('swivel') ?? chair;
+  chair.updateWorldMatrix(true, true);
+
+  const restPos = new THREE.Vector3();
+  const restQuat = new THREE.Quaternion();
+  chair.getWorldPosition(restPos);
+  chair.getWorldQuaternion(restQuat);
+  const restFwd = new THREE.Vector3(0, 0, 1).applyQuaternion(restQuat).setY(0).normalize();
+
+  const livePos = new THREE.Vector3();
+  const liveQuat = new THREE.Quaternion();
+  swivel.getWorldPosition(livePos);
+  swivel.getWorldQuaternion(liveQuat);
+  const liveFwd = new THREE.Vector3(0, 0, 1).applyQuaternion(liveQuat).setY(0);
+  if (liveFwd.lengthSq() < 1e-6) liveFwd.copy(restFwd);
+  liveFwd.normalize();
+
+  const dist = Math.hypot(livePos.x - restPos.x, livePos.z - restPos.z);
+  const facingCos = liveFwd.dot(restFwd);
+  const atDesk = dist < 0.28 && facingCos > Math.cos(THREE.MathUtils.degToRad(35));
+
+  const yaw = Math.atan2(liveFwd.x, liveFwd.z);
+  const facing = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+  // Seat top is 46 cm above floor; place pelvis ~57 cm above floor and 4 cm forward on the cushion
+  // so thighs rest cleanly on the seat and hands reach the pulled-out keyboard tray.
+  const position = new THREE.Vector3(livePos.x, restPos.y + 0.57, livePos.z).addScaledVector(liveFwd, 0.04);
+  const spawn = new THREE.Matrix4().compose(new THREE.Vector3(position.x, restPos.y, position.z), facing, new THREE.Vector3(1, 1, 1));
+  return { spawn, position, yaw, atDesk };
+}
+
+/**
+ * Dev sandbox (`?character`): the character starts seated on the desk chair typing on the
+ * keyboard (or standing in front of you if there is no chair). Drag it to pick it up and
+ * throw it, click to poke it, C to stand it in front of you, R resets it back onto the chair.
+ * Click the floor while standing and it walks there. `window.buddy` is its controller.
  */
 export async function startSandbox(viewer: Viewer, interactions: Interactions) {
   const { physics, sound } = interactions;
-  const view = await loadCharacter(`${import.meta.env.BASE_URL}humans/${DEFAULT_CHARACTER}.glb`);
+  const mode = new URLSearchParams(location.search).get('character');
+  const isMode = mode === null || mode === '' || mode === 'limp' || mode === 'procedural';
+  const charName = isMode ? DEFAULT_CHARACTER : mode === 'pixar' ? 'harishankar_pixar' : mode;
+  const view = await loadCharacter(`${import.meta.env.BASE_URL}humans/${charName}.glb`);
   viewer.addDynamic(view.root);
   physics.onCharacterMoved = () => {
     view.update(physics);
@@ -182,8 +221,7 @@ export async function startSandbox(viewer: Viewer, interactions: Interactions) {
     });
   }
   while (!physics.ready) await new Promise((r) => setTimeout(r, 100));
-  const mode = new URLSearchParams(location.search).get('character');
-  const controller = mode === 'limp' ? undefined : new BehaviourController(mode === 'procedural' ? {} : await loadMotions(DEFAULT_CHARACTER, view.data));
+  const controller = mode === 'limp' ? undefined : new BehaviourController(mode === 'procedural' ? {} : await loadMotions(charName, view.data));
   if (controller) {
     controller.eyeOffset.copy(view.eyeOffset);
     const face = new Face(view.root);
@@ -224,15 +262,25 @@ export async function startSandbox(viewer: Viewer, interactions: Interactions) {
       return true;
     };
   }
-  const spawn = () => {
+  const seatSource = () => chairSeatPose(viewer.scene);
+  const spawnInitial = () => {
+    const seated = controller ? seatSource() : null;
+    // Always register seatSource so pressing R (reset) sits the character back on the chair once it resets to the desk
+    if (controller) controller.sitAt(seatSource);
+    const spawn = seated?.atDesk ? seated.spawn : standInFront(viewer.camera, (at) => physics.canStand(at));
+    physics.setCharacter({ data: view.data, spawn, hint: 'Harishankar', controller });
+    view.garments?.reset();
+  };
+  const spawnStanding = () => {
+    controller?.standUp();
     physics.setCharacter({ data: view.data, spawn: standInFront(viewer.camera, (at) => physics.canStand(at)), hint: 'Harishankar', controller });
     view.garments?.reset();
   };
-  spawn();
+  spawnInitial();
   viewer.requestRender();
   window.addEventListener('keydown', (e) => {
     if (e.code !== 'KeyC' || e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement)?.tagName === 'INPUT') return;
-    spawn();
+    spawnStanding();
     viewer.requestRender();
   });
   console.info(`[room] character: ${view.data.parts.length} ragdoll parts, ${view.data.mass} kg (C: stand it in front of you)`);

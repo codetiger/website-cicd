@@ -1,6 +1,7 @@
 """Command line: python -m humangen <command>
 
   build PERSON.yaml [-o OUT.glb]               rigged glTF (default out/<name>.glb) + out/<name>.report.yaml
+  wrap INPUT.glb [-o OUT.glb]                  normalise any Mixamo-rigged .glb and inject its Jolt ragdoll
   texture PERSON.yaml PHOTOS_DIR [-o OUT_DIR]  bake skin UV textures (albedo, normal, roughness) from reference photos
   fit-photos PERSON.yaml PHOTOS_DIR            fit facial shape to MediaPipe 2D landmarks & side-profile silhouettes
   fit-scan PERSON.yaml SCAN                    fit facial shape (+ optional residual delta) to a 3D face scan
@@ -199,6 +200,20 @@ def cmd_fit_scan(args) -> int:
     return 0
 
 
+def cmd_wrap(args) -> int:
+    from .wrap import wrap_glb
+
+    t = time.time()
+    src = Path(args.input)
+    out = Path(args.out or HERE / "out" / (src.stem + ".wrapped.glb"))
+    res = wrap_glb(src, out, target_height=args.height, mass_kg=args.mass, yaw_deg=args.yaw)
+    print(
+        f"{out} ({res['size_bytes'] / 1e6:.1f} MB, {res['vertices']} vertices, {res['bones']} bones, "
+        f"{res['ragdoll_parts']} ragdoll parts, height {res['height_m']} m, mass {res['mass_kg']} kg) in {time.time() - t:.1f} s"
+    )
+    return 0
+
+
 def cmd_check(args) -> int:
     from .check import run
 
@@ -233,6 +248,13 @@ def main(argv=None) -> int:
     fs.add_argument("--write", action="store_true", help="update facial shape params in PERSON.yaml in place")
     fs.add_argument("--debug", help="optional directory to save before/after 3D comparison renders")
     fs.set_defaults(fn=cmd_fit_scan)
+    w = sub.add_parser("wrap")
+    w.add_argument("input", help="Mixamo-rigged .glb to normalise and fit with a Jolt ragdoll")
+    w.add_argument("-o", "--out", help="output .glb path (default out/<name>.wrapped.glb)")
+    w.add_argument("--height", type=float, default=1.72, help="target height in metres (default 1.72; 0 to keep original)")
+    w.add_argument("--mass", type=float, default=75.0, help="total body mass in kg for ragdoll (default 75.0)")
+    w.add_argument("--yaw", type=float, default=0.0, help="optional yaw rotation in degrees (e.g. 180 if facing -z)")
+    w.set_defaults(fn=cmd_wrap)
     c = sub.add_parser("catalog")
     c.add_argument("--rig", default="anny")
     c.set_defaults(fn=cmd_catalog)

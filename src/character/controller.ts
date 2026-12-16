@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { RagdollData } from '../physics/ragdoll';
 import { worldPose, type Motion } from './motion';
 import { pathLength, pointAlong } from './walk';
-import { add, blend, breathing, flail, LIMP, PoseSpace, STAND, STUMBLE, type Pose } from './pose';
+import { add, blend, breathing, flail, LIMP, PoseSpace, sitRelaxed, sitTyping, STAND, STUMBLE, type Pose } from './pose';
 
 /**
  * What a controller can sense and do to the character's body: the seam between behaviour
@@ -39,6 +39,10 @@ export interface CharacterBody {
   sleep(): void;
   /** Wakes it (to move it while it sleeps). */
   wake(): void;
+  /** Enables or disables ragdoll-vs-chair collisions (disabled while seated so the chair holds the character cleanly). */
+  setChairCollision?(enabled: boolean): void;
+  /** Teleports all parts directly to a world pose (zero velocity). */
+  snap?(positions: THREE.Vector3[], rotations: THREE.Quaternion[]): void;
 }
 
 export interface Controller {
@@ -51,7 +55,7 @@ export interface Controller {
   step(dt: number, body: CharacterBody): void;
 }
 
-export type BehaviourState = 'standing' | 'walking' | 'stumble' | 'fallen' | 'getup' | 'held' | 'airborne';
+export type BehaviourState = 'standing' | 'sitting' | 'walking' | 'stumble' | 'fallen' | 'getup' | 'held' | 'airborne';
 
 /**
  * Tuning. The strings are the puppet's: forces and torques from nowhere that a person makes
@@ -173,6 +177,7 @@ export const BEHAVIOUR = {
 const UP = new THREE.Vector3(0, 1, 0);
 const STRENGTH: Record<BehaviourState, { body: number; arms: number }> = {
   standing: { body: 1, arms: 0.7 },
+  sitting: { body: 0, arms: 0 }, // tracked cleanly onto the chair seat & keyboard
   walking: { body: 0, arms: 0 }, // it follows the clip by its velocities
   stumble: { body: 1, arms: 0.8 },
   getup: { body: 0, arms: 0 }, // it follows the clip by its velocities
@@ -308,6 +313,16 @@ export class BehaviourController implements Controller {
   private arms: boolean[] = [];
   private comOffset: THREE.Vector3[] = [];
   private restHeight = 1;
+  /** Rest-pose upper-arm angle from straight down (degrees: ~40° A-pose, ~90° T-pose). */
+  private restArmDeg = 40;
+  /** Live chair seat pose provider (pelvis world position, facing yaw, and whether the chair is at the desk). */
+  private seatSource: (() => { position: THREE.Vector3; yaw: number; atDesk: boolean } | null) | null = null;
+  private startSeated = false;
+  private sitQ = new THREE.Quaternion();
+  /** 1 while typing at the desk, smoothly blending to 0 if the chair is rolled away from the desk. */
+  private typingBlend = 1;
+  private chairColliding = true;
+  private needsSitSnap = false;
   /** How far the trunk leans in the standing pose (degrees). */
   private standLean = 0;
   // scratch
@@ -334,8 +349,22 @@ export class BehaviourController implements Controller {
     if (this.state !== 'walking') this.walk = null;
   }
 
+  /** Starts (and resets) the character seated using `source` (live chair transform) when the chair is at the desk. */
+  sitAt(source: () => { position: THREE.Vector3; yaw: number; atDesk: boolean } | null) {
+    this.seatSource = source;
+    this.startSeated = true;
+  }
+
+  /** Switches spawn/reset back to standing (e.g. pressing C to stand in front of you). */
+  standUp() {
+    this.startSeated = false;
+  }
+
   reset() {
-    this.go('standing');
+    const cur = this.startSeated ? this.seatSource?.() : null;
+    this.typingBlend = cur?.atDesk ? 1 : 0;
+    this.needsSitSnap = !!cur?.atDesk;
+    this.go(cur?.atDesk ? 'sitting' : 'standing');
     this.goal = null;
     this.walk = null;
     this.heading = null;
@@ -359,6 +388,7 @@ export class BehaviourController implements Controller {
   }
 
   get busy() {
+    if (this.state === 'sitting') return true;
     if (this.state === 'standing') return this.gazing || !!this.turn || !!this.goal;
     return !(this.state === 'fallen' && this.nowhere >= BEHAVIOUR.giveUpAfter);
   }
@@ -374,6 +404,11 @@ export class BehaviourController implements Controller {
     if (knocked) this.onPoke?.();
     if (knocked || body.held) this.nowhere = 0; // touched: worth another try
     this.transition(dt, s, body, knocked);
+    const wantChairCol = this.state !== 'sitting';
+    if (wantChairCol !== this.chairColliding) {
+      this.chairColliding = wantChairCol;
+      body.setChairCollision?.(wantChairCol);
+    }
     this.act(dt, s, body);
   }
 
@@ -392,6 +427,12 @@ export class BehaviourController implements Controller {
       return s.type === 'capsule' ? new THREE.Vector3(...s.a).add(new THREE.Vector3(...s.b)).multiplyScalar(0.5) : new THREE.Vector3(...s.center);
     });
     this.restHeight = data.parts[this.idx.pelvis].position[1];
+    const ua = data.parts.find((p) => p.name === 'upperarm.L');
+    const fa = data.parts.find((p) => p.name === 'forearm.L');
+    if (ua && fa) {
+      const armDir = new THREE.Vector3(...fa.position).sub(new THREE.Vector3(...ua.position)).normalize();
+      this.restArmDeg = THREE.MathUtils.radToDeg(armDir.angleTo(new THREE.Vector3(0, -1, 0)));
+    }
     const trunk = [this.idx.pelvis, this.idx.abdomen, this.idx.chest];
     const tm = trunk.reduce((a, i) => a + data.parts[i].mass, 0);
     this.trunk = trunk.map((part) => ({ part, share: data.parts[part].mass / tm }));
@@ -510,7 +551,7 @@ export class BehaviourController implements Controller {
 
   private transition(dt: number, s: CharacterSense, body: CharacterBody, knocked: boolean) {
     const B = BEHAVIOUR;
-    if (this.state !== 'getup' && this.state !== 'walking') this.tracking = false;
+    if (this.state !== 'getup' && this.state !== 'walking' && this.state !== 'sitting') this.tracking = false;
     if (body.held) {
       // on its feet it is tugged (and falls by the rules below); lifted off them, or picked
       // up from anywhere else, it hangs from the hand
@@ -526,6 +567,9 @@ export class BehaviourController implements Controller {
     switch (this.state) {
       case 'held':
         this.go('airborne');
+        break;
+      case 'sitting':
+        // Stays seated typing until grabbed (`body.held` above transitions to `held`)
         break;
       case 'standing':
         if (fell) this.go('fallen');
@@ -871,6 +915,34 @@ export class BehaviourController implements Controller {
     const { idle, flail: flailing } = this.motions;
     let pose: Pose;
     switch (this.state) {
+      case 'sitting': {
+        const seat = this.seatSource?.();
+        if (!seat) {
+          this.go('standing');
+          return;
+        }
+        this.heading = seat.yaw;
+        const targetTyping = seat.atDesk ? 1 : 0;
+        this.typingBlend += (targetTyping - this.typingBlend) * (1 - Math.exp(-dt / 0.25));
+        const sitPose =
+          this.typingBlend > 0.99
+            ? sitTyping(this.restArmDeg, this.clock)
+            : this.typingBlend < 0.01
+              ? sitRelaxed(this.restArmDeg, this.clock)
+              : blend(sitRelaxed(this.restArmDeg, this.clock), sitTyping(this.restArmDeg, this.clock), this.typingBlend);
+        this.poses!.targets(sitPose, this.targets);
+        this.look(dt, s, body, true);
+        this.sitQ.setFromAxisAngle(UP, seat.yaw);
+        worldPose(body.data, seat.position, this.sitQ, this.targets, this.wantP, this.wantQ);
+        if (this.needsSitSnap && body.snap) {
+          body.snap(this.wantP, this.wantQ);
+          this.needsSitSnap = false;
+        } else {
+          for (let i = 0; i < this.wantP.length; i++) body.track(i, this.wantP[i], this.wantQ[i], dt);
+        }
+        this.tracking = true;
+        return;
+      }
       case 'standing': {
         // idling (or turning to what it looks at) while it settles; then still where it is,
         // and asleep (the muscles' jitter would keep it awake)

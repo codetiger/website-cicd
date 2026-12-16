@@ -768,6 +768,11 @@ export class Physics {
       addTorque: (i, t) => rig.addTorque(i, t),
       sleep: () => rig.sleep(),
       wake: () => rig.ragdoll.Activate(),
+      setChairCollision: (enabled) => {
+        const layer = this.layer(G.CHARACTER, enabled ? ALL : ALL & ~G.CHAIR);
+        for (const b of rig.bodies) this.bi?.SetObjectLayer(b.GetID(), layer);
+      },
+      snap: (p, q) => rig.snap(p, q),
     };
     spec.controller?.reset();
   }
@@ -1400,6 +1405,7 @@ export class Physics {
       }
     }
     this.releaseCharacter();
+    this.sync(); // update chair `swivel` transforms before controller.reset() checks if the chair is at the desk
     this.rig?.place();
     this.characterSpec?.controller?.reset();
     this.rigAwake = true;

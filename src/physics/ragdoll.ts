@@ -327,6 +327,24 @@ export class RagdollRig {
     J.destroy(zero);
   }
 
+  /** Teleports every part directly into a world pose, still (e.g. starting seated without sweeping through walls). */
+  snap(positions: THREE.Vector3[], rotations: THREE.Quaternion[]) {
+    const J = this.J;
+    const r = new J.RVec3(), jq = new J.Quat(), zero = new J.Vec3(0, 0, 0);
+    for (let i = 0; i < this.bodies.length; i++) {
+      const p = positions[i], q = rotations[i];
+      r.Set(p.x, p.y, p.z);
+      jq.Set(q.x, q.y, q.z, q.w);
+      const id = this.bodies[i].GetID();
+      this.bi.SetPositionAndRotation(id, r, jq, J.EActivation_Activate);
+      this.bi.SetLinearAndAngularVelocity(id, zero, zero);
+    }
+    this.ragdoll.ResetWarmStart();
+    J.destroy(r);
+    J.destroy(jq);
+    J.destroy(zero);
+  }
+
   /** The part whose body has this id (Jolt index and sequence), or -1. */
   partOf(id: number) {
     return this.ids.indexOf(id);
