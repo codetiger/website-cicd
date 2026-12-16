@@ -504,10 +504,8 @@ export class CityExterior {
     if (bldBuilder.positions.length > 0) {
       const bldGeo = this.trackGeo(finalizeGeometry(bldBuilder));
       const bldMat = this.trackMat(
-        new THREE.MeshStandardMaterial({
+        new THREE.MeshLambertMaterial({
           vertexColors: true,
-          roughness: 0.92,
-          metalness: 0.0,
           flatShading: true,
         }),
       );
@@ -577,10 +575,8 @@ export class CityExterior {
     if (roadBuilder.positions.length > 0) {
       const roadGeo = this.trackGeo(finalizeGeometry(roadBuilder));
       const roadMat = this.trackMat(
-        new THREE.MeshStandardMaterial({
+        new THREE.MeshLambertMaterial({
           vertexColors: true,
-          roughness: 0.94,
-          metalness: 0.0,
           flatShading: true,
         }),
       );
@@ -618,10 +614,8 @@ export class CityExterior {
     if (greenBuilder.positions.length > 0) {
       const greenGeo = this.trackGeo(finalizeGeometry(greenBuilder));
       const greenMat = this.trackMat(
-        new THREE.MeshStandardMaterial({
+        new THREE.MeshLambertMaterial({
           vertexColors: true,
-          roughness: 0.95,
-          metalness: 0.0,
         }),
       );
       const greenMesh = new THREE.Mesh(greenGeo, greenMat);
@@ -633,12 +627,8 @@ export class CityExterior {
     const treeCount = Math.floor(data.trees.length / 3);
     if (treeCount > 0) {
       const unitBox = this.trackGeo(new THREE.BoxGeometry(1, 1, 1));
-      const trunkMat = this.trackMat(
-        new THREE.MeshStandardMaterial({ color: '#5c4734', roughness: 0.95, metalness: 0.0 }),
-      );
-      const canopyMat = this.trackMat(
-        new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.92, metalness: 0.0 }),
-      );
+      const trunkMat = this.trackMat(new THREE.MeshLambertMaterial({ color: '#5c4734' }));
+      const canopyMat = this.trackMat(new THREE.MeshLambertMaterial({ color: '#ffffff' }));
 
       const trunks = new THREE.InstancedMesh(unitBox, trunkMat, treeCount);
       const canopies = new THREE.InstancedMesh(unitBox, canopyMat, treeCount);

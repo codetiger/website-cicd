@@ -224,36 +224,28 @@ export class ExteriorScene {
     const plasterTex = this.trackTex(createPlasterTexture());
 
     const creamMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
+      new THREE.MeshLambertMaterial({
         color: '#ffffff',
         map: plasterTex,
-        roughness: 0.92,
-        metalness: 0.0,
       }),
     );
     applyWorldSpaceWallMapping(creamMat, 0.35);
 
     const bandMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
+      new THREE.MeshLambertMaterial({
         color: '#ffffff',
         map: plasterTex,
-        roughness: 0.88,
-        metalness: 0.0,
       }),
     );
     applyWorldSpaceWallMapping(bandMat, 0.35);
     const chajjaMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
+      new THREE.MeshLambertMaterial({
         color: '#ffffff',
-        roughness: 0.86,
-        metalness: 0.0,
       }),
     );
     const frameMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
+      new THREE.MeshLambertMaterial({
         color: '#ecebe4',
-        roughness: 0.42,
-        metalness: 0.0,
       }),
     );
     const glassMat = this.trackMat(
@@ -266,10 +258,8 @@ export class ExteriorScene {
       }),
     );
     const darkRoomMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
+      new THREE.MeshLambertMaterial({
         color: '#171b21',
-        roughness: 0.95,
-        metalness: 0.0,
       }),
     );
     this.litWindowMat = this.trackMat(new THREE.MeshBasicMaterial({ color: '#14171d' }));
@@ -294,10 +284,8 @@ export class ExteriorScene {
       }),
     );
     const ductMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
+      new THREE.MeshLambertMaterial({
         color: '#b8b0a3',
-        roughness: 0.78,
-        metalness: 0.15,
       }),
     );
 
@@ -1028,18 +1016,10 @@ export class ExteriorScene {
     groundMesh.position.set(0, GROUND_Y, 0);
     this.root.add(groundMesh);
 
-    const paverMat = this.trackMat(
-      new THREE.MeshStandardMaterial({ color: '#6d6961', roughness: 0.94, metalness: 0.0 }),
-    );
-    const drivewayMat = this.trackMat(
-      new THREE.MeshStandardMaterial({ color: '#46484b', roughness: 0.92, metalness: 0.0 }),
-    );
-    const lawnMat = this.trackMat(
-      new THREE.MeshStandardMaterial({ color: '#3c5433', roughness: 0.95, metalness: 0.0 }),
-    );
-    const curbMat = this.trackMat(
-      new THREE.MeshStandardMaterial({ color: '#b4ab9c', roughness: 0.88, metalness: 0.0 }),
-    );
+    const paverMat = this.trackMat(new THREE.MeshLambertMaterial({ color: '#6d6961' }));
+    const drivewayMat = this.trackMat(new THREE.MeshLambertMaterial({ color: '#46484b' }));
+    const lawnMat = this.trackMat(new THREE.MeshLambertMaterial({ color: '#3c5433' }));
+    const curbMat = this.trackMat(new THREE.MeshLambertMaterial({ color: '#b4ab9c' }));
 
     const addGroundRect = (x0: number, x1: number, z0: number, z1: number, h: number, mat: THREE.Material) => {
       const g = this.trackGeo(new THREE.BoxGeometry(x1 - x0, h, z1 - z0));
@@ -1067,7 +1047,7 @@ export class ExteriorScene {
  * Patches a MeshStandardMaterial so its diffuse `map` uses seamless world-space
  * box-projected UVs across all instanced wall boxes (zero UV stretching or seams).
  */
-function applyWorldSpaceWallMapping(mat: THREE.MeshStandardMaterial, scale: number) {
+function applyWorldSpaceWallMapping(mat: THREE.MeshLambertMaterial, scale: number) {
   mat.customProgramCacheKey = () => `ext-world-wall-${scale}`;
   mat.onBeforeCompile = (shader) => {
     shader.vertexShader = replaceOnce(
