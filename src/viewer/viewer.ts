@@ -440,25 +440,47 @@ export class Viewer {
       // (without the extension this blocks on the first render, as compile() did).
       // The texture workers have been running since the build; the probe and frame 1
       // need their pixels.
+      const tCompile = performance.now();
       await Promise.all([
-        this.renderer.compileAsync(this.scene, this.camera).catch((e) => {
-          console.warn('[room] shader precompile failed', e);
-        }),
+        this.compileForPost(),
         room.texturesReady,
       ]);
       if (this.room !== room) return;
+      const tProbe = performance.now();
       clearTimeout(this.probeTimer);
       this.renderer.shadowMap.needsUpdate = true;
       this.captureProbe();
+      console.info(
+        `[room] shaders compiled in ${(tProbe - tCompile).toFixed(0)} ms, probe in ${(performance.now() - tProbe).toFixed(0)} ms (${this.renderer.info.programs?.length ?? 0} programs)`,
+      );
       this.renderEnabled = true;
       this.frame();
     } else {
-      void this.renderer.compileAsync(this.scene, this.camera).catch((e) => {
-        console.warn('[room] shader precompile failed', e);
-      });
+      void this.compileForPost();
       // main.ts waits for the textures before swapping rooms; this is a safety net
       void room.texturesReady.then(() => this.requestRender());
     }
+  }
+
+  /**
+   * Precompiles the scene's shaders for the HDR post-processing target (linear output,
+   * no tone mapping) — the same target parameters used by `captureProbe` and `post.render`.
+   * Compiling with the default framebuffer (`null`) would bake AgX tone mapping and sRGB
+   * encoding into every program, causing a 100% cache miss and synchronous recompile on
+   * `captureProbe()`.
+   */
+  private compileForPost(): Promise<unknown> {
+    const prev = this.renderer.getRenderTarget();
+    this.renderer.setRenderTarget(this.post.target);
+    let p: Promise<unknown>;
+    try {
+      p = this.renderer.compileAsync(this.scene, this.camera);
+    } finally {
+      this.renderer.setRenderTarget(prev);
+    }
+    return p.catch((e) => {
+      console.warn('[room] shader precompile failed', e);
+    });
   }
 
   private disposeBakeTextures() {
