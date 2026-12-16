@@ -1,4 +1,0 @@
-# yaml-language-server: $schema=../params.schema.json
-# Anny's average person: every parameter at its default (see ../catalog.yaml).
-version: 1
-rig: anny

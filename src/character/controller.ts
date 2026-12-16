@@ -322,7 +322,6 @@ export class BehaviourController implements Controller {
   /** 1 while typing at the desk, smoothly blending to 0 if the chair is rolled away from the desk. */
   private typingBlend = 1;
   private chairColliding = true;
-  private needsSitSnap = false;
   /** How far the trunk leans in the standing pose (degrees). */
   private standLean = 0;
   // scratch
@@ -363,7 +362,6 @@ export class BehaviourController implements Controller {
   reset() {
     const cur = this.startSeated ? this.seatSource?.() : null;
     this.typingBlend = cur?.atDesk ? 1 : 0;
-    this.needsSitSnap = !!cur?.atDesk;
     this.go(cur?.atDesk ? 'sitting' : 'standing');
     this.goal = null;
     this.walk = null;
@@ -934,9 +932,8 @@ export class BehaviourController implements Controller {
         this.look(dt, s, body, true);
         this.sitQ.setFromAxisAngle(UP, seat.yaw);
         worldPose(body.data, seat.position, this.sitQ, this.targets, this.wantP, this.wantQ);
-        if (this.needsSitSnap && body.snap) {
+        if (body.snap) {
           body.snap(this.wantP, this.wantQ);
-          this.needsSitSnap = false;
         } else {
           for (let i = 0; i < this.wantP.length; i++) body.track(i, this.wantP[i], this.wantQ[i], dt);
         }

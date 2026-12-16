@@ -149,25 +149,23 @@ export function flail(t: number, speed = 1): Pose {
 }
 
 /**
- * Seated at the desk chair with forearms forward and hands typing on the keyboard.
- * `restArmDeg` is the rest-pose upper-arm angle from straight down (~40° A-pose, ~90° T-pose),
- * so arms lower cleanly to desk height regardless of the character's bind pose.
+ * Seated at the desk chair with left hand over the keyboard and right hand on the mouse.
+ * Angles are solved in the Mixamo T-pose ragdoll frame (abduct/flex well inside Jolt's
+ * shoulder cone) so wrists clear the 69 cm keyboard tray and fingertips rest on the keys/mouse.
  */
-export function sitTyping(restArmDeg: number, t: number): Pose {
+export function sitTyping(_restArmDeg: number, t: number): Pose {
   const b = Math.sin(t * 2 * Math.PI * 0.23);
-  const tapL = Math.sin(t * 2 * Math.PI * 2.1);
-  const tapR = Math.sin(t * 2 * Math.PI * 2.1 + 2.4);
-  const armAbduct = 18 - restArmDeg;
+  const tapL = Math.sin(t * 2 * Math.PI * 1.9);
   return {
-    abdomen: { flex: 7 },
-    chest: { flex: 4 - 1.0 * b },
-    head: { flex: 10 + 0.8 * b },
-    'upperarm.L': { abduct: armAbduct, flex: -42, twist: -10 },
-    'upperarm.R': { abduct: armAbduct, flex: -42, twist: -10 },
-    'forearm.L': { bend: 80 + 2.5 * tapL },
-    'forearm.R': { bend: 80 + 2.5 * tapR },
-    'hand.L': { flex: -12 + 5 * tapL },
-    'hand.R': { flex: -12 + 5 * tapR },
+    abdomen: { flex: 10 },
+    chest: { flex: 6 - 0.8 * b },
+    head: { flex: 10 + 0.6 * b },
+    'upperarm.L': { flex: -83, abduct: 8, twist: -22 },
+    'upperarm.R': { flex: -81, abduct: -10, twist: 11 },
+    'forearm.L': { bend: 67 + 0.8 * tapL },
+    'forearm.R': { bend: 83 },
+    'hand.L': { flex: -4 + 2.0 * tapL },
+    'hand.R': { flex: -4 },
     thigh: { flex: -86, abduct: 6 },
     shin: { bend: 88 },
     foot: { flex: 4 },
@@ -175,16 +173,16 @@ export function sitTyping(restArmDeg: number, t: number): Pose {
 }
 
 /** Seated on the chair away from the desk: relaxed posture with hands resting on lap/thighs. */
-export function sitRelaxed(restArmDeg: number, t: number): Pose {
+export function sitRelaxed(_restArmDeg: number, t: number): Pose {
   const b = Math.sin(t * 2 * Math.PI * 0.23);
-  const armAbduct = 14 - restArmDeg;
   return {
     abdomen: { flex: 4 },
-    chest: { flex: 2 - 1.0 * b },
-    head: { flex: 4 + 0.8 * b },
-    upperarm: { abduct: armAbduct, flex: -22, twist: -8 },
-    forearm: { bend: 62 },
-    hand: { flex: -6 },
+    chest: { flex: 2 - 0.8 * b },
+    head: { flex: 4 + 0.6 * b },
+    'upperarm.L': { flex: -65, abduct: -15, twist: -10 },
+    'upperarm.R': { flex: -65, abduct: -15, twist: 10 },
+    forearm: { bend: 55 },
+    hand: { flex: -4 },
     thigh: { flex: -86, abduct: 6 },
     shin: { bend: 88 },
     foot: { flex: 4 },

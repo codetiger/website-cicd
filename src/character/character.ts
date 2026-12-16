@@ -185,9 +185,9 @@ function chairSeatPose(scene: THREE.Scene): { spawn: THREE.Matrix4; position: TH
 
   const yaw = Math.atan2(liveFwd.x, liveFwd.z);
   const facing = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
-  // Seat top is 46 cm above floor; place pelvis ~57 cm above floor and 4 cm forward on the cushion
-  // so thighs rest cleanly on the seat and hands reach the pulled-out keyboard tray.
-  const position = new THREE.Vector3(livePos.x, restPos.y + 0.57, livePos.z).addScaledVector(liveFwd, 0.04);
+  // Seat top is 46 cm above floor; place pelvis ~57 cm above floor and 9 cm forward on the cushion
+  // so thighs rest cleanly on the seat and hands reach the keyboard and mouse on the pulled-out tray.
+  const position = new THREE.Vector3(livePos.x, restPos.y + 0.57, livePos.z).addScaledVector(liveFwd, 0.09);
   const spawn = new THREE.Matrix4().compose(new THREE.Vector3(position.x, restPos.y, position.z), facing, new THREE.Vector3(1, 1, 1));
   return { spawn, position, yaw, atDesk };
 }
@@ -202,7 +202,7 @@ export async function startSandbox(viewer: Viewer, interactions: Interactions) {
   const { physics, sound } = interactions;
   const mode = new URLSearchParams(location.search).get('character');
   const isMode = mode === null || mode === '' || mode === 'limp' || mode === 'procedural';
-  const charName = isMode ? DEFAULT_CHARACTER : mode === 'pixar' ? 'harishankar_pixar' : mode;
+  const charName = isMode ? DEFAULT_CHARACTER : mode;
   const view = await loadCharacter(`${import.meta.env.BASE_URL}humans/${charName}.glb`);
   viewer.addDynamic(view.root);
   physics.onCharacterMoved = () => {

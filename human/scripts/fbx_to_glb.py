@@ -1,13 +1,13 @@
 """Convert a Mixamo animated .fbx to a clean, animation-free rigged .glb in rest pose.
 
 Strips all actions/animations, resets pose bones to rest pose, attaches the clean
-albedo texture (matte Pixar PBR), and exports a glTF 2.0 .glb with zero animations.
+albedo texture (matte PBR), and exports a glTF 2.0 .glb with zero animations.
 
 Run:
-    /Applications/Blender.app/Contents/MacOS/Blender --background --python human/scripts/fbx_to_glb_static_rig.py -- \
-        human/harishankar/pixar_tpose/animated.fbx \
-        human/harishankar/pixar_tpose/harishankar_mixamo.glb \
-        human/harishankar/pixar_tpose/albedo.jpg
+    /Applications/Blender.app/Contents/MacOS/Blender --background --python human/scripts/fbx_to_glb.py -- \
+        input.fbx \
+        human/harishankar/harishankar_mixamo.glb \
+        human/harishankar/albedo.jpg
 """
 from __future__ import annotations
 
@@ -75,13 +75,13 @@ def main() -> None:
         bb2 = [meshes[0].matrix_world @ mathutils.Vector(c) for c in meshes[0].bound_box]
         print(f"Normalized height: {max(v.z for v in bb2) - min(v.z for v in bb2):.3f} m")
 
-    # 2. Clean up material & ensure albedo.jpg is wired with matte Pixar PBR (Metallic=0, Roughness=0.65)
+    # 2. Clean up material & ensure albedo.jpg is wired with matte PBR (Metallic=0, Roughness=0.65)
     for m in meshes:
         print(f"Mesh {m.name}: {len(m.data.vertices)} verts, {len(m.data.polygons)} polys, vgroups={len(m.vertex_groups)}")
         if albedo and albedo.is_file():
             img = bpy.data.images.load(str(albedo), check_existing=True)
             img.colorspace_settings.name = "sRGB"
-            mat = bpy.data.materials.new(name="HarishankarPixarMat")
+            mat = bpy.data.materials.new(name="HarishankarMat")
             mat.use_nodes = True
             nt = mat.node_tree
             bsdf = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")

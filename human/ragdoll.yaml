@@ -57,7 +57,7 @@ parts:
     bones: [LeftArm]
     mass: 0.0271
     shape: capsule-along
-    joint: { flex: [-110, 50], abduct: [-40, 100], twist: [-70, 70] }
+    joint: { flex: [-110, 50], abduct: [-95, 70], twist: [-70, 70] }
   - name: forearm.L
     parent: upperarm.L
     bones: [LeftForeArm]
