@@ -296,7 +296,9 @@ export function encodeBakeFile(
  */
 export async function loadPrebakedFile(url = BAKE_FILE_URL): Promise<PrebakedData | null> {
   try {
-    const res = await fetch(url, { cache: 'no-cache' });
+    // Plain fetch matches <link rel="preload" as="fetch" crossorigin> in index.html;
+    // Cloudflare Pages already revalidates room-bake.bin via ETag and inputsHash guards freshness.
+    const res = await fetch(url);
     if (!res.ok) return null;
     const buf = await res.arrayBuffer();
     if (buf.byteLength < 28) return null;

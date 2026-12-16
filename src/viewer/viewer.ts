@@ -265,7 +265,7 @@ export class Viewer {
   async setRoom(
     room: BuiltRoom,
     keepCamera: boolean,
-    prebaked?: PrebakedData | null,
+    prebakedInput?: Promise<PrebakedData | null> | PrebakedData | null,
     onStatus?: (msg: string) => void,
   ): Promise<void> {
     if (!keepCamera) this.renderEnabled = false;
@@ -352,46 +352,16 @@ export class Viewer {
     this.roomUniforms.uRoomGiGroupCount.value = this.giGroups.length;
     this.updateGiWeights();
 
-    // Prepare UV2 atlas on static meshes. If pre-baked data is supplied, pack at its
-    // atlas size and upload directly; otherwise fall back to the live Web Worker baker.
-    const desiredAtlasSize = prebaked ? prebaked.atlasSize : ATLAS_SIZE;
-    this.atlasPrep = prepareSurfaceAtlas(room.root, desiredAtlasSize);
-    // The file fits only if it was baked from the same inputs (geometry, material
-    // colours, lightmap layout, lights, sky) and bake code: compare hashes (~20 ms).
+    // Prepare UV2 atlas on static meshes at the pre-baked atlas size (1024) right away
+    // so material patching and shader compilation can overlap with downloading room-bake.bin.
+    const PREBAKED_ATLAS_SIZE = 1024;
+    const initialAtlasSize = prebakedInput ? PREBAKED_ATLAS_SIZE : ATLAS_SIZE;
+    this.atlasPrep = prepareSurfaceAtlas(room.root, initialAtlasSize);
     const bakeBuffers = collectBakeBuffers(room.root);
-    let canUsePrebaked = false;
-    if (prebaked && this.atlasPrep && bakeBuffers) {
-      const hash = hashBakeInputs(
-        buildBakeInputs(bakeBuffers, innerBox, this.atlasPrep, this.giGroups, this.env, { atlasSize: desiredAtlasSize }),
-        bakeCodeHash,
-      );
-      canUsePrebaked = hash === prebaked.inputsHash && prebaked.curvedAo.length === this.atlasPrep.curvedPositions.length / 3;
-      if (!canUsePrebaked) {
-        console.info(
-          `[room] pre-baked lighting is for other bake inputs (${prebaked.inputsHash}, this room ${hash}): ` +
-            'geometry, material colours, lights or bake code changed since npm run bake; baking live',
-        );
-      }
-    }
 
-    if (prebaked && !canUsePrebaked) {
-      if (desiredAtlasSize !== ATLAS_SIZE) {
-        this.atlasPrep = prepareSurfaceAtlas(room.root, ATLAS_SIZE);
-      }
-    }
-
-    // the moving things' shadows on the atlas surfaces (in the moving-things texture array)
     this.occlusionMap?.dispose();
     this.occlusionMap = null;
     this.roomUniforms.uRoomOccMapEnabled.value = 0;
-    if (this.atlasPrep && this.occluders && (this.occluders.size > 0 || this.casters.count > 0)) {
-      const t0 = performance.now();
-      this.occlusionMap = new OcclusionMap(this.movingTarget!, this.atlasPrep.rasterTris, this.roomUniforms, this.casters.texture);
-      this.occlusionMap.setLights(this.occlusionLights);
-      this.roomUniforms.uRoomOccMapEnabled.value = 1;
-      this.occlusionDirty = true;
-      console.info(`[room] ${this.occluders.size} boxes and ${this.casters.count} loose things for moving things, ${this.occlusionMap.size}px shadow map (${(performance.now() - t0).toFixed(0)} ms)`);
-    }
 
     patchRoomMaterials(room.root, this.roomUniforms);
 
@@ -418,45 +388,89 @@ export class Viewer {
     if (this.plan) this.setPlanView(true);
     this.override?.roomChanged(room.texturesReady);
 
-    let liveBakePromise: Promise<void> | null = null;
-    if (canUsePrebaked && prebaked) {
-      const jobId = ++this.bakeJobId;
-      this.applyBakeResponse({ ...prebaked, jobId }, true);
-    } else {
-      onStatus?.('Baking room lighting…');
-      if (bakeBuffers && this.atlasPrep) {
-        liveBakePromise = this.startBakeJob(bakeBuffers, innerBox, this.atlasPrep);
+    const applyLighting = (prebaked: PrebakedData | null): Promise<void> | null => {
+      let canUsePrebaked = false;
+      if (prebaked && this.atlasPrep && bakeBuffers) {
+        if (prebaked.atlasSize !== this.atlasPrep.atlasSize) {
+          this.atlasPrep = prepareSurfaceAtlas(room.root, prebaked.atlasSize);
+        }
+        const hash = hashBakeInputs(
+          buildBakeInputs(bakeBuffers, innerBox, this.atlasPrep, this.giGroups, this.env, { atlasSize: prebaked.atlasSize }),
+          bakeCodeHash,
+        );
+        canUsePrebaked = hash === prebaked.inputsHash && prebaked.curvedAo.length === this.atlasPrep.curvedPositions.length / 3;
+        if (!canUsePrebaked) {
+          console.info(
+            `[room] pre-baked lighting is for other bake inputs (${prebaked.inputsHash}, this room ${hash}): ` +
+              'geometry, material colours, lights or bake code changed since npm run bake; baking live',
+          );
+        }
       }
-    }
 
-    // On initial load, wait for lighting (instant when pre-baked), synchronously compile
-    // shaders + capture the initial reflection probe, and paint frame 1 before revealing.
+      if (!canUsePrebaked && this.atlasPrep && this.atlasPrep.atlasSize !== ATLAS_SIZE) {
+        this.atlasPrep = prepareSurfaceAtlas(room.root, ATLAS_SIZE);
+      }
+
+      // the moving things' shadows on the atlas surfaces (in the moving-things texture array)
+      if (this.atlasPrep && this.occluders && this.casters && (this.occluders.size > 0 || this.casters.count > 0)) {
+        const t0 = performance.now();
+        this.occlusionMap = new OcclusionMap(this.movingTarget!, this.atlasPrep.rasterTris, this.roomUniforms, this.casters.texture);
+        this.occlusionMap.setLights(this.occlusionLights);
+        this.roomUniforms.uRoomOccMapEnabled.value = 1;
+        this.occlusionDirty = true;
+        console.info(`[room] ${this.occluders.size} boxes and ${this.casters.count} loose things for moving things, ${this.occlusionMap.size}px shadow map (${(performance.now() - t0).toFixed(0)} ms)`);
+      }
+
+      if (canUsePrebaked && prebaked) {
+        const jobId = ++this.bakeJobId;
+        this.applyBakeResponse({ ...prebaked, jobId }, true);
+        return null;
+      }
+      if (bakeBuffers && this.atlasPrep) {
+        return this.startBakeJob(bakeBuffers, innerBox, this.atlasPrep);
+      }
+      return null;
+    };
+
+    // On initial load, overlap shader compilation, procedural textures and the pre-baked
+    // lighting download; then upload lighting, capture the probe, and paint frame 1.
     if (!keepCamera) {
-      if (liveBakePromise) await liveBakePromise;
-      if (this.room !== room) return; // a newer room replaced this one meanwhile
       onStatus?.('Compiling shaders…');
       await nextPaint();
+      if (this.room !== room) return;
       // KHR_parallel_shader_compile: the driver compiles while the page stays responsive
       // (without the extension this blocks on the first render, as compile() did).
-      // The texture workers have been running since the build; the probe and frame 1
-      // need their pixels.
+      // Textures (workers) and room-bake.bin (network + gzip) finish in parallel.
       const tCompile = performance.now();
-      await Promise.all([
+      const [, , prebaked] = await Promise.all([
         this.compileForPost(),
         room.texturesReady,
+        Promise.resolve(prebakedInput ?? null),
       ]);
       if (this.room !== room) return;
+      const tAfterParallel = performance.now();
+      const liveBakePromise = applyLighting(prebaked);
+      if (liveBakePromise) {
+        onStatus?.('Baking room lighting…');
+        await nextPaint();
+        await liveBakePromise;
+        if (this.room !== room) return;
+      }
       const tProbe = performance.now();
       clearTimeout(this.probeTimer);
       this.renderer.shadowMap.needsUpdate = true;
       this.captureProbe();
       console.info(
-        `[room] shaders compiled in ${(tProbe - tCompile).toFixed(0)} ms, probe in ${(performance.now() - tProbe).toFixed(0)} ms (${this.renderer.info.programs?.length ?? 0} programs)`,
+        `[room] shaders+textures+bake in ${(tAfterParallel - tCompile).toFixed(0)} ms, probe in ${(performance.now() - tProbe).toFixed(0)} ms (${this.renderer.info.programs?.length ?? 0} programs)`,
       );
       this.renderEnabled = true;
       this.frame();
     } else {
       void this.compileForPost();
+      void Promise.resolve(prebakedInput ?? null).then((prebaked) => {
+        if (this.room !== room) return;
+        applyLighting(prebaked);
+      });
       // main.ts waits for the textures before swapping rooms; this is a safety net
       void room.texturesReady.then(() => this.requestRender());
     }

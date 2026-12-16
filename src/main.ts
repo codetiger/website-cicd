@@ -102,14 +102,12 @@ async function apply(source: RoomSource) {
     timePanel.hidden = !sun;
     if (sun && firstLoad) setTime(timeFromUrl() ?? initialMinutes(sun));
 
-    const prebaked = await prebakedPromise;
-    if (!current()) return;
-    setStatus(prebaked ? 'Preparing scene…' : 'Baking room lighting…');
+    setStatus('Preparing scene…');
     if (!(await paint())) return;
 
     // Live reload: keep the previous room on screen until the new one's textures
     // (generated in workers) are ready, so nothing flashes untextured. On first
-    // load the viewer waits for them itself, overlapping the merge and compile.
+    // load the viewer waits for them itself, overlapping the merge, compile and bake download.
     if (!firstLoad) {
       await room.texturesReady;
       if (!current()) return;
@@ -118,7 +116,7 @@ async function apply(source: RoomSource) {
     // switches, appliances, drawer and curtains read the individual meshes, so
     // they attach before the viewer merges the static ones
     interactions.attach(room);
-    await viewer.setRoom(room, !firstLoad, prebaked, setStatus);
+    await viewer.setRoom(room, !firstLoad, prebakedPromise, setStatus);
     if (!current()) return;
     interactions.ready();
 
