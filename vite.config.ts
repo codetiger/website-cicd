@@ -110,7 +110,7 @@ function bakeCodeHash(): Plugin {
 }
 
 /**
- * A build without the character (VITE_CHARACTER unset or not '1', the deploy's default)
+ * A build without the character (VITE_CHARACTER unset or not '1'; the deploy sets it to 1)
  * leaves its code out of the bundle (main.ts) and its models and clips (public/humans/,
  * ~10 MB) out of dist/.
  */

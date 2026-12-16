@@ -19,8 +19,8 @@ public/                             copied into dist/ by Vite:
   design-system/                      /design-system/ tokens.css + design-system.css, linked by every page
   screens/                            what the monitors and the paper show (blog/projects/résumé images)
   room-bake.bin                       pre-baked lighting
-  humans/buddy.glb                    the character (built by human/, committed: CI has no Python)
-  humans/buddy.motions.json           its Mixamo clips as ragdoll joint targets (`npm run motions`)
+  humans/harishankar.glb              the character (built by human/, committed: CI has no Python)
+  humans/harishankar.motions.json     its Mixamo clips as ragdoll joint targets (`npm run motions`)
   _headers                            Cloudflare headers (year-long cache for /assets/*)
   404.html, robots.txt, sitemap.xml   site-wide SEO files (see below)
   og.jpg, favicon.svg, *.png          link-preview image and icons, shared by the other pages
@@ -49,8 +49,8 @@ git -C projects/blog pull && git add projects/blog       # bump one sub-project,
 
 There is no test suite: `npm run check` and `npm run typecheck` are the checks. Room URL
 params: `?view=plan`, `?cam=x,y,z&look=x,y,z`, `?hide=id,id` (forces a live bake), `?time=18:30`,
-`?bounds`, `?stats`, `?fullres`, `?still=N` (frames averaged when still; 0 off). Dev only (a build needs `VITE_CHARACTER=1`, which the deploy leaves
-off, so its code and `public/humans/` stay out of the site): `?character` stands the ragdoll character in front
+`?bounds`, `?stats`, `?fullres`, `?still=N` (frames averaged when still; 0 off). In a build only with `VITE_CHARACTER=1` (the deploy's
+default; a repo variable `VITE_CHARACTER=0` leaves its code and `public/humans/` out of the site): `?character` stands the ragdoll character in front
 of you (`src/character/character.ts`; C stands it there again). It stands on motors and
 puppet strings (`src/character/controller.ts`), playing the Mixamo clips;
 `?character=procedural` uses the hand-made poses in `pose.ts`, `?character=limp` none.
