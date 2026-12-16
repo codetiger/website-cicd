@@ -313,24 +313,49 @@ export function patchRoomMaterials(root: THREE.Object3D, uniforms: RoomShaderUni
 
   const patchedLightsBegin = patchLightLoops();
 
-  // materials drawn on boxes with rounded edges: only they pay for the attribute
-  const bevelled = new Set<THREE.Material>();
-  // ...and on static surfaces outside the atlas (aRoomLmUv.y < 0): only they follow rays to the loose things
-  const outsideAtlas = new Set<THREE.Material>();
+  // Materials drawn on large upward-facing static surfaces outside the atlas (mattress,
+  // cushions, cot, desk mats): only they follow rays to the loose things (ROOM_CASTERS).
+  // Requiring a minimum off-atlas upward area below ceiling height prevents tiny curved
+  // hardware/bevels on shared materials (laminate, floorTile, plateWhite, etc.) from
+  // tainting 20+ shader programs with unused caster raymarching.
+  const outsideArea = new Map<THREE.Material, number>();
+  const _p0 = new THREE.Vector3(), _p1 = new THREE.Vector3(), _p2 = new THREE.Vector3();
+  const _e1 = new THREE.Vector3(), _e2 = new THREE.Vector3(), _cr = new THREE.Vector3();
   root.traverse((o) => {
     const mesh = o as THREE.Mesh;
-    if (!mesh.isMesh) return;
-    if (mesh.geometry?.getAttribute('aRoomBevel')) [mesh.material].flat().forEach((m) => bevelled.add(m));
-    const lm = mesh.geometry?.getAttribute('aRoomLmUv');
-    if (lm && !(mesh as THREE.SkinnedMesh).isSkinnedMesh) {
-      for (let i = 0; i < lm.count; i++) {
-        if (lm.getY(i) < 0) {
-          [mesh.material].flat().forEach((m) => outsideAtlas.add(m));
-          break;
-        }
+    if (!mesh.isMesh || !mesh.visible || mesh.layers.mask === 0 || (mesh as THREE.SkinnedMesh).isSkinnedMesh) return;
+    const g = mesh.geometry;
+    const lm = g?.getAttribute('aRoomLmUv');
+    const pos = g?.getAttribute('position');
+    if (!lm || !pos) return;
+    const idx = g.index;
+    const triCount = (idx ? idx.count : pos.count) / 3;
+    let upArea = 0;
+    for (let t = 0; t < triCount; t++) {
+      const a = idx ? idx.getX(t * 3) : t * 3;
+      const b = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
+      const c = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+      if (lm.getY(a) >= 0 && lm.getY(b) >= 0 && lm.getY(c) >= 0) continue;
+      _p0.fromBufferAttribute(pos, a).applyMatrix4(mesh.matrixWorld);
+      _p1.fromBufferAttribute(pos, b).applyMatrix4(mesh.matrixWorld);
+      _p2.fromBufferAttribute(pos, c).applyMatrix4(mesh.matrixWorld);
+      if ((_p0.y + _p1.y + _p2.y) / 3 > 1.8) continue;
+      _e1.subVectors(_p1, _p0);
+      _e2.subVectors(_p2, _p0);
+      _cr.crossVectors(_e1, _e2);
+      const area = 0.5 * _cr.length();
+      if (area > 0 && _cr.y / (2 * area) > 0.25) upArea += area;
+    }
+    if (upArea > 0) {
+      for (const m of [mesh.material].flat()) {
+        outsideArea.set(m, (outsideArea.get(m) ?? 0) + upArea);
       }
     }
   });
+  const outsideAtlas = new Set<THREE.Material>();
+  for (const [m, area] of outsideArea) {
+    if (area >= 0.1) outsideAtlas.add(m);
+  }
 
   const seen = new Set<THREE.Material>();
   root.traverse((o) => {
@@ -343,12 +368,9 @@ export function patchRoomMaterials(root: THREE.Object3D, uniforms: RoomShaderUni
       if (mat.userData.roomShaderPatched) continue;
       mat.userData.roomShaderPatched = true;
 
-      // a texture already varies; glass would look dirty
-      const detail = !(mat as THREE.MeshStandardMaterial).map && !mat.userData.glass;
-      const bevel = bevelled.has(mat);
       const casters = outsideAtlas.has(mat);
       const matte = isMatte(mat as THREE.MeshStandardMaterial);
-      const defines = `${detail ? '#define ROOM_DETAIL\n' : ''}${bevel ? '#define ROOM_BEVEL\n' : ''}${casters ? '#define ROOM_CASTERS\n' : ''}${matte ? '#define ROOM_MATTE\n' : ''}`;
+      const defines = `${casters ? '#define ROOM_CASTERS\n' : ''}${matte ? '#define ROOM_MATTE\n' : ''}`;
       const prevCompile = mat.onBeforeCompile;
       mat.onBeforeCompile = (shader, renderer) => {
         prevCompile?.call(mat, shader, renderer);
@@ -361,14 +383,12 @@ export function patchRoomMaterials(root: THREE.Object3D, uniforms: RoomShaderUni
             `#include <common>
 ${defines}attribute vec2 aRoomLmUv;
 attribute vec2 aRoomGiUv;
+attribute vec4 aRoomBevel;
 varying vec3 vRoomWorldPos;
 varying vec2 vRoomLmUv;
 varying vec2 vRoomGiUv;
-#ifdef ROOM_BEVEL
-attribute vec4 aRoomBevel;
 varying vec4 vRoomBevel;
-#endif
-#ifdef ROOM_DETAIL
+#ifndef USE_MAP
 varying vec3 vRoomObjPos;
 #endif
 #ifdef ROOM_CASTERS
@@ -381,10 +401,8 @@ varying float vRoomStatic;
 vRoomWorldPos = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;
 vRoomLmUv = aRoomLmUv;
 vRoomGiUv = aRoomGiUv;
-#ifdef ROOM_BEVEL
 vRoomBevel = aRoomBevel;
-#endif
-#ifdef ROOM_DETAIL
+#ifndef USE_MAP
 // before skinning: moving things keep their pattern
 vRoomObjPos = position;
 #endif
@@ -406,10 +424,8 @@ vRoomStatic = 1.0;
 ${defines}varying vec3 vRoomWorldPos;
 varying vec2 vRoomLmUv;
 varying vec2 vRoomGiUv;
-#ifdef ROOM_BEVEL
 varying vec4 vRoomBevel;
-#endif
-#ifdef ROOM_DETAIL
+#ifndef USE_MAP
 varying vec3 vRoomObjPos;
 #endif
 #ifdef ROOM_CASTERS
@@ -499,7 +515,6 @@ bool roomRectReaches( vec3 c, vec3 hw, vec3 hh, vec3 p, vec3 n, vec3 ccN ) {
 #endif
 }
 
-#ifdef ROOM_BEVEL
 // One in-plane axis of a rounded box edge (see setBoxBevel): s, the coordinate along
 // the axis, and h, the half size, in units of the radius; g, the view-space gradient
 // of s (pointing along the axis, length 1 / radius). Returns the normal's tilt
@@ -527,9 +542,8 @@ vec3 roomBevelOffset( vec3 n ) {
   float pixel = max( length( dpx ), length( dpy ) );
   return roomBevelAxis( vRoomBevel.x, vRoomBevel.z, gA, pixel ) + roomBevelAxis( vRoomBevel.y, vRoomBevel.w, gB, pixel );
 }
-#endif
 
-#ifdef ROOM_DETAIL
+#ifndef USE_MAP
 uniform mediump sampler3D uRoomDetailNoise;
 #endif
 
@@ -560,42 +574,52 @@ float sampleRoomShadowMask( int chan ) {
           .replace(
             '#include <color_fragment>',
             `#include <color_fragment>
-#ifdef ROOM_DETAIL
-vec2 roomGrain = texture( uRoomDetailNoise, vRoomObjPos * ${(1 / DETAIL_TILE).toFixed(4)} ).rg - 0.5;
-float roomGrainMid = texture( uRoomDetailNoise, vRoomObjPos.zxy * ${(1 / DETAIL_TILE / 3.7).toFixed(4)} + 0.37 ).r - 0.5;
-diffuseColor.rgb *= 1.0 + 0.08 * roomGrain.x + 0.05 * roomGrainMid;
+#ifndef USE_MAP
+vec2 roomGrain = vec2( 0.0 );
+if ( diffuseColor.a > 0.99 ) {
+  roomGrain = texture( uRoomDetailNoise, vRoomObjPos * ${(1 / DETAIL_TILE).toFixed(4)} ).rg - 0.5;
+  float roomGrainMid = texture( uRoomDetailNoise, vRoomObjPos.zxy * ${(1 / DETAIL_TILE / 3.7).toFixed(4)} + 0.37 ).r - 0.5;
+  diffuseColor.rgb *= 1.0 + 0.08 * roomGrain.x + 0.05 * roomGrainMid;
+}
 #endif`,
           )
           // ...and roughness (its own channel)
           .replace(
             '#include <roughnessmap_fragment>',
             `#include <roughnessmap_fragment>
-#ifdef ROOM_DETAIL
-roughnessFactor = clamp( roughnessFactor + 0.1 * roomGrain.y, 0.0, 1.0 );
+#ifndef USE_MAP
+if ( diffuseColor.a > 0.99 ) {
+  roughnessFactor = clamp( roughnessFactor + 0.1 * roomGrain.y, 0.0, 1.0 );
+}
 #endif`,
           )
           // 5. Rounded box edges bend the normal (and the clearcoat's)
           .replace(
             '#include <normal_fragment_maps>',
             `#include <normal_fragment_maps>
-#ifdef ROOM_BEVEL
 vec3 roomBevel = roomBevelOffset( nonPerturbedNormal );
-normal = normalize( normal + roomBevel );
-#endif`,
+if ( vRoomBevel.z > 0.0 ) normal = normalize( normal + roomBevel );`,
           )
           .replace(
             '#include <clearcoat_normal_fragment_maps>',
             `#include <clearcoat_normal_fragment_maps>
-#if defined( USE_CLEARCOAT ) && defined( ROOM_BEVEL )
-clearcoatNormal = normalize( clearcoatNormal + roomBevel );
+#ifdef USE_CLEARCOAT
+if ( vRoomBevel.z > 0.0 ) clearcoatNormal = normalize( clearcoatNormal + roomBevel );
 #endif`,
           )
           // 7. Specular anti-aliasing for what the normal map and the rounded edges add
           .replace(
             '#include <lights_physical_fragment>',
             `#include <lights_physical_fragment>
-#if defined( ROOM_BEVEL ) || defined( USE_NORMALMAP )
+#ifdef USE_NORMALMAP
 {
+  vec3 roomDnx = dFdx( normal - nonPerturbedNormal ), roomDny = dFdy( normal - nonPerturbedNormal );
+  float roomKernel = min( 0.5 * ( dot( roomDnx, roomDnx ) + dot( roomDny, roomDny ) ), 0.18 );
+  float roomA = material.roughness * material.roughness;
+  material.roughness = min( sqrt( sqrt( roomA * roomA + roomKernel ) ), 1.0 );
+}
+#else
+if ( vRoomBevel.z > 0.0 ) {
   vec3 roomDnx = dFdx( normal - nonPerturbedNormal ), roomDny = dFdy( normal - nonPerturbedNormal );
   float roomKernel = min( 0.5 * ( dot( roomDnx, roomDnx ) + dot( roomDny, roomDny ) ), 0.18 );
   float roomA = material.roughness * material.roughness;
@@ -636,8 +660,7 @@ if ( uRoomBoxEnabled > 0.5 ) {
 bool roomAtlasGi = uRoomGiEnabled > 0.5 && uRoomGiAtlasEnabled > 0.5 && vRoomGiUv.x > 0.0 && vRoomLmUv.y >= 0.0;
 if ( roomAtlasGi ) {
   vec3 gi = texture( uRoomGiAtlas, vec3( vRoomGiUv, 0.0 ) ).rgb * uRoomGiSkyWeight;
-  for ( int g = 0; g < ROOM_GI_MAX; g++ ) {
-    if ( g >= ROOM_GI_GROUPS ) break;
+  for ( int g = 0; g < ROOM_GI_GROUPS; g++ ) {
     if ( uRoomGiWeights[ g ] > 0.0 ) gi += texture( uRoomGiAtlas, vec3( vRoomGiUv, float( 1 + g ) ) ).rgb * uRoomGiWeights[ g ];
   }
   if ( uRoomGiSunLayer.x >= 0.0 ) {
@@ -662,8 +685,7 @@ if ( roomAtlasGi ) {
   float giSlice = giGz * uRoomGiDims.z;
   float giDepth = uRoomGiDims.z * uRoomGiBlocks;
   vec3 gi = vec3( 0.0 );
-  for ( int g = 0; g < ROOM_GI_MAX; g++ ) {
-    if ( g >= ROOM_GI_GROUPS ) break;
+  for ( int g = 0; g < ROOM_GI_GROUPS; g++ ) {
     float giW = ( float( 4 + g ) * uRoomGiDims.z + giSlice ) / giDepth;
     vec3 giL0 = texture( uRoomGiMap, vec3( giUv, giW ) ).rgb;
     gi += 0.886227 * giL0 * uRoomGiWeights[ g ];
@@ -737,7 +759,7 @@ if ( roomAtlasGi ) {
 }`,
           );
       };
-      mat.customProgramCacheKey = () => `room-box-env-surf-ao-sm-gi-occ-bevel-giatlas-occmap-v11-${giGroups}-${detail ? 'detail' : 'plain'}-${bevel ? 'bevel' : 'sharp'}${casters ? '-casters' : ''}${matte ? '-matte' : ''}`;
+      mat.customProgramCacheKey = () => `room-box-env-surf-ao-sm-gi-occ-bevel-giatlas-occmap-v12-${giGroups}${casters ? '-casters' : ''}${matte ? '-matte' : ''}`;
       mat.needsUpdate = true;
     }
   });

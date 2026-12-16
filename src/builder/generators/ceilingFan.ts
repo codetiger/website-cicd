@@ -247,7 +247,9 @@ export function ceilingFan({ params, materials }: GeneratorCtx): THREE.Object3D 
   bladeMesh.castShadow = true;
   bladeMesh.receiveShadow = true;
   rotor.add(bladeMesh);
-  rotor.add(new THREE.Mesh(screws, accent));
+  const screwMesh = new THREE.Mesh(screws, accent);
+  screwMesh.receiveShadow = true;
+  rotor.add(screwMesh);
   out.add(rotor);
 
   return out;
