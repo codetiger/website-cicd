@@ -456,15 +456,21 @@ export class Viewer {
         await liveBakePromise;
         if (this.room !== room) return;
       }
-      const tProbe = performance.now();
       clearTimeout(this.probeTimer);
       this.renderer.shadowMap.needsUpdate = true;
-      this.captureProbe();
       console.info(
-        `[room] shaders+textures+bake in ${(tAfterParallel - tCompile).toFixed(0)} ms, probe in ${(performance.now() - tProbe).toFixed(0)} ms (${this.renderer.info.programs?.length ?? 0} programs)`,
+        `[room] shaders+textures+bake in ${(tAfterParallel - tCompile).toFixed(0)} ms (${this.renderer.info.programs?.length ?? 0} programs)`,
       );
       this.renderEnabled = true;
       this.frame();
+      // Capture the 6-face reflection probe right after frame 1 paints (frame 1 uses the
+      // neutral RoomEnvironment so the room reveals sooner without 6 extra scene renders).
+      this.probeTimer = window.setTimeout(() => {
+        if (this.room !== room) return;
+        const tProbe = performance.now();
+        this.captureProbe();
+        console.info(`[room] probe captured in ${(performance.now() - tProbe).toFixed(0)} ms`);
+      }, 50);
     } else {
       void this.compileForPost();
       void Promise.resolve(prebakedInput ?? null).then((prebaked) => {

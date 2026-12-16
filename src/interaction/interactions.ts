@@ -451,16 +451,20 @@ export class Interactions {
   ready() {
     const room = this.room;
     if (!room) return;
-    const t0 = performance.now();
-    room.root.traverse((o) => {
-      const mesh = o as THREE.Mesh;
-      if (!mesh.isMesh || (mesh as THREE.SkinnedMesh).isSkinnedMesh || mesh.layers.mask === 0 || mesh.userData.cloth || mesh.parent?.userData.cloth || mesh.geometry.boundsTree) return;
-      const tris = (mesh.geometry.index?.count ?? mesh.geometry.getAttribute('position')?.count ?? 0) / 3;
-      if (tris > 64) mesh.geometry.computeBoundsTree({ indirect: true });
-    });
-    console.info(`[room] interaction BVHs in ${(performance.now() - t0).toFixed(0)} ms`);
     this.viewer.setSkyOpenness(this.skyOpenness());
     void this.physics.start();
+    // Defer picking BVH construction past first paint so the loading overlay clears immediately.
+    window.setTimeout(() => {
+      if (this.room !== room) return;
+      const t0 = performance.now();
+      room.root.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh || (mesh as THREE.SkinnedMesh).isSkinnedMesh || mesh.layers.mask === 0 || mesh.userData.cloth || mesh.parent?.userData.cloth || mesh.geometry.boundsTree) return;
+        const tris = (mesh.geometry.index?.count ?? mesh.geometry.getAttribute('position')?.count ?? 0) / 3;
+        if (tris > 64) mesh.geometry.computeBoundsTree({ indirect: true });
+      });
+      console.info(`[room] interaction BVHs in ${(performance.now() - t0).toFixed(0)} ms`);
+    }, 0);
   }
 
   /**
