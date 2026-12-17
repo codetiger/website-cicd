@@ -194,9 +194,18 @@ $('lost-reload').onclick = () => reloadWhereWeAre();
 function setTime(minutes: number) {
   timeInput.value = String(minutes);
   timeLabel.textContent = `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+  timeInput.setAttribute('aria-valuetext', timeLabel.textContent);
   viewer.setTimeMinutes(minutes);
 }
 timeInput.addEventListener('input', () => setTime(Number(timeInput.value)));
+timeInput.addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const hour = e.key === 'PageUp' || (e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowRight')) ? 60
+    : e.key === 'PageDown' || (e.shiftKey && (e.key === 'ArrowDown' || e.key === 'ArrowLeft')) ? -60 : 0;
+  if (!hour) return;
+  e.preventDefault();
+  setTime(Math.max(0, Math.min(1439, Number(timeInput.value) + hour)));
+});
 
 function showDiagnostics(list: Diagnostic[]) {
   diagnosticsEl.hidden = list.length === 0;
