@@ -4,8 +4,10 @@ const body = document.getElementById('quick-body')!;
 const menu = document.getElementById('quick')!;
 
 export function setQuickOpen(open: boolean) {
+  if (open && document.pointerLockElement) document.exitPointerLock();
   body.hidden = !open;
   toggle.setAttribute('aria-expanded', String(open));
+  if (open) body.querySelector<HTMLElement>('a')?.focus({ preventScroll: true });
 }
 
 toggle.onclick = () => setQuickOpen(toggle.getAttribute('aria-expanded') !== 'true');
@@ -26,5 +28,4 @@ export function showNoRoom(err: unknown) {
   document.body.classList.add('no-room');
   document.getElementById('quick-fail')!.hidden = false;
   setQuickOpen(true);
-  body.querySelector<HTMLElement>('a')?.focus({ preventScroll: true });
 }
