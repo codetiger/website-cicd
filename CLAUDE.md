@@ -108,9 +108,11 @@ cd human && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
   is a hand-captured frame of the room's start view with the UI hidden, so it goes stale like
   `screens/`.
 - The room page's `index.html` carries the plain-HTML version of the room's links ("Just the
-  links", `#quick`): it is what crawlers and screen readers see, and `main.ts` opens it in the
+  links", `#quick`): it is what crawlers and screen readers see, and `quickLinks.ts` opens it in the
   middle when the room can't start (`body.no-room`; `<noscript>` without JavaScript). Keep its
   links in step with the room's `link:` nodes.
+- `main.ts` sets up the links and waits for one paint before importing `roomApp.ts`, so the
+  loading screen and its links are usable while the room bundle downloads and parses.
 - `_headers` caches `/assets/*` for a year: only Vite's hashed files may live there, never add
   `public/assets/`.
 

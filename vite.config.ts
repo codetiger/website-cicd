@@ -110,7 +110,7 @@ function bakeCodeHash(): Plugin {
 }
 
 /**
- * A build with VITE_CHARACTER=0 leaves the character's code out of the bundle (main.ts)
+ * A build with VITE_CHARACTER=0 leaves the character's code out of the bundle (roomApp.ts)
  * and its models and clips (public/humans/, ~10 MB) out of dist/. Enabled by default.
  */
 function characterFiles(enabled: boolean): Plugin {

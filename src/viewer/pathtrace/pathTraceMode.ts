@@ -8,7 +8,7 @@ import { SkyEquirect } from './skyEquirect';
 /**
  * The hidden `?rt` mode: the room path traced, with no baked or faked lighting.
  *
- * Loaded on demand from main.ts (its own chunk, so the page never downloads it
+ * Loaded on demand from roomApp.ts (its own chunk, so the page never downloads it
  * otherwise). A WebGPU canvas sits over the viewer's WebGL one and takes over
  * drawing: the viewer keeps running controls, physics and interactions, and
  * calls `frame()` instead of rendering. Changes to the camera, lights, emissive

@@ -486,7 +486,7 @@ export class Viewer {
         if (this.room !== room) return;
         applyLighting(prebaked);
       });
-      // main.ts waits for the textures before swapping rooms; this is a safety net
+      // roomApp.ts waits for the textures before swapping rooms; this is a safety net
       void room.texturesReady.then(() => this.requestRender());
     }
   }
