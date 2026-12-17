@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { MeshBVH } from 'three-mesh-bvh';
 import type { AtlasGBuffer, SerializedLight } from './surfaceBake';
+import { sampleBakeTexture, type BakeTexture } from './bakeAlbedo';
 
 /**
  * Bounced light on the room's flat surfaces, in a coarse atlas of its own
@@ -415,6 +416,8 @@ function pointIrradiance(
 export function traceGiNodes(
   bvh: MeshBVH,
   vertexAlbedo: Float32Array,
+  textureId: Float32Array,
+  textures: BakeTexture[],
   nodes: GiNodes,
   hash: GiNodeHash,
   lightGroups: SerializedLight[][],
@@ -456,6 +459,13 @@ export function traceGiNodes(
         ar = vertexAlbedo[a];
         ag = vertexAlbedo[a + 1];
         ab = vertexAlbedo[a + 2];
+      }
+      const id = textureId[under.face.a];
+      if (id > 0 && under.uv) {
+        const sampled = sampleBakeTexture(textures[id - 1], under.uv);
+        ar = sampled.r;
+        ag = sampled.g;
+        ab = sampled.b;
       }
     }
     albedo[q * 3] = ar;

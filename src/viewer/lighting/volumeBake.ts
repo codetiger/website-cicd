@@ -1,6 +1,15 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MeshBVH } from 'three-mesh-bvh';
+import type { BakeTexture } from './bakeAlbedo';
+
+export interface BakeBuffers {
+  positions: Float32Array;
+  albedo: Float32Array;
+  uv: Float32Array;
+  textureId: Float32Array;
+  textures: BakeTexture[];
+}
 
 /** One merged, world-space BVH plus the per-vertex albedo used by the GI bake. */
 export interface BakeGeometry {
@@ -30,11 +39,13 @@ export function buildBakeGeometry(root: THREE.Object3D): BakeGeometry | null {
  * Extracts merged world-space triangle positions and vertex albedos without
  * constructing a BVH on the main thread (for zero-stall Web Worker baking).
  */
-export function collectBakeBuffers(root: THREE.Object3D): { positions: Float32Array; albedo: Float32Array } | null {
+export function collectBakeBuffers(root: THREE.Object3D): BakeBuffers | null {
   root.updateMatrixWorld(true);
 
   const geoms: THREE.BufferGeometry[] = [];
   const fallback = new THREE.Color('#c8c8c8');
+  const textures: BakeTexture[] = [];
+  const textureIds = new Map<THREE.Material, number>();
 
   // Skip whole subtrees that move at runtime (fan rotor, drawer, cloth, rockers):
   // the bake describes the room's static geometry only.
@@ -52,7 +63,7 @@ export function collectBakeBuffers(root: THREE.Object3D): { positions: Float32Ar
 
     const g = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
     for (const name of Object.keys(g.attributes)) {
-      if (name !== 'position') g.deleteAttribute(name);
+      if (name !== 'position' && name !== 'uv') g.deleteAttribute(name);
     }
 
     const mat = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as
@@ -60,6 +71,20 @@ export function collectBakeBuffers(root: THREE.Object3D): { positions: Float32Ar
       | undefined;
     const color = mat?.color ?? fallback;
     const count = g.getAttribute('position').count;
+    const uv = g.getAttribute('uv');
+    if (!uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
+    let textureId = 0;
+    const source = mat?.userData.bakeTexture as Omit<BakeTexture, 'uvMatrix'> | undefined;
+    if (source && mat?.map) {
+      textureId = textureIds.get(mat) ?? 0;
+      if (!textureId) {
+        mat.map.updateMatrix();
+        textures.push({ ...source, uvMatrix: [...mat.map.matrix.elements] });
+        textureId = textures.length;
+        textureIds.set(mat, textureId);
+      }
+    }
+    g.setAttribute('textureId', new THREE.BufferAttribute(new Float32Array(count).fill(textureId), 1));
     const albedo = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
       albedo[i * 3] = color.r;
@@ -79,8 +104,10 @@ export function collectBakeBuffers(root: THREE.Object3D): { positions: Float32Ar
 
   const positions = new Float32Array(merged.getAttribute('position').array as Float32Array);
   const albedo = new Float32Array(merged.getAttribute('albedo').array as Float32Array);
+  const uv = new Float32Array(merged.getAttribute('uv').array as Float32Array);
+  const textureId = new Float32Array(merged.getAttribute('textureId').array as Float32Array);
   merged.dispose();
-  return { positions, albedo };
+  return { positions, albedo, uv, textureId, textures };
 }
 
 /** Evenly distributed unit directions on a sphere (Fibonacci lattice). */

@@ -11,11 +11,15 @@
 import { runBake, type BakeData, type BakeQuality, type Endpoint } from './bakeJobs';
 import type { SerializedLight } from './surfaceBake';
 import type { SunSite } from './giAtlas';
+import type { BakeTexture } from './bakeAlbedo';
 
 export interface BakeWorkerRequest {
   jobId: number;
   positions: Float32Array;
   albedo: Float32Array;
+  uv: Float32Array;
+  textureId: Float32Array;
+  textures: BakeTexture[];
   boundsMin: [number, number, number];
   boundsMax: [number, number, number];
   atlasSize: number;

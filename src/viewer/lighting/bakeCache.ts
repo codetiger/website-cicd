@@ -32,6 +32,7 @@ import { DataUtils } from 'three';
 import type { BakeWorkerResponse } from './bakeWorker';
 import type { SerializedLight } from './surfaceBake';
 import type { SunSite } from './giAtlas';
+import type { BakeTexture } from './bakeAlbedo';
 
 export const BAKE_MAGIC = 'VRBAKE01';
 export const BAKE_FORMAT_VERSION = 4;
@@ -84,6 +85,8 @@ export const BAKE_CODE_FILES = [
   'src/viewer/lighting/volumeAo.ts',
   'src/viewer/lighting/volumeGi.ts',
   'src/viewer/lighting/volumeBake.ts',
+  'src/viewer/lighting/bakeAlbedo.ts',
+  'src/builder/textures/pixels.ts',
   'src/viewer/lighting/surfaceBake.ts',
   'src/viewer/lighting/giAtlas.ts',
 ];
@@ -92,6 +95,9 @@ export const BAKE_CODE_FILES = [
 export interface BakeHashInputs {
   positions: Float32Array;
   albedo: Float32Array;
+  uv: Float32Array;
+  textureId: Float32Array;
+  textures: BakeTexture[];
   boundsMin: [number, number, number];
   boundsMax: [number, number, number];
   atlasSize: number;
@@ -142,7 +148,8 @@ export function hashBakeInputs(i: BakeHashInputs, codeHash: string): string {
   const json = (v: unknown) => JSON.stringify(v, (_k, x) => (typeof x === 'number' ? q(x) : x));
   h.text(`v${BAKE_FORMAT_VERSION}|${codeHash}|${i.atlasSize}|${i.giAtlasSize}|${i.skyColor}|${json(i.boundsMin)}|${json(i.boundsMax)}|${json(i.sun)}`);
   h.text(json(i.lightGroups));
-  for (const a of [i.positions, i.albedo, i.rasterTris, i.giRasterTris, i.giSamplePositions, i.giSampleNormals, i.curvedPositions, i.curvedNormals]) {
+  h.text(json(i.textures));
+  for (const a of [i.positions, i.albedo, i.uv, i.textureId, i.rasterTris, i.giRasterTris, i.giSamplePositions, i.giSampleNormals, i.curvedPositions, i.curvedNormals]) {
     h.word(a.length);
     for (let k = 0; k < a.length; k++) h.word(q(a[k]));
   }

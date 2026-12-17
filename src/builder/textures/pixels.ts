@@ -64,36 +64,41 @@ export function patternField(proc: PatternProc, SIZE: number, y0: number, y1: nu
   let o = 0;
   for (let y = y0; y < y1; y++) {
     for (let x = 0; x < SIZE; x++) {
-      let t: number;
-      if (proc === 'wood') {
-        // fine, finished wood grain along x (u) with gentle warped rings
-        const warp = fbm(x / 180, y / 28) * 3.0;
-        const rings = Math.sin((y / SIZE) * Math.PI * 2 * 10 + warp);
-        t = 0.5 + 0.28 * rings + 0.14 * (fbm(x / 12, y / 3.5) - 0.5);
-      } else if (proc === 'marble') {
-        // polished vitrified tile: soft clouding, faint warped veins, fine speck
-        const cloud = fbm(x / 260, y / 260);
-        const warp = fbm(x / 140 + 7.3, y / 140 + 2.1) * 7;
-        const vein = Math.pow(1 - Math.abs(Math.sin(((x * 0.55 + y * 0.3) / SIZE) * Math.PI * 5 + warp)), 24);
-        const speck = hash(x * 1.31, y * 0.77) > 0.975 ? 1 : 0;
-        t = 0.08 + 0.3 * cloud + 0.4 * vein + 0.3 * speck + 0.15 * (fbm(x / 2.5, y / 2.5) - 0.5);
-      } else if (proc === 'leather') {
-        // fine pebbled grain
-        t = 0.5 + 0.55 * (fbm(x / 1.6, y / 1.6) - 0.5) + 0.25 * (fbm(x / 14, y / 14) - 0.5);
-      } else if (proc === 'stripes') {
-        // two equal bands across u (soft-edged), with a faint weave
-        const band = 0.5 + 0.5 * Math.tanh(12 * Math.sin(((x + 0.5) / SIZE) * Math.PI * 2));
-        t = band + 0.25 * (fbm(x / 3, y / 3) - 0.5);
-      } else if (proc === 'fabric') {
-        const weave = ((x >> 1) + (y >> 1)) % 2 === 0 ? Math.sin(x * 0.9) : Math.sin(y * 0.9);
-        t = 0.5 + 0.2 * weave + 0.35 * (fbm(x / 20, y / 20) - 0.5);
-      } else {
-        t = fbm(x / 48, y / 48);
-      }
-      out[o++] = Math.min(1, Math.max(0, t));
+      out[o++] = patternValue(proc, SIZE, x, y);
     }
   }
   return out;
+}
+
+/** One source texel's blend factor, shared with the offline GI material sampler. */
+export function patternValue(proc: PatternProc, SIZE: number, x: number, y: number): number {
+  let t: number;
+  if (proc === 'wood') {
+    // fine, finished wood grain along x (u) with gentle warped rings
+    const warp = fbm(x / 180, y / 28) * 3.0;
+    const rings = Math.sin((y / SIZE) * Math.PI * 2 * 10 + warp);
+    t = 0.5 + 0.28 * rings + 0.14 * (fbm(x / 12, y / 3.5) - 0.5);
+  } else if (proc === 'marble') {
+    // polished vitrified tile: soft clouding, faint warped veins, fine speck
+    const cloud = fbm(x / 260, y / 260);
+    const warp = fbm(x / 140 + 7.3, y / 140 + 2.1) * 7;
+    const vein = Math.pow(1 - Math.abs(Math.sin(((x * 0.55 + y * 0.3) / SIZE) * Math.PI * 5 + warp)), 24);
+    const speck = hash(x * 1.31, y * 0.77) > 0.975 ? 1 : 0;
+    t = 0.08 + 0.3 * cloud + 0.4 * vein + 0.3 * speck + 0.15 * (fbm(x / 2.5, y / 2.5) - 0.5);
+  } else if (proc === 'leather') {
+    // fine pebbled grain
+    t = 0.5 + 0.55 * (fbm(x / 1.6, y / 1.6) - 0.5) + 0.25 * (fbm(x / 14, y / 14) - 0.5);
+  } else if (proc === 'stripes') {
+    // two equal bands across u (soft-edged), with a faint weave
+    const band = 0.5 + 0.5 * Math.tanh(12 * Math.sin(((x + 0.5) / SIZE) * Math.PI * 2));
+    t = band + 0.25 * (fbm(x / 3, y / 3) - 0.5);
+  } else if (proc === 'fabric') {
+    const weave = ((x >> 1) + (y >> 1)) % 2 === 0 ? Math.sin(x * 0.9) : Math.sin(y * 0.9);
+    t = 0.5 + 0.2 * weave + 0.35 * (fbm(x / 20, y / 20) - 0.5);
+  } else {
+    t = fbm(x / 48, y / 48);
+  }
+  return Math.min(1, Math.max(0, t));
 }
 
 export interface ShadedBand {

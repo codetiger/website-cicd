@@ -19,7 +19,7 @@ import { buildBakeInputs, computeInnerBox } from './lighting/bakeInputs';
 import { collectOccluders, type OccluderSet } from './lighting/occluders';
 import { OcclusionMap, type OcclusionLight } from './lighting/occlusionMap';
 import { CasterShadows, CASTER_LAYER, MAX_CASTERS } from './lighting/casterShadows';
-import { collectBakeBuffers } from './lighting/volumeBake';
+import { collectBakeBuffers, type BakeBuffers } from './lighting/volumeBake';
 import { collectGiLightGroups, MAX_GI_GROUPS, type GiLightGroup } from './lighting/volumeGi';
 import {
   ATLAS_SIZE,
@@ -529,7 +529,7 @@ export class Viewer {
   }
 
   private startBakeJob(
-    buffers: { positions: Float32Array; albedo: Float32Array },
+    buffers: BakeBuffers,
     innerBox: THREE.Box3,
     prep: SurfaceAtlasPrep,
   ): Promise<void> {
@@ -568,6 +568,8 @@ export class Viewer {
     this.bakeWorker.postMessage(req, [
       req.positions.buffer,
       req.albedo.buffer,
+      req.uv.buffer,
+      req.textureId.buffer,
       req.rasterTris.buffer,
       req.giRasterTris.buffer,
       req.giSamplePositions.buffer,

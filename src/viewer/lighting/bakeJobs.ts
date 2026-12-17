@@ -14,6 +14,7 @@
  */
 import * as THREE from 'three';
 import { MeshBVH } from 'three-mesh-bvh';
+import type { BakeTexture } from './bakeAlbedo';
 import { finishVolumeAo, traceVolumeAo } from './volumeAo';
 import { finishVolumeGi, gatherVolumeGi, traceVolumeHits } from './volumeGi';
 import {
@@ -53,6 +54,9 @@ export interface BakeQuality extends SurfaceBakeOptions {
 export interface BakeInputs {
   positions: Float32Array;
   albedo: Float32Array;
+  uv: Float32Array;
+  textureId: Float32Array;
+  textures: BakeTexture[];
   boundsMin: [number, number, number];
   boundsMax: [number, number, number];
   atlasSize: number;
@@ -118,6 +122,8 @@ export class BakeContext {
   constructor(private inputs: BakeInputs) {
     this.geometry = new THREE.BufferGeometry();
     this.geometry.setAttribute('position', new THREE.BufferAttribute(inputs.positions, 3));
+    this.geometry.setAttribute('uv', new THREE.BufferAttribute(inputs.uv, 2));
+    this.geometry.setAttribute('textureId', new THREE.BufferAttribute(inputs.textureId, 1));
     this.bvh = new MeshBVH(this.geometry);
     this.bounds = boundsOf(inputs);
   }
@@ -139,7 +145,7 @@ export class BakeContext {
       case 'giNodes': {
         this.giNodes ??= giNodesOf(inputs);
         const { nodes, hash, sunDirs } = this.giNodes;
-        return traceGiNodes(this.bvh, inputs.albedo, nodes, hash, inputs.lightGroups, sunDirs, skyRadiance(inputs), q.giAtlas, task.from, task.to);
+        return traceGiNodes(this.bvh, inputs.albedo, inputs.textureId, inputs.textures, nodes, hash, inputs.lightGroups, sunDirs, skyRadiance(inputs), q.giAtlas, task.from, task.to);
       }
     }
   }

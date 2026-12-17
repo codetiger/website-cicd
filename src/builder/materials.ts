@@ -128,6 +128,11 @@ export class MaterialLibrary {
       m = new THREE.MeshStandardMaterial(params);
     }
     m.userData.boxUV = d.texture && (d.texture.mapping ?? 'box') === 'box';
+    // The lighting baker runs in Node too, where browser texture pixels do not exist.
+    // Keep the source definition so both paths can evaluate the same albedo at GI hits.
+    m.userData.bakeTexture = d.texture
+      ? { base: d.base ?? '#cccccc', color2: d.texture.color2 ?? shade(d.base ?? '#cccccc', d.texture.proc), texture: d.texture }
+      : undefined;
     m.userData.glass = (d.transmission ?? 0) > 0 || (d.opacity ?? 1) < 1;
     this.all.add(m);
     return m;
@@ -137,8 +142,6 @@ export class MaterialLibrary {
     const key = JSON.stringify([t, base, baseRough]);
     const cached = this.textures.get(key);
     if (cached) return cached;
-    if (typeof document === 'undefined') return { map: new THREE.Texture() }; // headless build (npm run check)
-
     const a = new THREE.Color(base), b = new THREE.Color(t.color2 ?? shade(base, t.proc));
     const configure = <T extends THREE.Texture>(tex: T, srgb: boolean): T => {
       tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
@@ -152,6 +155,8 @@ export class MaterialLibrary {
       }
       return tex;
     };
+
+    if (typeof document === 'undefined') return { map: configure(new THREE.Texture(), true) }; // headless build and bake
 
     let bundle: TextureBundle;
     if (t.proc === 'image') {
