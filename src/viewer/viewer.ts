@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 import { Sky } from 'three/addons/objects/Sky.js';
+import { Reflector } from 'three/addons/objects/Reflector.js';
 import type { BuiltRoom } from '../builder/build';
 import { optimizeStaticMeshes } from '../builder/optimize';
 import type { EnvironmentDef } from '../room/schema';
@@ -152,6 +153,8 @@ export class Viewer {
   private probeCamera = new THREE.CubeCamera(0.05, 1600, this.probeCube);
   private probeEnv: THREE.WebGLRenderTarget | null = null;
   private probeTimer = 0;
+  /** Cached planar view of the room in the glossy floor. */
+  private floorMirror: Reflector | null = null;
   private roomUniforms = createRoomShaderUniforms();
   private volumeAoTex: THREE.Data3DTexture | null = null;
   private volumeGiTex: THREE.Data3DTexture | null = null;
@@ -305,6 +308,7 @@ export class Viewer {
     console.info(`[room] shadow pictures: ${this.casters.describe()}`);
     this.collectExteriorPortals(room.root);
     optimizeStaticMeshes(room.root);
+    this.installFloorReflection(room);
     this.scene.add(room.root);
     this.sizeMirrors();
     this.controls.configure(room.camera, keepCamera);
@@ -1016,6 +1020,73 @@ export class Viewer {
         if (uniforms?.uTexelSize) uniforms.uTexelSize.value.set(1 / w, 1 / h);
       }
     });
+    if (this.floorMirror) {
+      const w = Math.max(256, Math.min(1024, Math.round(size.x * 0.5)));
+      const h = Math.max(256, Math.min(1024, Math.round(size.y * 0.5)));
+      this.floorMirror.getRenderTarget().setSize(w, h);
+    }
+  }
+
+  /** Add a half-resolution cached planar reflection to the room's glossy floor. */
+  private installFloorReflection(room: BuiltRoom) {
+    this.floorMirror?.dispose();
+    this.floorMirror = null;
+    const floor = room.registry.get('floor');
+    if (!(floor instanceof THREE.Mesh)) return;
+    const box = new THREE.Box3().setFromObject(floor);
+    const width = box.max.x - box.min.x;
+    const depth = box.max.z - box.min.z;
+    if (width <= 0 || depth <= 0) return;
+    const reflector = new Reflector(new THREE.PlaneGeometry(width, depth), {
+      textureWidth: 512,
+      textureHeight: 768,
+      clipBias: 0.001,
+      multisample: 0,
+      color: 0xffffff,
+    });
+    reflector.name = 'floorReflection';
+    reflector.position.set((box.min.x + box.max.x) * 0.5, box.max.y + 0.001, (box.min.z + box.max.z) * 0.5);
+    reflector.rotation.x = -Math.PI / 2;
+    reflector.renderOrder = 1;
+    // Polished tile reflects only a small fraction of the room; a full-strength
+    // reflector reads as a mirror and overwhelms the floor's own PBR response.
+    const reflectionMaterial = reflector.material as THREE.ShaderMaterial;
+    reflectionMaterial.uniforms.uFloorTexelSize = { value: new THREE.Vector2(1 / 512, 1 / 768) };
+    reflectionMaterial.uniforms.uFloorBlur = { value: 1.25 };
+    reflectionMaterial.fragmentShader = reflectionMaterial.fragmentShader.replace(
+      'uniform sampler2D tDiffuse;',
+      'uniform sampler2D tDiffuse;\n\t\tuniform vec2 uFloorTexelSize;\n\t\tuniform float uFloorBlur;',
+    ).replace(
+      'vec4 base = texture2DProj( tDiffuse, vUv );',
+      `vec2 uv = vUv.xy / vUv.w;
+\t\t\tvec2 step = uFloorTexelSize * uFloorBlur;
+\t\t\tvec4 base = texture2D( tDiffuse, uv ) * 0.25;
+\t\t\tbase += texture2D( tDiffuse, uv + vec2( step.x, 0.0 ) ) * 0.125;
+\t\t\tbase += texture2D( tDiffuse, uv - vec2( step.x, 0.0 ) ) * 0.125;
+\t\t\tbase += texture2D( tDiffuse, uv + vec2( 0.0, step.y ) ) * 0.125;
+\t\t\tbase += texture2D( tDiffuse, uv - vec2( 0.0, step.y ) ) * 0.125;
+\t\t\tbase += texture2D( tDiffuse, uv + step ) * 0.0625;
+\t\t\tbase += texture2D( tDiffuse, uv - step ) * 0.0625;
+\t\t\tbase += texture2D( tDiffuse, uv + vec2( step.x, -step.y ) ) * 0.0625;
+\t\t\tbase += texture2D( tDiffuse, uv + vec2( -step.x, step.y ) ) * 0.0625;`,
+    );
+    reflectionMaterial.transparent = true;
+    reflectionMaterial.opacity = 0.12;
+    reflectionMaterial.depthWrite = false;
+    // Reflector's stock shader hardcodes alpha to 1, bypassing material.opacity.
+    // Write alpha explicitly so normal blending leaves most of the tile visible.
+    reflectionMaterial.fragmentShader = reflectionMaterial.fragmentShader.replace(
+      'gl_FragColor = vec4( blendOverlay( base.rgb, color ), 1.0 );',
+      'gl_FragColor = vec4( blendOverlay( base.rgb, color ), 0.12 );',
+    );
+    reflectionMaterial.needsUpdate = true;
+    const target = reflector.getRenderTarget();
+    reflectionMaterial.uniforms.uFloorTexelSize.value.set(1 / target.width, 1 / target.height);
+    reflector.userData.mirrorDirty = true;
+    // Keep it out of the room-centre probe and prevent self-reflection.
+    reflector.userData.floorReflection = true;
+    this.floorMirror = reflector;
+    this.scene.add(reflector);
   }
 
   private frame() {
