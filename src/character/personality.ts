@@ -30,6 +30,9 @@ export class Personality {
   private shouted = false;
   private tugged = false;
   private headQ = new THREE.Quaternion();
+  private losClock = Infinity;
+  private lastSees = false;
+  private lookTarget = new THREE.Vector3();
 
   constructor(
     private controller: BehaviourController,
@@ -116,24 +119,34 @@ export class Personality {
       if (!this.shouted && v > FLIGHT.wee) this.shouted = this.voice.say('wee', this.eyes, Math.min(1.2, v / 4));
     }
 
-    // seeing you
-    const cam = camera.getWorldPosition(new THREE.Vector3());
-    const to = this.eyes.clone().sub(cam);
-    const dist = to.length();
-    const ndc = this.eyes.clone().project(camera);
-    let sees = dist < ATTENTION.near && ndc.z < 1 && Math.abs(ndc.x) < 1 && Math.abs(ndc.y) < 1;
-    if (sees) {
-      const hit = physics.raycast(cam, to.clone().normalize(), dist);
+    // seeing you (line-of-sight physics raycast throttled to ~8 Hz)
+    camera.getWorldPosition(_cam);
+    _to.copy(this.eyes).sub(_cam);
+    const dist = _to.length();
+    _ndc.copy(this.eyes).project(camera);
+    const inView = dist < ATTENTION.near && _ndc.z < 1 && Math.abs(_ndc.x) < 1 && Math.abs(_ndc.y) < 1;
+    this.losClock += dt;
+    let sees = inView ? this.lastSees : false;
+    if (!inView) {
+      this.lastSees = false;
+      this.losClock = Infinity;
+    } else if (this.losClock >= 0.125) {
+      this.losClock = 0;
+      _dir.copy(_to).divideScalar(dist || 1);
+      const hit = physics.raycast(_cam, _dir, dist);
       sees = !hit || hit.thing?.kind === 'character' || hit.dist > dist - 0.2;
+      this.lastSees = sees;
     }
     this.unseen = sees ? 0 : this.unseen + dt;
     const watching = ['standing', 'walking', 'stumble', 'held', 'airborne'].includes(ctl.state);
-    if (sees && watching) ctl.lookAt = cam;
-    else if (this.unseen > ATTENTION.memory || !watching) ctl.lookAt = null;
+    if (sees && watching) {
+      this.lookTarget.copy(_cam);
+      ctl.lookAt = this.lookTarget;
+    } else if (this.unseen > ATTENTION.memory || !watching) ctl.lookAt = null;
 
     // being looked at, standing: a smile, and a laugh the first time
-    const fwd = camera.getWorldDirection(new THREE.Vector3());
-    const lookedAt = sees && fwd.angleTo(to) < THREE.MathUtils.degToRad(ATTENTION.lookedAt);
+    camera.getWorldDirection(_fwd);
+    const lookedAt = sees && _fwd.angleTo(_to) < THREE.MathUtils.degToRad(ATTENTION.lookedAt);
     this.watched = lookedAt ? this.watched + dt : Math.max(0, this.watched - dt * 2);
     if (ctl.state === 'standing' && this.watched > ATTENTION.smileAfter) {
       this.face.set('smile', 1);
@@ -154,3 +167,9 @@ export class Personality {
     return this.face.update(dt, ctl.gaze, this.voice.mouth(), physics.characterAwake || this.voice.mouth() > 0);
   }
 }
+
+const _cam = new THREE.Vector3();
+const _to = new THREE.Vector3();
+const _ndc = new THREE.Vector3();
+const _dir = new THREE.Vector3();
+const _fwd = new THREE.Vector3();

@@ -89,26 +89,31 @@ export class CharacterView {
 
   /** Poses the bones from the ragdoll's bodies. */
   update(physics: Physics) {
-    const p = new THREE.Vector3(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1);
-    const inv = new THREE.Matrix4(), local = new THREE.Matrix4();
     for (let i = 0; i < this.bones.length; i++) {
       const w = this.world[i], parent = this.parent[i];
       if (this.lead[i] >= 0) {
         // the body sits at the bone's head, unrotated at rest: bone = body * rest rotation
-        if (!physics.characterPose(this.lead[i], p, q)) return;
-        if (this.lead[i] === this.pelvis) this.bounds.center.copy(p);
-        w.compose(p, q.multiply(this.restRot[i]), one);
+        if (!physics.characterPose(this.lead[i], _p, _q)) return;
+        if (this.lead[i] === this.pelvis) this.bounds.center.copy(_p);
+        w.compose(_p, _q.multiply(this.restRot[i]), _one);
+        // the root's parent is the glTF scene, kept at the world's origin
+        _local.copy(w);
+        if (parent >= 0) _local.premultiply(_inv.copy(this.world[parent]).invert());
+        _local.decompose(this.bones[i].position, this.bones[i].quaternion, this.bones[i].scale);
       } else {
+        // Non-lead bones keep their constant restLocal relative to their parent.
         w.multiplyMatrices(this.world[parent], this.restLocal[i]);
       }
-      // the root's parent is the glTF scene, kept at the world's origin
-      local.copy(w);
-      if (parent >= 0) local.premultiply(inv.copy(this.world[parent]).invert());
-      local.decompose(this.bones[i].position, this.bones[i].quaternion, this.bones[i].scale);
     }
     this.root.updateMatrixWorld(true);
   }
 }
+
+const _p = new THREE.Vector3();
+const _q = new THREE.Quaternion();
+const _one = new THREE.Vector3(1, 1, 1);
+const _inv = new THREE.Matrix4();
+const _local = new THREE.Matrix4();
 
 const DEFAULT_CHARACTER = 'harishankar';
 
@@ -163,42 +168,61 @@ export function standInFront(camera: THREE.Camera, canStand: (at: THREE.Vector3)
 }
 
 /**
- * Reads the LIVE physics transform of the desk chair (`chair` -> moving `swivel` child)
- * and confirms whether it is in place at the desk (within 28 cm of its rest spot and
- * facing the keyboard within ±35°). Returns null if the room has no chair.
+ * Creates a cached seat-pose reader for the desk chair (`chair` -> moving `swivel` child)
+ * so 60 Hz physics steps avoid traversing the entire scene graph or allocating scratch math objects.
  */
-function chairSeatPose(scene: THREE.Scene): { spawn: THREE.Matrix4; position: THREE.Vector3; yaw: number; atDesk: boolean } | null {
-  const chair = scene.getObjectByName('chair');
-  if (!chair) return null;
-  // The physics body moves the `swivel` child of the chair, not the outer `chair` wrapper!
-  const swivel = chair.getObjectByName('swivel') ?? chair;
-  chair.updateWorldMatrix(true, true);
-
+function createChairSeatSource(scene: THREE.Scene): () => { spawn: THREE.Matrix4; position: THREE.Vector3; yaw: number; atDesk: boolean } | null {
+  let chair: THREE.Object3D | undefined;
+  let swivel: THREE.Object3D | undefined;
   const restPos = new THREE.Vector3();
   const restQuat = new THREE.Quaternion();
-  chair.getWorldPosition(restPos);
-  chair.getWorldQuaternion(restQuat);
-  const restFwd = new THREE.Vector3(0, 0, 1).applyQuaternion(restQuat).setY(0).normalize();
-
+  const restFwd = new THREE.Vector3();
   const livePos = new THREE.Vector3();
   const liveQuat = new THREE.Quaternion();
-  swivel.getWorldPosition(livePos);
-  swivel.getWorldQuaternion(liveQuat);
-  const liveFwd = new THREE.Vector3(0, 0, 1).applyQuaternion(liveQuat).setY(0);
-  if (liveFwd.lengthSq() < 1e-6) liveFwd.copy(restFwd);
-  liveFwd.normalize();
+  const liveFwd = new THREE.Vector3();
+  const facing = new THREE.Quaternion();
+  const up = new THREE.Vector3(0, 1, 0);
+  const position = new THREE.Vector3();
+  const spawnPos = new THREE.Vector3();
+  const spawn = new THREE.Matrix4();
+  const result = { spawn, position, yaw: 0, atDesk: false };
 
-  const dist = Math.hypot(livePos.x - restPos.x, livePos.z - restPos.z);
-  const facingCos = liveFwd.dot(restFwd);
-  const atDesk = dist < 0.28 && facingCos > Math.cos(THREE.MathUtils.degToRad(35));
+  return () => {
+    // Re-resolve only if missing or detached (e.g., after a room hot-reload).
+    if (!chair || !chair.parent) {
+      chair = scene.getObjectByName('chair') ?? undefined;
+      swivel = chair ? (chair.getObjectByName('swivel') ?? chair) : undefined;
+    }
+    if (!chair || !swivel) return null;
 
-  const yaw = Math.atan2(liveFwd.x, liveFwd.z);
-  const facing = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
-  // Seat top is 46 cm above floor; place pelvis ~57 cm above floor and 9 cm forward on the cushion
-  // so thighs rest cleanly on the seat and hands reach the keyboard and mouse on the pulled-out tray.
-  const position = new THREE.Vector3(livePos.x, restPos.y + 0.57, livePos.z).addScaledVector(liveFwd, 0.09);
-  const spawn = new THREE.Matrix4().compose(new THREE.Vector3(position.x, restPos.y, position.z), facing, new THREE.Vector3(1, 1, 1));
-  return { spawn, position, yaw, atDesk };
+    chair.updateWorldMatrix(true, false);
+    if (swivel !== chair) swivel.updateWorldMatrix(true, false);
+
+    chair.getWorldPosition(restPos);
+    chair.getWorldQuaternion(restQuat);
+    restFwd.set(0, 0, 1).applyQuaternion(restQuat).setY(0).normalize();
+
+    swivel.getWorldPosition(livePos);
+    swivel.getWorldQuaternion(liveQuat);
+    liveFwd.set(0, 0, 1).applyQuaternion(liveQuat).setY(0);
+    if (liveFwd.lengthSq() < 1e-6) liveFwd.copy(restFwd);
+    liveFwd.normalize();
+
+    const dist = Math.hypot(livePos.x - restPos.x, livePos.z - restPos.z);
+    const facingCos = liveFwd.dot(restFwd);
+    const atDesk = dist < 0.28 && facingCos > Math.cos(THREE.MathUtils.degToRad(35));
+
+    const yaw = Math.atan2(liveFwd.x, liveFwd.z);
+    facing.setFromAxisAngle(up, yaw);
+    // Seat top is 46 cm above floor; place pelvis ~57 cm above floor and 9 cm forward on the cushion
+    // so thighs rest cleanly on the seat and hands reach the keyboard and mouse on the pulled-out tray.
+    position.set(livePos.x, restPos.y + 0.57, livePos.z).addScaledVector(liveFwd, 0.09);
+    spawnPos.set(position.x, restPos.y, position.z);
+    spawn.compose(spawnPos, facing, _one);
+    result.yaw = yaw;
+    result.atDesk = atDesk;
+    return result;
+  };
 }
 
 /**
@@ -271,7 +295,7 @@ export async function startSandbox(viewer: Viewer, interactions: Interactions) {
       return true;
     };
   }
-  const seatSource = () => chairSeatPose(viewer.scene);
+  const seatSource = createChairSeatSource(viewer.scene);
   const spawnInitial = () => {
     const seated = controller ? seatSource() : null;
     // Always register seatSource so pressing R (reset) sits the character back on the chair once it resets to the desk

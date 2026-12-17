@@ -215,6 +215,9 @@ export class Physics {
   private rig: RagdollRig | null = null;
   private rigAwake = false;
   private rigSnapped = false;
+  private rigOccIdx: [number, number, number, number] = [0, 0, 0, 0];
+  private rigOccSpheres: [THREE.Vector4, THREE.Vector4] = [new THREE.Vector4(0, 0, 0, 0.28), new THREE.Vector4(0, 0, 0, 0.2)];
+  private rigOccEmpty: THREE.Vector4[] = [];
   /** The ragdoll as its controller senses and moves it. */
   private body: CharacterBody | null = null;
   private rayIgnoreCharacter = false;
@@ -727,6 +730,8 @@ export class Physics {
   private makeCharacter(J: JoltApi, spec: CharacterSpec) {
     const rig = new RagdollRig(J, this.sys!, spec.data, this.layer(G.CHARACTER, ALL), spec.spawn);
     this.rig = rig;
+    const partIdx = (name: string) => Math.max(0, rig.data.parts.findIndex((p) => p.name === name));
+    this.rigOccIdx = [partIdx('pelvis'), partIdx('chest'), partIdx('shin.L'), partIdx('shin.R')];
     rig.bodies.forEach((body, part) => {
       this.owners.set(rig.ids[part], { kind: 'character', rig, part, hint: spec.hint, action: 'Drag to pick up and throw, click to poke' });
       this.debugShapes.push({ body, segments: rig.wires[part], color: [0.95, 0.45, 0.55] });
@@ -1370,16 +1375,19 @@ export class Physics {
    * moving things have boxes fitted to their meshes: occluders.ts).
    */
   occluders(): THREE.Vector4[] {
-    const out: THREE.Vector4[] = [];
     const rig = this.rig;
-    if (rig) {
-      // the trunk, and the legs round the knees
-      const at = (name: string) => this.pos(rig.bodies[Math.max(0, rig.data.parts.findIndex((p) => p.name === name))]);
-      const trunk = at('pelvis').add(at('chest')).multiplyScalar(0.5);
-      const knees = at('shin.L').add(at('shin.R')).multiplyScalar(0.5);
-      out.push(new THREE.Vector4(trunk.x, trunk.y, trunk.z, 0.28), new THREE.Vector4(knees.x, knees.y, knees.z, 0.2));
-    }
-    return out;
+    if (!rig || !this.bi) return this.rigOccEmpty;
+    const [pelvis, chest, shinL, shinR] = this.rigOccIdx;
+    // Copy components before each subsequent GetPosition (Jolt WASM reuses one temp RVec3).
+    const a = this.bi.GetPosition(rig.bodies[pelvis].GetID());
+    const ax = a.GetX(), ay = a.GetY(), az = a.GetZ();
+    const b = this.bi.GetPosition(rig.bodies[chest].GetID());
+    this.rigOccSpheres[0].set((ax + b.GetX()) * 0.5, (ay + b.GetY()) * 0.5, (az + b.GetZ()) * 0.5, 0.28);
+    const c = this.bi.GetPosition(rig.bodies[shinL].GetID());
+    const cx = c.GetX(), cy = c.GetY(), cz = c.GetZ();
+    const d = this.bi.GetPosition(rig.bodies[shinR].GetID());
+    this.rigOccSpheres[1].set((cx + d.GetX()) * 0.5, (cy + d.GetY()) * 0.5, (cz + d.GetZ()) * 0.5, 0.2);
+    return this.rigOccSpheres;
   }
 
   /** Capsules the curtains get pushed by: the walker, loose objects. */
