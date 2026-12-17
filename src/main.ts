@@ -135,7 +135,11 @@ async function apply(source: RoomSource) {
     console.error('[room] failed to load room:', err);
     if (firstLoad && current()) showNoRoom(err);
   } finally {
-    if (current()) loadingEl.classList.add('done');
+    if (current()) {
+      loadingEl.classList.add('done');
+      loadingEl.inert = true;
+      window.setTimeout(() => { loadingEl.hidden = true; }, 300);
+    }
   }
 }
 
@@ -270,7 +274,8 @@ void apply(roomSource);
 // Setting VITE_CHARACTER=0 at build time leaves its code out of the bundle and public/humans/ out of dist/.
 const charParam = params.get('character');
 const charDisabled = charParam === '0' || charParam === 'off' || charParam === 'false';
-if ((import.meta.env.DEV || import.meta.env.VITE_CHARACTER !== '0') && !charDisabled) {
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+if ((import.meta.env.DEV || import.meta.env.VITE_CHARACTER !== '0') && !charDisabled && (!reducedMotion || charParam !== null)) {
   void import('./character/character').then((m) => m.startSandbox(viewer, interactions)).catch((e) => console.error('[room] character:', e));
 }
 

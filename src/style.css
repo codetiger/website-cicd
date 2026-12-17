@@ -72,11 +72,12 @@ body.plan .notch { display: none; }
 @media (max-width: 640px) { .quick { top: calc(54px + var(--safe-t)); } }
 /* the menu icon alone; "Just the links" is its tooltip and accessible name */
 .quick-toggle {
-  display: grid; place-items: center; margin-left: auto; width: 34px; height: 34px; padding: 0;
+  display: flex; align-items: center; justify-content: center; gap: 6px; margin-left: auto; min-width: 70px; height: 34px; padding: 0 9px;
   color: var(--muted); background: transparent; cursor: pointer;
   border: 1px solid transparent; border-radius: 9px; transition: color 0.15s, background 0.15s, border-color 0.15s;
 }
-@media (pointer: coarse) { .quick-toggle { width: 44px; height: 44px; } }
+@media (pointer: coarse) { .quick-toggle { min-width: 78px; height: 44px; } }
+.quick-toggle span { font: 600 12px/1 ui-sans-serif, system-ui, sans-serif; }
 .quick-toggle:hover, .quick-toggle[aria-expanded='true'] { color: var(--text); background: rgb(255 255 255 / 0.06); border-color: var(--line); }
 .quick-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .quick-body { width: min(340px, calc(100vw - 36px)); padding: 6px 8px 6px; }
@@ -211,13 +212,41 @@ body.plan #app canvas { cursor: default; }
   inset: 0;
   z-index: 20;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
-  background: #0b0d10;
+  padding: calc(74px + var(--safe-t)) 18px calc(26px + var(--safe-b));
+  background: linear-gradient(90deg, rgb(11 13 16 / 0.92), rgb(11 13 16 / 0.63)), url('/og.jpg') center / cover, #0b0d10;
   transition: opacity 0.25s ease;
 }
 .loading.done {
   opacity: 0;
   pointer-events: none;
+}
+.loading[hidden] { display: none; }
+.loading-content {
+  width: 100%; max-width: 430px; min-width: 0; padding: clamp(20px, 5vw, 32px);
+  border: 1px solid rgb(255 255 255 / 0.18); border-radius: 18px;
+  background: rgb(12 14 18 / 0.86); box-shadow: 0 22px 80px rgb(0 0 0 / 0.5);
+  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+}
+.loading-kicker { margin: 0 0 8px; color: var(--accent); font-size: 11px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
+.loading-content h2 { margin: 0 0 10px; color: var(--text); font-size: clamp(24px, 5vw, 34px); line-height: 1.1; }
+.loading-intro { margin: 0 0 20px; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.loading-touch { display: none; margin: -10px 0 16px; color: var(--accent); line-height: 1.4; }
+@media (pointer: coarse) { .loading-touch { display: block; } }
+.loading-links { display: grid; gap: 8px; }
+.loading-links a {
+  display: flex; justify-content: space-between; padding: 11px 13px;
+  border: 1px solid rgb(255 255 255 / 0.15); border-radius: 9px;
+  color: var(--text); background: rgb(255 255 255 / 0.07); font-size: 13px;
+  font-weight: 600; text-decoration: none;
+}
+.loading-links a:hover { border-color: var(--accent); background: rgb(240 182 90 / 0.1); }
+.loading-links a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.loading-links a span { color: var(--accent); }
+.loading-progress {
+  display: flex; align-items: center; gap: 9px; margin-top: 20px;
+  color: var(--muted); font-size: 12px;
 }
 .loading-box {
   display: flex;
@@ -246,6 +275,11 @@ body.plan #app canvas { cursor: default; }
 }
 @keyframes spin {
   to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+  .loading-spinner { animation: none; border-color: var(--accent); }
 }
 
 /* ------------------------------------------------------------ interaction */

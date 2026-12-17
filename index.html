@@ -90,6 +90,7 @@
     <nav class="panel quick" id="quick" aria-label="Site">
       <button id="quick-toggle" class="quick-toggle" type="button" title="Just the links" aria-label="Just the links" aria-expanded="false" aria-controls="quick-body">
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+        <span>Links</span>
       </button>
       <div class="quick-body" id="quick-body" hidden>
         <p class="quick-fail" id="quick-fail" hidden>The 3D room can't start in this browser. Everything it links to is here.</p>
@@ -103,10 +104,21 @@
       </div>
     </nav>
 
-    <div id="loading" class="loading" role="status" aria-live="polite">
-      <div class="loading-box">
-        <div class="loading-spinner" aria-hidden="true"></div>
-        <div class="loading-text" id="loading-text">Loading room…</div>
+    <div id="loading" class="loading">
+      <div class="loading-content">
+        <p class="loading-kicker">Welcome to my workspace</p>
+        <h2>Come in, look around.</h2>
+        <p class="loading-intro">Explore the room, or head straight to what I make and write.</p>
+        <p class="loading-touch">On a phone, drag to look and use the stick to walk.</p>
+        <nav class="loading-links" aria-label="Explore the site while the room loads">
+          <a href="/blog/">Read the blog <span>↗</span></a>
+          <a href="/projects/">See projects <span>↗</span></a>
+          <a href="/resume/resume">View my résumé <span>↗</span></a>
+        </nav>
+        <div class="loading-progress" role="status" aria-live="polite">
+          <div class="loading-spinner" aria-hidden="true"></div>
+          <span class="loading-text" id="loading-text">Loading room…</span>
+        </div>
       </div>
     </div>
 
