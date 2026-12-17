@@ -754,6 +754,7 @@ export class Viewer {
     this.room?.root.traverse((o) => {
       if (isReflector(o)) o.userData.mirrorDirty = true;
     });
+    if (this.floorMirror) this.floorMirror.userData.mirrorDirty = true;
     this.requestRender();
   }
 
@@ -1027,6 +1028,9 @@ export class Viewer {
       const w = Math.max(256, Math.min(1024, Math.round(size.x * 0.5)));
       const h = Math.max(256, Math.min(1024, Math.round(size.y * 0.5)));
       this.floorMirror.getRenderTarget().setSize(w, h);
+      this.floorMirror.userData.mirrorDirty = true;
+      const uniforms = (this.floorMirror.material as THREE.ShaderMaterial)?.uniforms;
+      if (uniforms?.uFloorTexelSize) uniforms.uFloorTexelSize.value.set(1 / w, 1 / h);
     }
   }
 
@@ -1096,15 +1100,27 @@ export class Viewer {
     const lastReflectionCamera = new Float32Array(16);
     let hasReflectionCamera = false;
     reflector.onBeforeRender = (renderer, scene, camera, geometry, material, group) => {
+      if (scene.overrideMaterial) return;
+      if (scene.userData.renderingReflection) return;
+      if (camera.parent instanceof THREE.CubeCamera) return;
+      if ((camera as THREE.OrthographicCamera).isOrthographicCamera) return;
       // Still-frame AA jitters the projection matrix, but that should not make the
       // floor reflection wobble. Track only camera pose; lighting invalidation still
       // forces a refresh through mirrorDirty.
       const world = camera.matrixWorld.elements;
-      const cameraMoved = !hasReflectionCamera || world.some((value, i) => Math.abs(value - lastReflectionCamera[i]) > 1e-5);
+      let cameraMoved = !hasReflectionCamera;
+      if (!cameraMoved) {
+        for (let i = 0; i < 16; i++) {
+          if (Math.abs(world[i] - lastReflectionCamera[i]) > 1e-5) {
+            cameraMoved = true;
+            break;
+          }
+        }
+      }
       const dirty = !!reflector.userData.mirrorDirty;
       if (!cameraMoved && !dirty) return;
       const now = performance.now();
-      const wait = dirty ? 0 : this.floorMirrorIntervalMs - (now - this.floorMirrorRenderedAt);
+      const wait = !hasReflectionCamera ? 0 : this.floorMirrorIntervalMs - (now - this.floorMirrorRenderedAt);
       if (wait > 0) {
         if (!this.floorMirrorRefreshTimer) {
           this.floorMirrorRefreshTimer = window.setTimeout(() => {
@@ -1116,8 +1132,14 @@ export class Viewer {
       }
       this.floorMirrorRenderedAt = now;
       lastReflectionCamera.set(world);
+      reflector.userData.mirrorDirty = false;
       hasReflectionCamera = true;
-      renderReflection(renderer, scene, camera, geometry, material, group);
+      scene.userData.renderingReflection = true;
+      try {
+        renderReflection(renderer, scene, camera, geometry, material, group);
+      } finally {
+        scene.userData.renderingReflection = false;
+      }
     };
     this.floorMirror = reflector;
     this.scene.add(reflector);

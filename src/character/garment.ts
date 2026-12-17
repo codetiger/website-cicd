@@ -163,6 +163,9 @@ function clothShader(mat: THREE.Material, uniforms: { clothTex: { value: THREE.T
   mat.needsUpdate = true;
 }
 
+const _skinM = new THREE.Matrix4();
+const _skinPre = new THREE.Matrix4();
+
 export class Garments {
   private body: THREE.SkinnedMesh;
   private meshes: THREE.SkinnedMesh[] = [];
@@ -339,11 +342,10 @@ export class Garments {
   private skinBody() {
     const body = this.body;
     const sk = body.skeleton;
-    const m = new THREE.Matrix4();
-    const pre = new THREE.Matrix4().multiplyMatrices(body.matrixWorld, body.bindMatrixInverse);
+    _skinPre.multiplyMatrices(body.matrixWorld, body.bindMatrixInverse);
     for (let b = 0; b < sk.bones.length; b++) {
-      m.multiplyMatrices(sk.bones[b].matrixWorld, sk.boneInverses[b]).premultiply(pre).multiply(body.bindMatrix);
-      this.boneMats.set(m.elements, b * 16);
+      _skinM.multiplyMatrices(sk.bones[b].matrixWorld, sk.boneInverses[b]).premultiply(_skinPre).multiply(body.bindMatrix);
+      this.boneMats.set(_skinM.elements, b * 16);
     }
     const { usedRest: r, usedJoints: J, usedWeights: W, skinned: out, boneMats: M } = this;
     for (let s = 0; s < this.used.length; s++) {

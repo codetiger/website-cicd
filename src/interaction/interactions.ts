@@ -248,6 +248,7 @@ export class Interactions {
   private press: Press | null = null;
   private hold: Hold | null = null;
   private holdPointer = new THREE.Vector2();
+  private cachedRect: DOMRect | null = null;
   /**
    * Touch screens: there is no hover, so what is in the middle of the view (at the
    * dot) is pointed at, as with a captured mouse, and its label is a button.
@@ -285,9 +286,13 @@ export class Interactions {
     this.raycaster.firstHitOnly = true;
 
     const canvas = viewer.renderer.domElement;
+    const invalidateRect = () => { this.cachedRect = null; };
+    new ResizeObserver(invalidateRect).observe(canvas);
+    window.addEventListener('resize', invalidateRect, { passive: true });
+    window.addEventListener('scroll', invalidateRect, { passive: true });
     canvas.addEventListener('pointermove', (e) => {
       if (e.pointerType !== 'mouse' || viewer.controls.locked) return;
-      const r = canvas.getBoundingClientRect();
+      const r = this.canvasRect();
       this.pointer = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
       this.client = { x: e.clientX, y: e.clientY };
     });
@@ -775,10 +780,15 @@ export class Interactions {
 
   // ------------------------------------------------------------ input
 
+  /** Cached canvas bounding rect (invalidated on resize/scroll) to avoid per-frame layout reflows. */
+  private canvasRect(): DOMRect {
+    return (this.cachedRect ??= this.viewer.renderer.domElement.getBoundingClientRect());
+  }
+
   /** Where a click is on screen (CSS px): the pointer, or the crosshair when the mouse is captured. */
   private screenPoint(e: { clientX: number; clientY: number }, locked: boolean) {
     if (!locked) return { x: e.clientX, y: e.clientY };
-    const r = this.viewer.renderer.domElement.getBoundingClientRect();
+    const r = this.canvasRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   }
 
@@ -822,7 +832,7 @@ export class Interactions {
   // ------------------------------------------------------------ holding things
 
   private ndcOf(e: { clientX: number; clientY: number }) {
-    const r = this.viewer.renderer.domElement.getBoundingClientRect();
+    const r = this.canvasRect();
     return new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   }
 
@@ -1385,7 +1395,7 @@ export class Interactions {
       el.style.left = '50%';
       el.style.top = 'calc(var(--view-h, 100dvh) / 2 + 18px)';
     } else {
-      const r = this.viewer.renderer.domElement.getBoundingClientRect();
+      const r = this.canvasRect();
       el.style.left = `${r.left + ((pointer.x + 1) / 2) * r.width}px`;
       el.style.top = `${r.top + ((1 - pointer.y) / 2) * r.height + 22}px`;
     }

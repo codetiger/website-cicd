@@ -103,6 +103,7 @@ export function mirror({ params, materials }: GeneratorCtx): THREE.Object3D {
   let hasRendered = false;
   face.onBeforeRender = (renderer, scene, camera, ...rest) => {
     if (scene.overrideMaterial) return;
+    if (scene.userData.renderingReflection) return;
     if (camera.parent instanceof THREE.CubeCamera) return;
     if ((camera as THREE.OrthographicCamera).isOrthographicCamera) return;
 
@@ -123,7 +124,12 @@ export function mirror({ params, materials }: GeneratorCtx): THREE.Object3D {
     lastCamProj.set(cp);
     face.userData.mirrorDirty = false;
     hasRendered = true;
-    reflect(renderer, scene, camera, ...rest);
+    scene.userData.renderingReflection = true;
+    try {
+      reflect(renderer, scene, camera, ...rest);
+    } finally {
+      scene.userData.renderingReflection = false;
+    }
   };
   out.add(face);
   return out;

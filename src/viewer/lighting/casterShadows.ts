@@ -85,6 +85,11 @@ const captureMaterial = () =>
     blendDst: THREE.OneFactor,
   });
 
+const _casterP = new THREE.Vector3();
+const _casterCentre = new THREE.Vector3();
+const _casterT = new THREE.Matrix4();
+const _casterInv = new THREE.Matrix4();
+
 export class CasterShadows {
   private casters: Caster[] = [];
   private uniforms: CasterUniforms;
@@ -224,26 +229,29 @@ export class CasterShadows {
   /** Follows the things; true if one moved (the image needs drawing). */
   update(): boolean {
     let changed = false;
-    const p = new THREE.Vector3();
-    this.casters.forEach((c, i) => {
+    for (let i = 0; i < this.casters.length; i++) {
+      const c = this.casters[i];
       c.object.updateWorldMatrix(true, false);
       const m = this.uniforms.uRoomCasterToLocal.value[i];
       const e = c.object.matrixWorld.elements;
-      const key = e.reduce((a, x, k) => a + x * (k + 1.37), 0);
-      if (this.last[i] === key) return;
+      let key = 0;
+      for (let k = 0; k < 16; k++) key += e[k] * (k + 1.37);
+      if (this.last[i] === key) continue;
       this.last[i] = key;
       changed = true;
       if (c.centreOnly) {
-        p.copy(c.centre).applyMatrix4(c.object.matrixWorld).add(c.local);
-        m.makeTranslation(-p.x, -p.y, -p.z);
+        _casterP.copy(c.centre).applyMatrix4(c.object.matrixWorld).add(c.local);
+        m.makeTranslation(-_casterP.x, -_casterP.y, -_casterP.z);
+        _casterInv.makeTranslation(_casterP.x, _casterP.y, _casterP.z);
       } else {
-        m.copy(c.object.matrixWorld).multiply(new THREE.Matrix4().makeTranslation(c.local.x, c.local.y, c.local.z)).invert();
+        _casterInv.copy(c.object.matrixWorld).multiply(_casterT.makeTranslation(c.local.x, c.local.y, c.local.z));
+        m.copy(_casterInv).invert();
       }
       // the sphere's centre: the picture's centre, half its height up
       const box = this.uniforms.uRoomCasterBox.value[i];
-      const centre = new THREE.Vector3(0, box.y * 2, 0).applyMatrix4(m.clone().invert());
-      this.uniforms.uRoomCasterSphere.value[i].set(centre.x, centre.y, centre.z, c.radius);
-    });
+      _casterCentre.set(0, box.y * 2, 0).applyMatrix4(_casterInv);
+      this.uniforms.uRoomCasterSphere.value[i].set(_casterCentre.x, _casterCentre.y, _casterCentre.z, c.radius);
+    }
     return changed;
   }
 

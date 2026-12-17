@@ -244,6 +244,11 @@ bool roomCastersHere = uRoomCasterCount > 0 && vRoomLmUv.y < 0.0 && vRoomStatic 
 float roomCastersDown = roomCastersHere
   ? roomCastersVis( vRoomWorldPos, vec3( vRoomWorldPos.x, uRoomBoxMax.y, vRoomWorldPos.z ), ROOM_CASTER_OVERHEAD ) : 1.0;
 #endif
+bool roomHasLm = vRoomLmUv.y >= 0.0;
+vec4 roomOcc0 = ( uRoomOccMapEnabled > 0.5 && roomHasLm ) ? textureLod( uRoomMovingTex, vec3( vRoomLmUv, 0.0 ), 0.0 ) : vec4( 1.0 );
+vec4 roomOcc1 = ( uRoomOccMapEnabled > 0.5 && roomHasLm ) ? textureLod( uRoomMovingTex, vec3( vRoomLmUv, 1.0 ), 0.0 ) : vec4( 1.0 );
+vec4 roomSm0 = ( uRoomShadowMaskEnabled > 0.5 && roomHasLm ) ? texture2D( uRoomShadowMask0, vRoomLmUv ) : vec4( 1.0 );
+vec4 roomSm1 = ( uRoomShadowMaskEnabled > 0.5 && roomHasLm ) ? texture2D( uRoomShadowMask1, vRoomLmUv ) : vec4( 1.0 );
 ` + THREE.ShaderChunk.lights_fragment_begin;
   const direct = 'RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );';
   const spotStart = chunk.indexOf('getSpotLightInfo( spotLight, geometryPosition, directLight );');
@@ -252,7 +257,7 @@ float roomCastersDown = roomCastersHere
   // after the spot light map and shadow map (if any) have scaled the colour
   chunk =
     chunk.slice(0, spotCall) +
-    `directLight.color *= sampleRoomShadowMask( uSpotShadowChan[ i ] );
+    `directLight.color *= roomSelectShadowMask( uSpotShadowChan[ i ], roomSm0, roomSm1, roomOcc0, roomOcc1 );
 \t\tdirectLight.visible = directLight.visible && any( greaterThan( directLight.color, vec3( 0.0 ) ) )
 \t\t\t&& roomFacesLight( geometryNormal, geometryClearcoatNormal, directLight.direction );
 #ifdef ROOM_CASTERS
@@ -269,7 +274,7 @@ float roomCastersDown = roomCastersHere
   return replaceOnce(
     chunk,
     rectCall,
-    `rectAreaLight.color *= sampleRoomShadowMask( uRectShadowChan[ i ] );
+    `rectAreaLight.color *= roomSelectShadowMask( uRectShadowChan[ i ], roomSm0, roomSm1, roomOcc0, roomOcc1 );
 \t\tif ( any( greaterThan( rectAreaLight.color, vec3( 0.0 ) ) ) && roomRectReaches( rectAreaLight.position,
 \t\t\trectAreaLight.halfWidth, rectAreaLight.halfHeight, geometryPosition, geometryNormal, geometryClearcoatNormal ) ) {
 #ifdef ROOM_MATTE
@@ -520,9 +525,11 @@ bool roomRectReaches( vec3 c, vec3 hw, vec3 hh, vec3 p, vec3 n, vec3 ccN ) {
 // of s (pointing along the axis, length 1 / radius). Returns the normal's tilt
 // towards that edge, 45 degrees on the edge itself, faded out below ~a pixel.
 vec3 roomBevelAxis( float s, float h, vec3 g, float pixel ) {
+  float t = 1.0 - ( h - abs( s ) );
+  if ( t <= 0.0 ) return vec3( 0.0 );
   float gl = length( g );
   if ( gl < 1e-6 ) return vec3( 0.0 );
-  float t = clamp( 1.0 - ( h - abs( s ) ), 0.0, 1.0 );
+  t = min( t, 1.0 );
   float k = smoothstep( 0.5, 2.0, 1.0 / ( gl * pixel ) );
   return sign( s ) * ( g / gl ) * tan( 0.7853982 * t ) * k;
 }
@@ -532,11 +539,12 @@ vec3 roomBevelOffset( vec3 n ) {
   if ( vRoomBevel.z <= 0.0 ) return vec3( 0.0 );
   vec3 p = - vViewPosition;
   vec3 dpx = dFdx( p ), dpy = dFdy( p );
+  vec2 sx = dFdx( vRoomBevel.xy ), sy = dFdy( vRoomBevel.xy );
+  if ( vRoomBevel.z - abs( vRoomBevel.x ) >= 1.0 && vRoomBevel.w - abs( vRoomBevel.y ) >= 1.0 ) return vec3( 0.0 );
   // surface gradients (Mikkelsen): screen derivatives of a value -> its gradient along the face
   vec3 r1 = cross( dpy, n ), r2 = cross( n, dpx );
   float det = dot( dpx, r1 );
   if ( abs( det ) < 1e-20 ) return vec3( 0.0 );
-  vec2 sx = dFdx( vRoomBevel.xy ), sy = dFdy( vRoomBevel.xy );
   vec3 gA = ( sx.x * r1 + sy.x * r2 ) / det;
   vec3 gB = ( sx.y * r1 + sy.y * r2 ) / det;
   float pixel = max( length( dpx ), length( dpy ) );
@@ -547,26 +555,27 @@ vec3 roomBevelOffset( vec3 n ) {
 uniform mediump sampler3D uRoomDetailNoise;
 #endif
 
-// What the moving things leave of a light group's light (occlusionMap.ts).
-float sampleRoomOcc( int chan ) {
-  if ( uRoomOccMapEnabled < 0.5 || vRoomLmUv.y < 0.0 || chan < 0 || chan > 6 ) return 1.0;
-  if ( chan < 3 ) {
-    vec4 m = textureLod( uRoomMovingTex, vec3( vRoomLmUv, 0.0 ), 0.0 );
-    return chan == 0 ? m.g : chan == 1 ? m.b : m.a;
-  }
-  vec4 m = textureLod( uRoomMovingTex, vec3( vRoomLmUv, 1.0 ), 0.0 );
-  return chan == 3 ? m.r : chan == 4 ? m.g : chan == 5 ? m.b : m.a;
-}
-
-float sampleRoomShadowMask( int chan ) {
-  float occ = sampleRoomOcc( chan );
-  if ( uRoomShadowMaskEnabled < 0.5 || vRoomLmUv.y < 0.0 || chan < 0 ) return occ;
-  vec4 m = chan < 4 ? texture2D( uRoomShadowMask0, vRoomLmUv ) : texture2D( uRoomShadowMask1, vRoomLmUv );
-  int c = chan < 4 ? chan : chan - 4;
-  if ( c == 0 ) return m.r * occ;
-  if ( c == 1 ) return m.g * occ;
-  if ( c == 2 ) return m.b * occ;
-  return m.a * occ;
+// Select a light group's pre-sampled shadowmask and moving-thing occlusion from hoisted registers.
+float roomSelectShadowMask( int chan, vec4 sm0, vec4 sm1, vec4 occ0, vec4 occ1 ) {
+  if ( chan < 0 ) return 1.0;
+  float occ = 1.0;
+  if ( chan == 0 ) occ = occ0.g;
+  else if ( chan == 1 ) occ = occ0.b;
+  else if ( chan == 2 ) occ = occ0.a;
+  else if ( chan == 3 ) occ = occ1.r;
+  else if ( chan == 4 ) occ = occ1.g;
+  else if ( chan == 5 ) occ = occ1.b;
+  else if ( chan == 6 ) occ = occ1.a;
+  float sm = 1.0;
+  if ( chan == 0 ) sm = sm0.r;
+  else if ( chan == 1 ) sm = sm0.g;
+  else if ( chan == 2 ) sm = sm0.b;
+  else if ( chan == 3 ) sm = sm0.a;
+  else if ( chan == 4 ) sm = sm1.r;
+  else if ( chan == 5 ) sm = sm1.g;
+  else if ( chan == 6 ) sm = sm1.b;
+  else if ( chan == 7 ) sm = sm1.a;
+  return sm * occ;
 }`,
           )
           // 6. Fine grain in colour: the tiling noise at 2 mm a texel, plus a second
@@ -598,13 +607,13 @@ if ( diffuseColor.a > 0.99 ) {
             '#include <normal_fragment_maps>',
             `#include <normal_fragment_maps>
 vec3 roomBevel = roomBevelOffset( nonPerturbedNormal );
-if ( vRoomBevel.z > 0.0 ) normal = normalize( normal + roomBevel );`,
+if ( dot( roomBevel, roomBevel ) > 0.0 ) normal = normalize( normal + roomBevel );`,
           )
           .replace(
             '#include <clearcoat_normal_fragment_maps>',
             `#include <clearcoat_normal_fragment_maps>
 #ifdef USE_CLEARCOAT
-if ( vRoomBevel.z > 0.0 ) clearcoatNormal = normalize( clearcoatNormal + roomBevel );
+if ( dot( roomBevel, roomBevel ) > 0.0 ) clearcoatNormal = normalize( clearcoatNormal + roomBevel );
 #endif`,
           )
           // 7. Specular anti-aliasing for what the normal map and the rounded edges add
@@ -686,9 +695,11 @@ if ( roomAtlasGi ) {
   float giDepth = uRoomGiDims.z * uRoomGiBlocks;
   vec3 gi = vec3( 0.0 );
   for ( int g = 0; g < ROOM_GI_GROUPS; g++ ) {
-    float giW = ( float( 4 + g ) * uRoomGiDims.z + giSlice ) / giDepth;
-    vec3 giL0 = texture( uRoomGiMap, vec3( giUv, giW ) ).rgb;
-    gi += 0.886227 * giL0 * uRoomGiWeights[ g ];
+    if ( uRoomGiWeights[ g ] > 0.0 ) {
+      float giW = ( float( 4 + g ) * uRoomGiDims.z + giSlice ) / giDepth;
+      vec3 giL0 = texture( uRoomGiMap, vec3( giUv, giW ) ).rgb;
+      gi += 0.886227 * giL0 * uRoomGiWeights[ g ];
+    }
   }
   vec3 giC0 = texture( uRoomGiMap, vec3( giUv, ( 0.0 * uRoomGiDims.z + giSlice ) / giDepth ) ).rgb;
   vec3 giC1 = texture( uRoomGiMap, vec3( giUv, ( 1.0 * uRoomGiDims.z + giSlice ) / giDepth ) ).rgb;
@@ -743,10 +754,9 @@ if ( roomAtlasGi ) {
     reflectedLight.indirectSpecular *= mix( 1.0, specAo, 0.85 );
   }
   // the moving things, which the bake leaves out: all of it
-  if ( uRoomOccMapEnabled > 0.5 && vRoomLmUv.y >= 0.0 ) {
-    float occ = textureLod( uRoomMovingTex, vec3( vRoomLmUv, 0.0 ), 0.0 ).r;
-    reflectedLight.indirectDiffuse *= occ;
-    reflectedLight.indirectSpecular *= occ;
+  if ( uRoomOccMapEnabled > 0.5 && roomHasLm ) {
+    reflectedLight.indirectDiffuse *= roomOcc0.r;
+    reflectedLight.indirectSpecular *= roomOcc0.r;
   }
 #ifdef ROOM_CASTERS
   // the loose things, off the atlas (on it they are in the occlusion map)
@@ -759,7 +769,7 @@ if ( roomAtlasGi ) {
 }`,
           );
       };
-      mat.customProgramCacheKey = () => `room-box-env-surf-ao-sm-gi-occ-bevel-giatlas-occmap-v12-${giGroups}${casters ? '-casters' : ''}${matte ? '-matte' : ''}`;
+      mat.customProgramCacheKey = () => `room-box-env-surf-ao-sm-gi-occ-bevel-giatlas-occmap-v13-${giGroups}${casters ? '-casters' : ''}${matte ? '-matte' : ''}`;
       mat.needsUpdate = true;
     }
   });
