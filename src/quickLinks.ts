@@ -26,4 +26,5 @@ export function showNoRoom(err: unknown) {
   document.body.classList.add('no-room');
   document.getElementById('quick-fail')!.hidden = false;
   setQuickOpen(true);
+  body.querySelector<HTMLElement>('a')?.focus({ preventScroll: true });
 }

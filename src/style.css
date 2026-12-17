@@ -279,6 +279,7 @@ body.plan #app canvas { cursor: default; }
   min-height: 44px; padding: 0 22px; font: inherit; font-weight: 600; color: #1a1408;
   background: var(--accent); border: 0; border-radius: 9px; cursor: pointer;
 }
+.lost-btn:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
 @keyframes spin {
   to { transform: rotate(360deg); }
 }

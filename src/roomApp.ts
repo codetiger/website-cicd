@@ -187,6 +187,7 @@ viewer.renderer.domElement.addEventListener('webglcontextlost', (e) => {
     return;
   }
   $('lost').hidden = false;
+  $('lost-reload').focus({ preventScroll: true });
 });
 $('lost-reload').onclick = () => reloadWhereWeAre();
 
