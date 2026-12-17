@@ -670,6 +670,12 @@ export class ExteriorScene {
     // 6. GROUND PLANE & APARTMENT CAMPUS BASE (at GROUND_Y = -42.8 m)
     // -------------------------------------------------------------------------
     this.buildGroundAndCampus();
+
+    // Render exterior after opaque room walls (renderOrder 0) so hardware Early-Z
+    // discards pixels occluded by the room's interior walls.
+    this.root.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) o.renderOrder = 10;
+    });
   }
 
   private addInstancedBoxes(

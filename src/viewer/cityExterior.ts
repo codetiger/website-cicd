@@ -717,5 +717,11 @@ export class CityExterior {
       lamps.instanceMatrix.needsUpdate = true;
       this.root.add(lamps);
     }
+
+    // Render city after opaque room walls (renderOrder 0) so hardware Early-Z
+    // discards pixels occluded by the room's interior walls.
+    this.root.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) o.renderOrder = 10;
+    });
   }
 }

@@ -129,6 +129,11 @@ export class Viewer {
   private minutes = 12 * 60;
   private daylight = 1;
   private plan: THREE.OrthographicCamera | null = null;
+  /** Portal boxes (windows + mirrors) that can see the exterior from inside the room. */
+  private exteriorPortals: THREE.Box3[] = [];
+  /** Inner room bounds used to decide when window-portal culling applies. */
+  private roomInnerBox = new THREE.Box3();
+  private skyWanted = false;
   /** Sky dome seen through the windows (public for the `?rt` path tracer, which renders it to an environment map). */
   readonly sky = new Sky();
   /** Exterior tower facades and ground plane seen through the windows (kept outside room.root). */
@@ -208,7 +213,9 @@ export class Viewer {
     // for ~0.1-0.5 exposure); attenuate and soft-clamp it to match interior exposure
     // so windows don't bleach the reflection probe or trigger runaway bloom.
     this.sky.scale.setScalar(1200);
-    this.sky.renderOrder = -1000;
+    // Sky vertex shader pins gl_Position.z = gl_Position.w (far plane); rendering after
+    // opaque room (0) and exterior (10) lets hardware Early-Z reject occluded sky pixels.
+    this.sky.renderOrder = 20;
     this.sky.frustumCulled = false;
     const skyU = this.sky.material.uniforms;
     skyU.turbidity.value = 3.5;
@@ -296,6 +303,7 @@ export class Viewer {
     this.roomUniforms.uRoomMovingTex.value = this.movingTarget.texture;
     this.casters = new CasterShadows(this.renderer, room.root, this.roomUniforms, this.movingTarget);
     console.info(`[room] shadow pictures: ${this.casters.describe()}`);
+    this.collectExteriorPortals(room.root);
     optimizeStaticMeshes(room.root);
     this.scene.add(room.root);
     this.sizeMirrors();
@@ -311,6 +319,7 @@ export class Viewer {
 
     // Inner room bounds for parallax-corrected reflections & 3D BVH volumes.
     const innerBox = computeInnerBox(box);
+    this.roomInnerBox.copy(innerBox).expandByScalar(0.2);
     this.roomUniforms.uRoomBoxMin.value.copy(innerBox.min);
     this.roomUniforms.uRoomBoxMax.value.copy(innerBox.max);
     this.roomUniforms.uRoomBoxEnabled.value = 0;
@@ -767,11 +776,13 @@ export class Viewer {
       setSides(false);
       this.plan = null;
       this.renderer.clippingPlanes = [];
-      this.sky.visible = !!this.env.sun && this.daylight > 0.01;
+      this.skyWanted = !!this.env.sun && this.daylight > 0.01;
+      this.sky.visible = this.skyWanted;
       this.exterior.root.visible = true;
       return;
     }
     setSides(true);
+    this.skyWanted = false;
     this.sky.visible = false;
     this.exterior.root.visible = false;
     const box = new THREE.Box3().setFromObject(this.room.root);
@@ -809,7 +820,8 @@ export class Viewer {
       this.scene.background = bg;
       this.sky.material.uniforms.sunPosition.value.copy(s.dir);
       this.sunDir.copy(s.dir);
-      this.sky.visible = !this.plan && daylight > 0.01;
+      this.skyWanted = !this.plan && daylight > 0.01;
+      this.sky.visible = this.skyWanted;
       // Match horizon ground-fade color to the attenuated physical sky luminance
       // (deep night navy -> warm muted dusk -> soft midday sky blue, never bright grey)
       const skyDayHorizon = new THREE.Color('#5a7796');
@@ -825,6 +837,7 @@ export class Viewer {
     } else {
       this.sun.intensity = 0;
       this.scene.background = day;
+      this.skyWanted = false;
       this.sky.visible = false;
       this.exterior.update(1, this.sunDir, this.sun.color, new THREE.Color('#5a7796'));
     }
@@ -887,8 +900,14 @@ export class Viewer {
     this.scene.environment = this.envTexture;
     this.roomUniforms.uRoomBoxEnabled.value = 0;
     const envIntensity = this.scene.environmentIntensity;
+    const extVis = this.exterior.root.visible;
+    const skyVis = this.sky.visible;
+    this.exterior.root.visible = !this.plan;
+    this.sky.visible = this.skyWanted;
     this.scene.environmentIntensity = 0.3; // fixed, neutral fill while capturing
     this.probeCamera.update(this.renderer, this.scene);
+    this.exterior.root.visible = extVis;
+    this.sky.visible = skyVis;
     this.scene.environmentIntensity = envIntensity;
     this.renderer.clippingPlanes = clip;
     this.helpers.visible = helpers;
@@ -1083,6 +1102,7 @@ export class Viewer {
    * its disc (see STILL_FRAMES).
    */
   private drawView(sample: number, accumulate: boolean) {
+    this.updateExteriorVisibility(this.camera);
     if (sample === 0 || !accumulate) {
       this.post.accumulated = 0; // the mean starts over from this frame
       this.post.render(this.scene, this.camera, accumulate);
@@ -1147,6 +1167,50 @@ export class Viewer {
     this.post.setPixelRatio(pixelRatio);
   }
 
+  /**
+   * Collects world-space bounding boxes of openings/mirrors that can show the exterior
+   * from inside the room (windows W1/W2 + any planar mirrors).
+   */
+  private collectExteriorPortals(root: THREE.Object3D) {
+    this.exteriorPortals = [];
+    root.updateMatrixWorld(true);
+    root.traverse((o) => {
+      if (isReflector(o) || /^window/i.test(o.name) || /^w[12]\b/i.test(o.name)) {
+        const b = new THREE.Box3().setFromObject(o);
+        if (!b.isEmpty()) this.exteriorPortals.push(b.expandByScalar(0.15));
+      }
+    });
+  }
+
+  /**
+   * Hides the exterior tower, city, and sky when the camera is inside the room and
+   * neither window nor any mirror is within the view frustum.
+   */
+  private updateExteriorVisibility(cam: THREE.Camera) {
+    if (this.plan) {
+      this.exterior.root.visible = false;
+      this.sky.visible = false;
+      return;
+    }
+    if (this.exteriorPortals.length === 0 || !this.roomInnerBox.containsPoint(cam.position)) {
+      this.exterior.root.visible = true;
+      this.sky.visible = this.skyWanted;
+      return;
+    }
+    cam.updateMatrixWorld();
+    _projScreen.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    _frustum.setFromProjectionMatrix(_projScreen);
+    let visible = false;
+    for (const portal of this.exteriorPortals) {
+      if (_frustum.intersectsBox(portal)) {
+        visible = true;
+        break;
+      }
+    }
+    this.exterior.root.visible = visible;
+    this.sky.visible = visible && this.skyWanted;
+  }
+
   /** Whether the camera's pose or projection changed since the last drawn frame. */
   private cameraMoved(cam: THREE.Camera) {
     cam.updateMatrixWorld();
@@ -1171,6 +1235,8 @@ export class Viewer {
 const _v1 = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
 const _v3 = new THREE.Vector3();
+const _projScreen = new THREE.Matrix4();
+const _frustum = new THREE.Frustum();
 
 /** The radical inverse of i in `base`: a low-discrepancy sequence in [0, 1). */
 function halton(i: number, base: number) {
