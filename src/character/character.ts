@@ -36,6 +36,9 @@ export class CharacterView {
   readonly eyeOffset = new THREE.Vector3();
   /** Its clothes as cloth, if the .glb has cloth proxies (otherwise they are skinned). */
   garments: Garments | null = null;
+  /** Shared world-space bounding sphere centered on the pelvis so Three.js can frustum-cull the character. */
+  private bounds = new THREE.Sphere(new THREE.Vector3(0, 1, 0), 1.35);
+  private pelvis: number;
 
   constructor(scene: THREE.Object3D, data: RagdollData) {
     this.root = scene;
@@ -57,7 +60,11 @@ export class CharacterView {
       const mesh = o as THREE.SkinnedMesh;
       if (mesh.isMesh) {
         mesh.castShadow = mesh.receiveShadow = true;
-        mesh.frustumCulled = false; // its bounds are the rest pose's; the ragdoll goes anywhere
+        mesh.frustumCulled = true;
+        if (mesh.isSkinnedMesh) mesh.boundingSphere = this.bounds;
+        for (const m of [mesh.material].flat()) {
+          if (m.side === THREE.DoubleSide) m.side = THREE.FrontSide;
+        }
       }
     });
     const found = new Set(this.lead);
@@ -65,6 +72,7 @@ export class CharacterView {
       if (!found.has(i)) throw new Error(`character: no bone ${p.bones[0]} for ragdoll part ${p.name}`);
     });
     // the eyes: the middle of the vertices the eye material draws (the body sits at its lead bone's head, unrotated at rest)
+    this.pelvis = Math.max(0, data.parts.findIndex((p) => p.name === 'pelvis'));
     this.head = data.parts.findIndex((p) => p.name === 'head');
     let eye: THREE.Mesh | undefined;
     scene.traverse((o) => {
@@ -88,6 +96,7 @@ export class CharacterView {
       if (this.lead[i] >= 0) {
         // the body sits at the bone's head, unrotated at rest: bone = body * rest rotation
         if (!physics.characterPose(this.lead[i], p, q)) return;
+        if (this.lead[i] === this.pelvis) this.bounds.center.copy(p);
         w.compose(p, q.multiply(this.restRot[i]), one);
       } else {
         w.multiplyMatrices(this.world[parent], this.restLocal[i]);
