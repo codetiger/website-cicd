@@ -188,7 +188,7 @@ export class BoundedFpsControls {
     }
   };
   private onKeyDown = (e: KeyboardEvent) => {
-    if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
+    if (!this.locked && e.target instanceof Element && e.target.closest('a, button, input, select, textarea, [contenteditable]')) return;
     this.keys.add(e.code);
   };
   private onKeyUp = (e: KeyboardEvent) => this.keys.delete(e.code);

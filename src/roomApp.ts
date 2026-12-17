@@ -234,7 +234,7 @@ helpToggle.onclick = () => {
   helpToggle.setAttribute('aria-expanded', String(!more.hidden));
 };
 window.addEventListener('keydown', (e) => {
-  if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
+  if (!viewer.controls.locked && e.target instanceof Element && e.target.closest('a, button, input, select, textarea, [contenteditable]')) return;
   if (e.code === 'KeyR' && !e.metaKey && !e.ctrlKey && !e.altKey) resetAll();
   if (e.code === 'KeyB') viewer.toggleHelpers();
   if (e.code === 'KeyP') viewer.toggleStats();
