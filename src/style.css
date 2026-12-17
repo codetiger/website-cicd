@@ -354,6 +354,7 @@ body.plan .stick { display: none; }
 .pick-hint .ph-title { font-weight: 600; font-size: 12px; }
 .pick-hint .ph-sub { color: var(--muted); font-size: 11px; }
 .pick-hint .ph-action { color: var(--accent); font-size: 11px; }
+.pick-hint.tappable:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 body.plan .pick-hint, .pick-hint[hidden] { display: none; }
 
 .css3d { position: fixed !important; inset: 0; pointer-events: none; z-index: 4; }

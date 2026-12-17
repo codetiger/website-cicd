@@ -274,6 +274,13 @@ export class Interactions {
       const target = this.pick(CENTRE);
       if (target && target.kind !== 'model') this.act(target);
     });
+    this.hintEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        this.hintEl.click();
+      }
+      e.stopPropagation();
+    });
     this.raycaster.far = REACH;
     this.raycaster.firstHitOnly = true;
 
@@ -1365,7 +1372,15 @@ export class Interactions {
     document.body.classList.toggle('pointing', this.hover.kind !== 'model');
     const pointer = this.viewer.controls.locked ? null : this.pointer;
     // touch: the label of what is at the dot is a button that uses it
-    el.classList.toggle('tappable', !pointer && this.touchAim && !this.viewer.controls.locked && this.hover.kind !== 'model');
+    const tappable = !pointer && this.touchAim && !this.viewer.controls.locked && this.hover.kind !== 'model';
+    el.classList.toggle('tappable', tappable);
+    if (tappable) {
+      el.setAttribute('role', 'button');
+      el.tabIndex = 0;
+    } else {
+      el.removeAttribute('role');
+      el.removeAttribute('tabindex');
+    }
     if (!pointer) {
       el.style.left = '50%';
       el.style.top = 'calc(var(--view-h, 100dvh) / 2 + 18px)';
