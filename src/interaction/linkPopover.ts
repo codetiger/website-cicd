@@ -18,6 +18,7 @@ export class LinkPopover {
   private el = document.createElement('div');
   private anchor = new THREE.Vector3();
   private hovered: HTMLElement | null = null;
+  private previousFocus: HTMLElement | null = null;
   /** Path of the node whose link is open. */
   openPath: string | null = null;
 
@@ -51,8 +52,11 @@ export class LinkPopover {
   /** Opens it for a link, over `anchor` (world). */
   open(path: string, link: LinkDef, anchor: THREE.Vector3, camera: THREE.Camera) {
     this.close();
+    const active = document.activeElement;
+    this.previousFocus = active instanceof HTMLElement && active !== document.body ? active : null;
     this.openPath = path;
     this.anchor.copy(anchor);
+    this.el.setAttribute('aria-label', link.title);
 
     const head = document.createElement('div');
     head.className = 'bp-head';
@@ -105,10 +109,13 @@ export class LinkPopover {
 
   close() {
     if (!this.openPath) return;
+    const returnFocus = this.el.contains(document.activeElement) ? this.previousFocus : null;
     this.openPath = null;
     this.setHover(null);
     this.el.hidden = true;
     this.el.replaceChildren();
+    this.previousFocus = null;
+    if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
   }
 
   /** Keeps it over its anchor in the current view. */

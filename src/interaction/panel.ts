@@ -188,6 +188,7 @@ export class BoardPanel {
     this.close();
     this.openPath = path;
     this.titleEl.textContent = title;
+    this.el.setAttribute('aria-label', title);
     this.key = '';
     this.update(rows);
     this.el.classList.remove('bp-in');
