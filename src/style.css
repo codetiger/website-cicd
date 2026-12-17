@@ -93,6 +93,9 @@ body.plan .notch { display: none; }
 .quick-links a span { color: var(--muted); font-size: 11.5px; font-weight: 400; }
 .quick-links a:hover { background: rgb(255 255 255 / 0.08); border-color: var(--line); }
 .quick-links a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.quick-controls { margin: 10px 8px 3px; color: var(--muted); font-size: 11.5px; line-height: 1.4; }
+.quick-controls-touch, body.touch .quick-controls-desktop { display: none; }
+body.touch .quick-controls-touch { display: block; }
 body.plan .quick { display: none; }
 body.no-room .loading, body.no-room .hud, body.no-room .time, body.no-room .crosshair, body.no-room .quick-toggle { display: none !important; }
 body.no-room .quick { top: 50%; left: 50%; right: auto; transform: translate(-50%, -50%); width: min(420px, calc(100vw - 28px)); }
