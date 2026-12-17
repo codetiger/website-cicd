@@ -22,6 +22,9 @@ const diagnosticsEl = $('diagnostics');
 const loadingEl = $('loading');
 const loadingTextEl = $('loading-text');
 const params = new URLSearchParams(location.search);
+const charParam = params.get('character');
+const charDisabled = charParam === '0' || charParam === 'off' || charParam === 'false';
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 let firstLoad = true;
 /** The loaded room's sun, if it has one (the time of day only exists with it). */
 let currentSun: NonNullable<EnvironmentDef['sun']> | undefined;
@@ -107,6 +110,8 @@ async function apply(source: RoomSource) {
     if (firstLoad && cam && look) viewer.controls.setPose(cam, look);
     if (firstLoad && params.has('rt')) void startPathTrace();
     $('time-now').onclick = () => sun && setTime(nowMinutes());
+    // The room has painted once; let the loading overlay clear before fetching the character.
+    if (firstLoad) window.setTimeout(startCharacter, 350);
     firstLoad = false;
   } catch (err) {
     console.error('[room] failed to load room:', err);
@@ -249,11 +254,10 @@ void apply(roomSource);
 // The ragdoll character (src/character/character.ts) loads by default; pass ?character=0 (or
 // off/false) to hide it, or ?character=procedural / ?character=limp for alternate modes.
 // Setting VITE_CHARACTER=0 at build time leaves its code out of the bundle and public/humans/ out of dist/.
-const charParam = params.get('character');
-const charDisabled = charParam === '0' || charParam === 'off' || charParam === 'false';
-const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
-if ((import.meta.env.DEV || import.meta.env.VITE_CHARACTER !== '0') && !charDisabled && (!reducedMotion || charParam !== null)) {
-  void import('./character/character').then((m) => m.startSandbox(viewer, interactions)).catch((e) => console.error('[room] character:', e));
+function startCharacter() {
+  if ((import.meta.env.DEV || import.meta.env.VITE_CHARACTER !== '0') && !charDisabled && (!reducedMotion || charParam !== null)) {
+    void import('./character/character').then((m) => m.startSandbox(viewer, interactions)).catch((e) => console.error('[room] character:', e));
+  }
 }
 
 // Live reload: editing room/room.yaml or a component file rebuilds the scene and keeps the camera where it is.
