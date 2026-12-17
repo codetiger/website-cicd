@@ -22,6 +22,10 @@ import { casterGlsl, createCasterUniforms, type CasterUniforms } from './casterS
 
 /** Most light samples (a spot light: one; a strip: three along it). */
 const MAX_SAMPLES = 40;
+// Each box occluder softens its AO (matching ROOM_ATLAS_AO = 0.5 / ROOM_CASTER_DARKNESS = 0.5)
+// so surfaces close to an open drawer or door keep realistic room-bounce fill instead of going black.
+const BOX_AO_STRENGTH = 0.45;
+const BOX_SHADOW_STRENGTH = 0.75;
 /** Radius of a downlight's glowing disc (m). */
 const SPOT_RADIUS = 0.03;
 
@@ -175,7 +179,7 @@ float roomOccAo( vec3 p, vec3 n ) {
     RoomOcc o = roomOccAt( i, t0 );
     vec3 q = -dc * o.axes;
     if ( ( o.sph ? sqrt( d2 ) - o.r.x : roomSdBox( q, o.r ) ) < 0.002 ) continue; // its own surface
-    ao *= 1.0 - o.w * clamp( o.sph ? roomSphereAo( dc, o.r.x, n ) : roomBoxAo( q, n * o.axes, o.r ), 0.0, 1.0 );
+    ao *= 1.0 - ${BOX_AO_STRENGTH.toFixed(2)} * o.w * clamp( o.sph ? roomSphereAo( dc, o.r.x, n ) : roomBoxAo( q, n * o.axes, o.r ), 0.0, 1.0 );
   }
   return ao;
 }
@@ -198,7 +202,7 @@ float roomOccShadow( vec3 p, vec3 lp, float lr ) {
     RoomOcc o = roomOccAt( i, t0 );
     vec3 q = -dc * o.axes;
     if ( ( o.sph ? length( dc ) - o.r.x : roomSdBox( q, o.r ) ) < 0.002 ) continue; // its own surface
-    vis *= 1.0 - o.w * ( o.sph ? roomSphereCover( dc, o.r.x, ld, a ) : roomBoxCover( q, o.r, ld * o.axes, a ) );
+    vis *= 1.0 - ${BOX_SHADOW_STRENGTH.toFixed(2)} * o.w * ( o.sph ? roomSphereCover( dc, o.r.x, ld, a ) : roomBoxCover( q, o.r, ld * o.axes, a ) );
   }
   return uRoomCasterCount > 0 ? vis * roomCastersVis( p, lp, lr ) : vis;
 }
