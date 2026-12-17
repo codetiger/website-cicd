@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CityExterior } from './cityExterior';
-import { replaceOnce } from './shaderUtils';
+import { replaceOnce, stripInteriorLights } from './shaderUtils';
 
 /**
  * Exterior architecture and ground environment seen through the room's windows.
@@ -224,43 +224,55 @@ export class ExteriorScene {
     const plasterTex = this.trackTex(createPlasterTexture());
 
     const creamMat = this.trackMat(
-      new THREE.MeshLambertMaterial({
-        color: '#ffffff',
-        map: plasterTex,
-      }),
+      stripInteriorLights(
+        new THREE.MeshLambertMaterial({
+          color: '#ffffff',
+          map: plasterTex,
+        }),
+      ),
     );
     applyWorldSpaceWallMapping(creamMat, 0.35);
 
     const bandMat = this.trackMat(
-      new THREE.MeshLambertMaterial({
-        color: '#ffffff',
-        map: plasterTex,
-      }),
+      stripInteriorLights(
+        new THREE.MeshLambertMaterial({
+          color: '#ffffff',
+          map: plasterTex,
+        }),
+      ),
     );
     applyWorldSpaceWallMapping(bandMat, 0.35);
     const chajjaMat = this.trackMat(
-      new THREE.MeshLambertMaterial({
-        color: '#ffffff',
-      }),
+      stripInteriorLights(
+        new THREE.MeshLambertMaterial({
+          color: '#ffffff',
+        }),
+      ),
     );
     const frameMat = this.trackMat(
-      new THREE.MeshLambertMaterial({
-        color: '#ecebe4',
-      }),
+      stripInteriorLights(
+        new THREE.MeshLambertMaterial({
+          color: '#ecebe4',
+        }),
+      ),
     );
     const glassMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: '#2c3d4a',
-        roughness: 0.08,
-        metalness: 0.25,
-        transparent: true,
-        opacity: 0.56,
-      }),
+      stripInteriorLights(
+        new THREE.MeshPhongMaterial({
+          color: '#2c3d4a',
+          specular: '#8ea8ba',
+          shininess: 110,
+          transparent: true,
+          opacity: 0.56,
+        }),
+      ),
     );
     const darkRoomMat = this.trackMat(
-      new THREE.MeshLambertMaterial({
-        color: '#171b21',
-      }),
+      stripInteriorLights(
+        new THREE.MeshLambertMaterial({
+          color: '#171b21',
+        }),
+      ),
     );
     this.litWindowMat = this.trackMat(new THREE.MeshBasicMaterial({ color: '#14171d' }));
     this.litWindowWarmMat = this.trackMat(new THREE.MeshBasicMaterial({ color: '#14171d' }));
@@ -268,25 +280,31 @@ export class ExteriorScene {
     this.stiltLampMat = this.trackMat(new THREE.MeshBasicMaterial({ color: '#24221d' }));
 
     const railMetalMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: '#34363a',
-        roughness: 0.45,
-        metalness: 0.65,
-      }),
+      stripInteriorLights(
+        new THREE.MeshPhongMaterial({
+          color: '#34363a',
+          specular: '#6c7078',
+          shininess: 35,
+        }),
+      ),
     );
     const railGlassMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: '#4e6872',
-        roughness: 0.12,
-        metalness: 0.15,
-        transparent: true,
-        opacity: 0.42,
-      }),
+      stripInteriorLights(
+        new THREE.MeshPhongMaterial({
+          color: '#4e6872',
+          specular: '#9ab4bf',
+          shininess: 90,
+          transparent: true,
+          opacity: 0.42,
+        }),
+      ),
     );
     const ductMat = this.trackMat(
-      new THREE.MeshLambertMaterial({
-        color: '#b8b0a3',
-      }),
+      stripInteriorLights(
+        new THREE.MeshLambertMaterial({
+          color: '#b8b0a3',
+        }),
+      ),
     );
 
     const wallBoxes: BoxSpec[] = [];
@@ -1022,30 +1040,38 @@ export class ExteriorScene {
     groundMesh.position.set(0, GROUND_Y, 0);
     this.root.add(groundMesh);
 
-    const paverMat = this.trackMat(new THREE.MeshLambertMaterial({ color: '#6d6961' }));
-    const drivewayMat = this.trackMat(new THREE.MeshLambertMaterial({ color: '#46484b' }));
-    const lawnMat = this.trackMat(new THREE.MeshLambertMaterial({ color: '#3c5433' }));
-    const curbMat = this.trackMat(new THREE.MeshLambertMaterial({ color: '#b4ab9c' }));
-
-    const addGroundRect = (x0: number, x1: number, z0: number, z1: number, h: number, mat: THREE.Material) => {
-      const g = this.trackGeo(new THREE.BoxGeometry(x1 - x0, h, z1 - z0));
-      const m = new THREE.Mesh(g, mat);
-      m.position.set((x0 + x1) * 0.5, GROUND_Y + h * 0.5, (z0 + z1) * 0.5);
-      this.root.add(m);
-    };
-
-    // Podium apron under and around the tower
-    addGroundRect(-3.5, 14.5, -12.0, 36.0, 0.14, paverMat);
-    // Internal driveway loop on the West & South sides
-    addGroundRect(-11.5, -3.5, -16.0, 40.0, 0.08, drivewayMat);
-    addGroundRect(-11.5, 18.0, 36.0, 43.5, 0.08, drivewayMat);
-    // Landscaped courtyard strip between Unit 02 and Unit 01
-    addGroundRect(-2.6, 3.2, 5.8, 18.0, 0.22, lawnMat);
-    // West lawn strip beyond driveway
-    addGroundRect(-24.0, -11.5, -18.0, 43.5, 0.18, lawnMat);
-    // Driveway curbs
-    addGroundRect(-3.65, -3.45, -12.0, 36.0, 0.24, curbMat);
-    addGroundRect(-11.65, -11.45, -16.0, 40.0, 0.24, curbMat);
+    // Merge all 7 campus apron/driveway/lawn/curb boxes into 1 instanced draw call.
+    const campusMat = this.trackMat(stripInteriorLights(new THREE.MeshLambertMaterial({ color: '#ffffff' })));
+    const campusGeo = this.trackGeo(new THREE.BoxGeometry(1, 1, 1));
+    const campusBoxes: Array<[number, number, number, number, number, string]> = [
+      // Podium apron under and around the tower
+      [-3.5, 14.5, -12.0, 36.0, 0.14, '#6d6961'],
+      // Internal driveway loop on the West & South sides
+      [-11.5, -3.5, -16.0, 40.0, 0.08, '#46484b'],
+      [-11.5, 18.0, 36.0, 43.5, 0.08, '#46484b'],
+      // Landscaped courtyard strip between Unit 02 and Unit 01
+      [-2.6, 3.2, 5.8, 18.0, 0.22, '#3c5433'],
+      // West lawn strip beyond driveway
+      [-24.0, -11.5, -18.0, 43.5, 0.18, '#3c5433'],
+      // Driveway curbs
+      [-3.65, -3.45, -12.0, 36.0, 0.24, '#b4ab9c'],
+      [-11.65, -11.45, -16.0, 40.0, 0.24, '#b4ab9c'],
+    ];
+    const campusInst = new THREE.InstancedMesh(campusGeo, campusMat, campusBoxes.length);
+    const dummy = new THREE.Object3D();
+    const tmpCol = new THREE.Color();
+    for (let i = 0; i < campusBoxes.length; i++) {
+      const [x0, x1, z0, z1, h, hex] = campusBoxes[i];
+      dummy.position.set((x0 + x1) * 0.5, GROUND_Y + h * 0.5, (z0 + z1) * 0.5);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(x1 - x0, h, z1 - z0);
+      dummy.updateMatrix();
+      campusInst.setMatrixAt(i, dummy.matrix);
+      campusInst.setColorAt(i, tmpCol.set(hex));
+    }
+    campusInst.instanceMatrix.needsUpdate = true;
+    if (campusInst.instanceColor) campusInst.instanceColor.needsUpdate = true;
+    this.root.add(campusInst);
   }
 }
 
@@ -1054,8 +1080,11 @@ export class ExteriorScene {
  * box-projected UVs across all instanced wall boxes (zero UV stretching or seams).
  */
 function applyWorldSpaceWallMapping(mat: THREE.MeshLambertMaterial, scale: number) {
-  mat.customProgramCacheKey = () => `ext-world-wall-${scale}`;
-  mat.onBeforeCompile = (shader) => {
+  const prevKey = mat.customProgramCacheKey.bind(mat);
+  const prevCompile = mat.onBeforeCompile;
+  mat.customProgramCacheKey = () => `${prevKey()}|ext-world-wall-${scale}`;
+  mat.onBeforeCompile = (shader, renderer) => {
+    prevCompile?.call(mat, shader, renderer);
     shader.vertexShader = replaceOnce(
       shader.vertexShader,
       '#include <common>',

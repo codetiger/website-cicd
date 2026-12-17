@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { stripInteriorLights } from './shaderUtils';
 
 /**
  * Blocky extruded city exterior loaded from `public/city-exterior.json`
@@ -51,10 +52,11 @@ interface MeshBuilder {
   positions: number[];
   normals: number[];
   colors: number[];
+  indices: number[];
 }
 
 function createBuilder(): MeshBuilder {
-  return { positions: [], normals: [], colors: [] };
+  return { positions: [], normals: [], colors: [], indices: [] };
 }
 
 function pushTri(
@@ -81,9 +83,48 @@ function pushTri(
   gC = gA,
   bC = bA,
 ) {
+  const base = b.positions.length / 3;
   b.positions.push(ax, ay, az, bx, by, bz, cx, cy, cz);
   b.normals.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
   b.colors.push(rA, gA, bA, rB, gB, bB, rC, gC, bC);
+  b.indices.push(base, base + 1, base + 2);
+}
+
+function pushQuad(
+  b: MeshBuilder,
+  ax: number,
+  ay: number,
+  az: number,
+  bx: number,
+  by: number,
+  bz: number,
+  cx: number,
+  cy: number,
+  cz: number,
+  dx: number,
+  dy: number,
+  dz: number,
+  nx: number,
+  ny: number,
+  nz: number,
+  rA: number,
+  gA: number,
+  bA: number,
+  rB = rA,
+  gB = gA,
+  bB = bA,
+  rC = rA,
+  gC = gA,
+  bC = bA,
+  rD = rC,
+  gD = gC,
+  bD = bC,
+) {
+  const base = b.positions.length / 3;
+  b.positions.push(ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz);
+  b.normals.push(nx, ny, nz, nx, ny, nz, nx, ny, nz, nx, ny, nz);
+  b.colors.push(rA, gA, bA, rB, gB, bB, rC, gC, bC, rD, gD, bD);
+  b.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
 }
 
 function pushBox(
@@ -105,20 +146,15 @@ function pushBox(
   const bb = bl * aoBottom;
 
   // +Y top
-  pushTri(b, x0, y1, z1, x1, y1, z1, x1, y1, z0, 0, 1, 0, r, g, bl);
-  pushTri(b, x0, y1, z1, x1, y1, z0, x0, y1, z0, 0, 1, 0, r, g, bl);
+  pushQuad(b, x0, y1, z1, x1, y1, z1, x1, y1, z0, x0, y1, z0, 0, 1, 0, r, g, bl);
   // +X east
-  pushTri(b, x1, y0, z1, x1, y0, z0, x1, y1, z0, 1, 0, 0, rb, gb, bb, rb, gb, bb, r, g, bl);
-  pushTri(b, x1, y0, z1, x1, y1, z0, x1, y1, z1, 1, 0, 0, rb, gb, bb, r, g, bl, r, g, bl);
+  pushQuad(b, x1, y0, z1, x1, y0, z0, x1, y1, z0, x1, y1, z1, 1, 0, 0, rb, gb, bb, rb, gb, bb, r, g, bl, r, g, bl);
   // -X west
-  pushTri(b, x0, y0, z0, x0, y0, z1, x0, y1, z1, -1, 0, 0, rb, gb, bb, rb, gb, bb, r, g, bl);
-  pushTri(b, x0, y0, z0, x0, y1, z1, x0, y1, z0, -1, 0, 0, rb, gb, bb, r, g, bl, r, g, bl);
+  pushQuad(b, x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0, -1, 0, 0, rb, gb, bb, rb, gb, bb, r, g, bl, r, g, bl);
   // +Z south
-  pushTri(b, x0, y0, z1, x1, y0, z1, x1, y1, z1, 0, 0, 1, rb, gb, bb, rb, gb, bb, r, g, bl);
-  pushTri(b, x0, y0, z1, x1, y1, z1, x0, y1, z1, 0, 0, 1, rb, gb, bb, r, g, bl, r, g, bl);
+  pushQuad(b, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1, 0, 0, 1, rb, gb, bb, rb, gb, bb, r, g, bl, r, g, bl);
   // -Z north
-  pushTri(b, x1, y0, z0, x0, y0, z0, x0, y1, z0, 0, 0, -1, rb, gb, bb, rb, gb, bb, r, g, bl);
-  pushTri(b, x1, y0, z0, x0, y1, z0, x1, y1, z0, 0, 0, -1, rb, gb, bb, r, g, bl, r, g, bl);
+  pushQuad(b, x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0, 0, 0, -1, rb, gb, bb, rb, gb, bb, r, g, bl, r, g, bl);
 }
 
 function finalizeGeometry(b: MeshBuilder): THREE.BufferGeometry {
@@ -126,6 +162,7 @@ function finalizeGeometry(b: MeshBuilder): THREE.BufferGeometry {
   geo.setAttribute('position', new THREE.Float32BufferAttribute(b.positions, 3));
   geo.setAttribute('normal', new THREE.Float32BufferAttribute(b.normals, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(b.colors, 3));
+  geo.setIndex(b.indices);
   geo.computeBoundingSphere();
   return geo;
 }
@@ -234,8 +271,7 @@ function appendExtrudedBuilding(
     const gb = gt * aoBot;
     const bb = bt * aoBot;
 
-    pushTri(b, xA, y0, zA, xB, y0, zB, xB, y1, zB, nx, 0, nz, rb, gb, bb, rb, gb, bb, rt, gt, bt);
-    pushTri(b, xA, y0, zA, xB, y1, zB, xA, y1, zA, nx, 0, nz, rb, gb, bb, rt, gt, bt, rt, gt, bt);
+    pushQuad(b, xA, y0, zA, xB, y0, zB, xB, y1, zB, xA, y1, zA, nx, 0, nz, rb, gb, bb, rb, gb, bb, rt, gt, bt, rt, gt, bt);
   }
 
   // Flat roof cap
@@ -309,19 +345,16 @@ function appendRoadRibbon(
     const r1z = bz - nz;
 
     // Top deck (+Y)
-    pushTri(b, l0x, y, l0z, l1x, y, l1z, r1x, y, r1z, 0, 1, 0, r, g, bl);
-    pushTri(b, l0x, y, l0z, r1x, y, r1z, r0x, y, r0z, 0, 1, 0, r, g, bl);
+    pushQuad(b, l0x, y, l0z, l1x, y, l1z, r1x, y, r1z, r0x, y, r0z, 0, 1, 0, r, g, bl);
 
     if (thickness > 0) {
       const yb = y - thickness;
       const snx = -uz;
       const snz = ux;
       // Left girder wall
-      pushTri(b, l0x, yb, l0z, l1x, yb, l1z, l1x, y, l1z, snx, 0, snz, sr, sg, sb);
-      pushTri(b, l0x, yb, l0z, l1x, y, l1z, l0x, y, l0z, snx, 0, snz, sr, sg, sb);
+      pushQuad(b, l0x, yb, l0z, l1x, yb, l1z, l1x, y, l1z, l0x, y, l0z, snx, 0, snz, sr, sg, sb);
       // Right girder wall
-      pushTri(b, r1x, yb, r1z, r0x, yb, r0z, r0x, y, r0z, -snx, 0, -snz, sr, sg, sb);
-      pushTri(b, r1x, yb, r1z, r0x, y, r0z, r1x, y, r1z, -snx, 0, -snz, sr, sg, sb);
+      pushQuad(b, r1x, yb, r1z, r0x, yb, r0z, r0x, y, r0z, r1x, y, r1z, -snx, 0, -snz, sr, sg, sb);
     }
   }
 }
@@ -389,16 +422,13 @@ function appendSlopedRamp(
     const tny = len / slopeLen;
     const tnx = (-dy / slopeLen) * ux;
     const tnz = (-dy / slopeLen) * uz;
-    pushTri(b, l0x, y0, l0z, l1x, y1, l1z, r1x, y1, r1z, tnx, tny, tnz, r, g, bl);
-    pushTri(b, l0x, y0, l0z, r1x, y1, r1z, r0x, y0, r0z, tnx, tny, tnz, r, g, bl);
+    pushQuad(b, l0x, y0, l0z, l1x, y1, l1z, r1x, y1, r1z, r0x, y0, r0z, tnx, tny, tnz, r, g, bl);
 
     // Solid concrete retaining side walls down to groundY so the ramp sits solidly on the road
     const snx = -uz;
     const snz = ux;
-    pushTri(b, l0x, groundY, l0z, l1x, groundY, l1z, l1x, y1, l1z, snx, 0, snz, wrb, wgb, wbb, wrb, wgb, wbb, wr, wg, wb);
-    pushTri(b, l0x, groundY, l0z, l1x, y1, l1z, l0x, y0, l0z, snx, 0, snz, wrb, wgb, wbb, wr, wg, wb, wr, wg, wb);
-    pushTri(b, r1x, groundY, r1z, r0x, groundY, r0z, r0x, y0, r0z, -snx, 0, -snz, wrb, wgb, wbb, wrb, wgb, wbb, wr, wg, wb);
-    pushTri(b, r1x, groundY, r1z, r0x, y0, r0z, r1x, y1, r1z, -snx, 0, -snz, wrb, wgb, wbb, wr, wg, wb, wr, wg, wb);
+    pushQuad(b, l0x, groundY, l0z, l1x, groundY, l1z, l1x, y1, l1z, l0x, y0, l0z, snx, 0, snz, wrb, wgb, wbb, wrb, wgb, wbb, wr, wg, wb, wr, wg, wb);
+    pushQuad(b, r1x, groundY, r1z, r0x, groundY, r0z, r0x, y0, r0z, r1x, y1, r1z, -snx, 0, -snz, wrb, wgb, wbb, wrb, wgb, wbb, wr, wg, wb, wr, wg, wb);
   }
 }
 
@@ -504,10 +534,12 @@ export class CityExterior {
     if (bldBuilder.positions.length > 0) {
       const bldGeo = this.trackGeo(finalizeGeometry(bldBuilder));
       const bldMat = this.trackMat(
-        new THREE.MeshLambertMaterial({
-          vertexColors: true,
-          flatShading: true,
-        }),
+        stripInteriorLights(
+          new THREE.MeshLambertMaterial({
+            vertexColors: true,
+            flatShading: true,
+          }),
+        ),
       );
       const bldMesh = new THREE.Mesh(bldGeo, bldMat);
       bldMesh.name = 'CityBuildings';
@@ -575,10 +607,12 @@ export class CityExterior {
     if (roadBuilder.positions.length > 0) {
       const roadGeo = this.trackGeo(finalizeGeometry(roadBuilder));
       const roadMat = this.trackMat(
-        new THREE.MeshLambertMaterial({
-          vertexColors: true,
-          flatShading: true,
-        }),
+        stripInteriorLights(
+          new THREE.MeshLambertMaterial({
+            vertexColors: true,
+            flatShading: true,
+          }),
+        ),
       );
       const roadMesh = new THREE.Mesh(roadGeo, roadMat);
       roadMesh.name = 'CityRoads';
@@ -594,11 +628,13 @@ export class CityExterior {
     if (waterBuilder.positions.length > 0) {
       const waterGeo = this.trackGeo(finalizeGeometry(waterBuilder));
       const waterMat = this.trackMat(
-        new THREE.MeshStandardMaterial({
-          vertexColors: true,
-          roughness: 0.25,
-          metalness: 0.12,
-        }),
+        stripInteriorLights(
+          new THREE.MeshPhongMaterial({
+            vertexColors: true,
+            specular: '#7a98ab',
+            shininess: 65,
+          }),
+        ),
       );
       const waterMesh = new THREE.Mesh(waterGeo, waterMat);
       waterMesh.name = 'CityWaters';
@@ -614,9 +650,11 @@ export class CityExterior {
     if (greenBuilder.positions.length > 0) {
       const greenGeo = this.trackGeo(finalizeGeometry(greenBuilder));
       const greenMat = this.trackMat(
-        new THREE.MeshLambertMaterial({
-          vertexColors: true,
-        }),
+        stripInteriorLights(
+          new THREE.MeshLambertMaterial({
+            vertexColors: true,
+          }),
+        ),
       );
       const greenMesh = new THREE.Mesh(greenGeo, greenMat);
       greenMesh.name = 'CityGreens';
@@ -627,8 +665,8 @@ export class CityExterior {
     const treeCount = Math.floor(data.trees.length / 3);
     if (treeCount > 0) {
       const unitBox = this.trackGeo(new THREE.BoxGeometry(1, 1, 1));
-      const trunkMat = this.trackMat(new THREE.MeshLambertMaterial({ color: '#5c4734' }));
-      const canopyMat = this.trackMat(new THREE.MeshLambertMaterial({ color: '#ffffff' }));
+      const trunkMat = this.trackMat(stripInteriorLights(new THREE.MeshLambertMaterial({ color: '#5c4734' })));
+      const canopyMat = this.trackMat(stripInteriorLights(new THREE.MeshLambertMaterial({ color: '#ffffff' })));
 
       const trunks = new THREE.InstancedMesh(unitBox, trunkMat, treeCount);
       const canopies = new THREE.InstancedMesh(unitBox, canopyMat, treeCount);
