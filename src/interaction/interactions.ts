@@ -735,7 +735,7 @@ export class Interactions {
       // loads asynchronously: ask for a frame once it arrives (render on demand)
       tex = new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}${url}`, () => this.viewer.requestRender());
       tex.colorSpace = THREE.SRGBColorSpace;
-      tex.anisotropy = 4;
+      tex.anisotropy = Math.min(HANDHELD ? 4 : 8, this.viewer.renderer.capabilities.getMaxAnisotropy());
       this.screenImages.set(url, tex);
     }
     return tex;
