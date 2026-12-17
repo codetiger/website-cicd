@@ -792,7 +792,9 @@ export class Interactions {
         this.closePanel();
         return true; // a click that only closes the panel doesn't capture the mouse
       }
-      if (this.onGroundClick?.(this.raycaster.ray.clone())) return true;
+      // The first desktop click captures the mouse. Once captured, a click at
+      // the crosshair can send the character walking. Touch keeps tap-to-walk.
+      if ((locked || !this.viewer.controls.captureMouse) && this.onGroundClick?.(this.raycaster.ray.clone())) return true;
       return false; // let the click capture the mouse as usual
     }
     this.act(target);

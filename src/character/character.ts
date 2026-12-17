@@ -233,7 +233,8 @@ function createChairSeatSource(scene: THREE.Scene): () => { spawn: THREE.Matrix4
  * Dev sandbox (`?character`): the character starts seated on the desk chair typing on the
  * keyboard (or standing in front of you if there is no chair). Drag it to pick it up and
  * throw it, click to poke it, C to stand it in front of you, R resets it back onto the chair.
- * Click the floor while standing and it walks there. `window.buddy` is its controller.
+ * Click the floor while captured and standing to walk there (tap on touch devices).
+ * `window.buddy` is its controller.
  */
 export async function startSandbox(viewer: Viewer, interactions: Interactions) {
   const { physics, sound } = interactions;

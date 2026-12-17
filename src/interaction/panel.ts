@@ -41,6 +41,8 @@ export class BoardPanel {
   private rowsEl = document.createElement('div');
   private titleEl = document.createElement('div');
   private key = '';
+  private previousFocus: HTMLElement | null = null;
+  private focusOnOpen = false;
   private placement: { anchor: THREE.Vector3; normal: THREE.Vector3; halfH: number; camera: THREE.Camera } | null = null;
   private viewH = 1;
   private camera: THREE.Camera | null = null;
@@ -76,6 +78,31 @@ export class BoardPanel {
     this.el.append(head, this.rowsEl);
     // keep presses on the panel from reaching anything underneath (looking around, grabbing)
     for (const type of ['pointerdown', 'click', 'wheel'] as const) this.el.addEventListener(type, (e) => e.stopPropagation());
+    this.el.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        this.handlers.close();
+        return;
+      }
+      const target = e.target as HTMLElement;
+      if (target.getAttribute('role') === 'radio') {
+        const buttons = [...(target.parentElement?.querySelectorAll<HTMLButtonElement>('[role="radio"]') ?? [])];
+        const at = buttons.indexOf(target as HTMLButtonElement);
+        const stepPath = target.dataset.stepPath;
+        if (at >= 0 && stepPath && ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'Home', 'End'].includes(e.key)) {
+          e.preventDefault();
+          let next = at;
+          if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (at + 1) % buttons.length;
+          if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (at - 1 + buttons.length) % buttons.length;
+          if (e.key === 'Home') next = 0;
+          if (e.key === 'End') next = buttons.length - 1;
+          buttons[next].focus({ preventScroll: true });
+          if (next !== at) this.handlers.step(stepPath, next + 1);
+        }
+      }
+      // A key used in a panel should not also move the first-person camera.
+      e.stopPropagation();
+    });
     if (flat) return;
     this.resize(container.clientWidth, container.clientHeight);
     new ResizeObserver(() => this.resize(container.clientWidth, container.clientHeight)).observe(container);
@@ -186,6 +213,9 @@ export class BoardPanel {
    */
   open(path: string, title: string, rows: PanelRow[], anchor: THREE.Vector3, normal: THREE.Vector3, boardHalfHeight: number, camera: THREE.Camera) {
     this.close();
+    const active = document.activeElement;
+    this.previousFocus = active instanceof HTMLElement && active !== document.body ? active : null;
+    this.focusOnOpen = true;
     this.openPath = path;
     this.titleEl.textContent = title;
     this.el.setAttribute('aria-label', title);
@@ -198,6 +228,7 @@ export class BoardPanel {
       document.body.appendChild(this.el);
       this.placeFlat(camera);
       requestAnimationFrame(() => this.el.classList.add('bp-in'));
+      this.focusFirst();
       return;
     }
     const obj = new CSS3DObject(this.el);
@@ -253,25 +284,42 @@ export class BoardPanel {
     obj.lookAt(camPos);
     this.placement = null;
     this.el.classList.add('bp-in');
+    this.focusFirst();
+  }
+
+  private focusFirst() {
+    if (!this.focusOnOpen) return;
+    this.focusOnOpen = false;
+    (this.rowsEl.querySelector<HTMLElement>('button') ?? this.el.querySelector<HTMLElement>('.bp-close'))?.focus({ preventScroll: true });
   }
 
   close() {
     this.placement = null;
     this.setHover(null);
     if (!this.isOpen) return;
+    const returnFocus = this.el.contains(document.activeElement) ? this.previousFocus : null;
     if (this.obj) this.scene.remove(this.obj);
     this.obj = null;
     this.flatAnchor = null;
     this.openPath = null;
     this.el.remove();
+    this.focusOnOpen = false;
+    this.previousFocus = null;
+    if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
   }
 
   /** Re-draws the rows when their state changed. */
   update(rows: PanelRow[]) {
     const key = JSON.stringify(rows);
     if (key === this.key) return;
+    const focused = this.el.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.control : undefined;
     this.key = key;
     this.rowsEl.replaceChildren(...rows.map((r) => this.row(r)));
+    if (focused) {
+      for (const button of this.rowsEl.querySelectorAll<HTMLButtonElement>('button')) {
+        if (button.dataset.control === focused) { button.focus({ preventScroll: true }); break; }
+      }
+    }
   }
 
   render(camera: THREE.Camera) {
@@ -303,6 +351,7 @@ export class BoardPanel {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'bp-switch';
+      btn.dataset.control = `switch:${r.id}`;
       btn.setAttribute('aria-pressed', String(r.on));
       btn.title = r.on ? 'Turn off' : 'Turn on';
       const rocker = document.createElement('span');
@@ -322,6 +371,8 @@ export class BoardPanel {
         const b = document.createElement('button');
         b.type = 'button';
         b.className = `bp-step${i <= r.step ? ' lit' : ''}${i === r.step ? ' sel' : ''}${r.on ? '' : ' idle'}`;
+        b.dataset.control = `step:${r.id}:${i}`;
+        b.dataset.stepPath = r.id;
         b.setAttribute('role', 'radio');
         b.setAttribute('aria-checked', String(i === r.step));
         b.textContent = String(i);
