@@ -4,8 +4,8 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 
-/** Bloom is wide and low-frequency: computed from a half-resolution copy it looks the same. */
-const BLOOM_SCALE = 0.5;
+/** Bloom is wide and low-frequency: computed from a reduced-resolution copy it looks the same. */
+const BLOOM_SCALE = 0.35;
 
 /**
  * The view's post-processing, in three steps:
@@ -164,7 +164,6 @@ class BloomPass extends UnrealBloomPass {
     const pass = (material: THREE.Material, target: THREE.WebGLRenderTarget) => {
       this.quad.material = material;
       renderer.setRenderTarget(target);
-      renderer.clear();
       this.quad.render(renderer);
     };
 

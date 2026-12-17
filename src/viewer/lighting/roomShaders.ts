@@ -33,8 +33,8 @@ export interface RoomShaderUniforms extends CasterUniforms {
   uRoomGiWeights: { value: Float32Array };
   uRoomGiSkyWeight: { value: number };
   uRoomGiIntensity: { value: number };
-  /** The bounced-light atlas (giAtlas.ts): layers sky, each light group, the sun grid. */
-  uRoomGiAtlas: { value: THREE.DataArrayTexture };
+  /** The pre-composited bounced-light atlas (giComposite.ts: sky + active light groups + sun). */
+  uRoomGiAtlas: { value: THREE.Texture };
   uRoomGiAtlasEnabled: { value: number };
   /** Layers of the four sun-grid directions around the sun (-1: none), their weights, and the sun's colour x intensity. */
   uRoomGiSunLayer: { value: THREE.Vector4 };
@@ -118,16 +118,6 @@ function createDetailNoise(): THREE.Data3DTexture {
   return tex;
 }
 
-function createDummyArray(): THREE.DataArrayTexture {
-  const tex = new THREE.DataArrayTexture(new Uint16Array(3), 1, 1, 1);
-  tex.format = THREE.RGBFormat;
-  tex.type = THREE.HalfFloatType;
-  tex.internalFormat = 'RGB16F';
-  tex.unpackAlignment = 2;
-  tex.needsUpdate = true;
-  return tex;
-}
-
 /** Shared uniform block updated once per room / probe capture / bake for all patched materials. */
 export function createRoomShaderUniforms(): RoomShaderUniforms {
   const spotChan = new Int32Array(MAX_SPOT_SHADOW_LIGHTS).fill(-1);
@@ -158,7 +148,7 @@ export function createRoomShaderUniforms(): RoomShaderUniforms {
     uRoomGiWeights: { value: new Float32Array(MAX_GI_GROUPS) },
     uRoomGiSkyWeight: { value: 1 },
     uRoomGiIntensity: { value: 1 },
-    uRoomGiAtlas: { value: createDummyArray() },
+    uRoomGiAtlas: { value: createDummy2D(0, 0, 0, 0) },
     uRoomGiAtlasEnabled: { value: 0 },
     uRoomGiSunLayer: { value: new THREE.Vector4(-1, -1, -1, -1) },
     uRoomGiSunWeight: { value: new THREE.Vector4() },
@@ -459,7 +449,7 @@ uniform float uRoomGiNormalBias;
 uniform float uRoomGiWeights[ ${giMax} ];
 uniform float uRoomGiSkyWeight;
 uniform float uRoomGiIntensity;
-uniform mediump sampler2DArray uRoomGiAtlas;
+uniform sampler2D uRoomGiAtlas;
 uniform float uRoomGiAtlasEnabled;
 uniform vec4 uRoomGiSunLayer;
 uniform vec4 uRoomGiSunWeight;
@@ -668,18 +658,7 @@ if ( uRoomBoxEnabled > 0.5 ) {
 // on the atlas surfaces (a missing attribute reads 0: the character)
 bool roomAtlasGi = uRoomGiEnabled > 0.5 && uRoomGiAtlasEnabled > 0.5 && vRoomGiUv.x > 0.0 && vRoomLmUv.y >= 0.0;
 if ( roomAtlasGi ) {
-  vec3 gi = texture( uRoomGiAtlas, vec3( vRoomGiUv, 0.0 ) ).rgb * uRoomGiSkyWeight;
-  for ( int g = 0; g < ROOM_GI_GROUPS; g++ ) {
-    if ( uRoomGiWeights[ g ] > 0.0 ) gi += texture( uRoomGiAtlas, vec3( vRoomGiUv, float( 1 + g ) ) ).rgb * uRoomGiWeights[ g ];
-  }
-  if ( uRoomGiSunLayer.x >= 0.0 ) {
-    vec3 sun = texture( uRoomGiAtlas, vec3( vRoomGiUv, uRoomGiSunLayer.x ) ).rgb * uRoomGiSunWeight.x
-      + texture( uRoomGiAtlas, vec3( vRoomGiUv, uRoomGiSunLayer.y ) ).rgb * uRoomGiSunWeight.y
-      + texture( uRoomGiAtlas, vec3( vRoomGiUv, uRoomGiSunLayer.z ) ).rgb * uRoomGiSunWeight.z
-      + texture( uRoomGiAtlas, vec3( vRoomGiUv, uRoomGiSunLayer.w ) ).rgb * uRoomGiSunWeight.w;
-    gi += sun * uRoomGiSunColor;
-  }
-  irradiance += gi * uRoomGiIntensity;
+  irradiance += texture2D( uRoomGiAtlas, vRoomGiUv ).rgb;
 } else if ( uRoomGiEnabled > 0.5 ) {
   vec3 giWorldN = normalize( transformNormalByInverseViewMatrix( normal, viewMatrix ) );
   if ( uRoomSurfaceAoEnabled > 0.5 && vRoomLmUv.y >= 0.0 ) {
@@ -769,7 +748,7 @@ if ( roomAtlasGi ) {
 }`,
           );
       };
-      mat.customProgramCacheKey = () => `room-box-env-surf-ao-sm-gi-occ-bevel-giatlas-occmap-v13-${giGroups}${casters ? '-casters' : ''}${matte ? '-matte' : ''}`;
+      mat.customProgramCacheKey = () => `room-box-env-surf-ao-sm-gi-occ-bevel-giatlas-occmap-v14-${giGroups}${casters ? '-casters' : ''}${matte ? '-matte' : ''}`;
       mat.needsUpdate = true;
     }
   });

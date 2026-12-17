@@ -16,6 +16,7 @@ import {
 } from './lighting/roomShaders';
 import { dateAtMinutes, sunAt } from './lighting/sun';
 import { giLayerCount, sunGridWeights, sunSite } from './lighting/giAtlas';
+import { GiAtlasCompositor } from './lighting/giComposite';
 import { buildBakeInputs, computeInnerBox } from './lighting/bakeInputs';
 import { collectOccluders, type OccluderSet } from './lighting/occluders';
 import { OcclusionMap, type OcclusionLight } from './lighting/occlusionMap';
@@ -162,13 +163,17 @@ export class Viewer {
   private volumeAoTex: THREE.Data3DTexture | null = null;
   private volumeGiTex: THREE.Data3DTexture | null = null;
   private surfaceTex: SurfaceBakeTextures | null = null;
-  /** The bounced-light atlas and what blends its sun layers (giAtlas.ts). */
+  /** The bounced-light atlas and its pre-composited 2D result (giAtlas.ts, giComposite.ts). */
   private giAtlasTex: THREE.DataArrayTexture | null = null;
+  private giComposite: GiAtlasCompositor | null = null;
+  private giAtlasDirty = false;
   /** Boxes for the moving things in the lighting (occluders.ts), and their shadows on the atlas surfaces. */
   private occluders: OccluderSet | null = null;
   private occlusionMap: OcclusionMap | null = null;
   private occlusionLights: OcclusionLight[] = [];
   private occlusionDirty = false;
+  private occlusionRenderedAt = -Infinity;
+  private occlusionRefreshTimer = 0;
   /** Top-down pictures of the loose things, for their shadows (casterShadows.ts). */
   private casters: CasterShadows | null = null;
   /** The moving things' texture array: the occlusion map's two layers, then the loose things' pictures. */
@@ -375,6 +380,9 @@ export class Viewer {
     this.atlasPrep = prepareSurfaceAtlas(room.root, initialAtlasSize);
     const bakeBuffers = collectBakeBuffers(room.root);
 
+    clearTimeout(this.occlusionRefreshTimer);
+    this.occlusionRefreshTimer = 0;
+    this.occlusionRenderedAt = -Infinity;
     this.occlusionMap?.dispose();
     this.occlusionMap = null;
     this.roomUniforms.uRoomOccMapEnabled.value = 0;
@@ -526,6 +534,9 @@ export class Viewer {
     this.volumeGiTex = null;
     this.giAtlasTex?.dispose();
     this.giAtlasTex = null;
+    this.giComposite?.dispose();
+    this.giComposite = null;
+    this.giAtlasDirty = false;
     this.roomUniforms.uRoomGiAtlasEnabled.value = 0;
     if (this.surfaceTex) {
       this.surfaceTex.aoBentTex.dispose();
@@ -658,8 +669,10 @@ export class Viewer {
       tex.colorSpace = THREE.NoColorSpace;
       tex.needsUpdate = true;
       this.giAtlasTex = tex;
-      this.roomUniforms.uRoomGiAtlas.value = tex;
+      this.giComposite = new GiAtlasCompositor(n, this.roomUniforms);
+      this.roomUniforms.uRoomGiAtlas.value = this.giComposite.texture;
       this.roomUniforms.uRoomGiAtlasEnabled.value = 1;
+      this.giAtlasDirty = true;
     }
 
     console.info(
@@ -868,6 +881,7 @@ export class Viewer {
     const sky = this.daylight * (0.25 + 0.75 * this.skyOpen);
     this.hemi.intensity = ambient * (0.15 + 0.85 * sky) * (gi ? 0.2 : 1);
     this.roomUniforms.uRoomGiSkyWeight.value = gi ? Math.max(0, sky) : 0;
+    this.giAtlasDirty = true;
     this.updateSunBounce();
     this.requestRender();
   }
@@ -888,6 +902,14 @@ export class Viewer {
     u.uRoomGiSunLayer.value.set(first + layers[0], first + layers[1], first + layers[2], first + layers[3]);
     u.uRoomGiSunWeight.value.set(...weights);
     color.copy(this.sun.color).multiplyScalar(this.sun.intensity * (0.1 + 0.9 * this.skyOpen));
+    this.giAtlasDirty = true;
+  }
+
+  /** Re-composites the active GI atlas layers into a single 2D texture when lighting weights changed. */
+  private syncGiAtlas() {
+    if (!this.giAtlasDirty || !this.giAtlasTex || !this.giComposite) return;
+    this.giAtlasDirty = false;
+    this.giComposite.render(this.renderer, this.giAtlasTex);
   }
 
   /** Re-capture the reflection probe shortly after lighting changes (debounced for the slider). */
@@ -915,6 +937,7 @@ export class Viewer {
     this.exterior.root.visible = !this.plan;
     this.sky.visible = this.skyWanted;
     this.scene.environmentIntensity = 0.3; // fixed, neutral fill while capturing
+    this.syncGiAtlas();
     this.probeCamera.update(this.renderer, this.scene);
     this.exterior.root.visible = extVis;
     this.sky.visible = skyVis;
@@ -944,16 +967,21 @@ export class Viewer {
    */
   private updateGiWeights() {
     const weights = this.roomUniforms.uRoomGiWeights.value;
+    let changed = false;
     for (let i = 0; i < MAX_GI_GROUPS; i++) {
-      if (i >= this.giGroups.length) {
-        weights[i] = 0;
-        continue;
+      let next = 0;
+      if (i < this.giGroups.length) {
+        const group = this.giGroups[i];
+        let now = 0;
+        for (const light of group.lights) now += light.visible ? (light.intensity ?? 0) : 0;
+        next = group.baseIntensity > 0 ? THREE.MathUtils.clamp(now / group.baseIntensity, 0, 1) : 0;
       }
-      const group = this.giGroups[i];
-      let now = 0;
-      for (const light of group.lights) now += light.visible ? (light.intensity ?? 0) : 0;
-      weights[i] = group.baseIntensity > 0 ? THREE.MathUtils.clamp(now / group.baseIntensity, 0, 1) : 0;
+      if (Math.abs(weights[i] - next) > 1e-5) {
+        weights[i] = next;
+        changed = true;
+      }
     }
+    if (changed) this.giAtlasDirty = true;
   }
 
   /** Show/hide the draw-call and frame-time readout (also `?stats` or the P key). */
@@ -1160,17 +1188,25 @@ export class Viewer {
         if (cb(dt)) active = true;
       }
     }
+    const now = performance.now();
     // the moving things where they are now (drawn by the shadows they cast)
     if (this.casters?.update()) this.occlusionDirty = true;
-    if (this.occluders?.update() || this.occlusionDirty) {
-      this.occlusionDirty = false;
-      if (this.occluders && this.occlusionMap) {
+    if (this.occluders?.update()) this.occlusionDirty = true;
+    if (this.occlusionDirty && this.occluders && this.occlusionMap) {
+      const wait = this.occlusionRenderedAt === -Infinity ? 0 : 50 - (now - this.occlusionRenderedAt);
+      if (wait <= 0) {
+        this.occlusionDirty = false;
+        this.occlusionRenderedAt = now;
         this.occlusionMap.render(this.renderer, this.occluders);
         this.needsRender = true;
+      } else if (!this.occlusionRefreshTimer) {
+        this.occlusionRefreshTimer = window.setTimeout(() => {
+          this.occlusionRefreshTimer = 0;
+          this.requestRender();
+        }, wait);
       }
     }
     const cam = this.plan ?? this.camera;
-    const now = performance.now();
     const moved = this.cameraMoved(cam);
     if (this.override && !this.plan) {
       this.override.frame(moved);
@@ -1196,6 +1232,7 @@ export class Viewer {
       this.renderer.info.reset();
       const timeGpu = !this.statsEl.hidden;
       if (timeGpu) this.gpuTimer.begin();
+      this.syncGiAtlas();
       if (this.plan) this.renderer.render(this.scene, this.plan);
       else this.drawView(sample, accumulate);
       if (timeGpu) this.gpuTimer.end();

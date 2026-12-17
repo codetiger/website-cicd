@@ -263,14 +263,17 @@ export class OcclusionMap {
   ) {
     const size = (this.size = target.width);
     const { pos, nor } = gbuffer(size, rasterTris);
-    const tex = (data: Float32Array) => {
-      const t = new THREE.DataTexture(data, size, size, THREE.RGBAFormat, THREE.FloatType);
-      t.minFilter = t.magFilter = THREE.NearestFilter;
-      t.needsUpdate = true;
-      return t;
-    };
-    this.posTex = tex(pos);
-    this.norTex = tex(nor);
+    const posTex = new THREE.DataTexture(pos, size, size, THREE.RGBAFormat, THREE.FloatType);
+    posTex.minFilter = posTex.magFilter = THREE.NearestFilter;
+    posTex.needsUpdate = true;
+    this.posTex = posTex;
+    // Unit normals fit cleanly in FP16, halving normal G-buffer VRAM and fetch bandwidth.
+    const norHalf = new Uint16Array(nor.length);
+    for (let i = 0; i < nor.length; i++) norHalf[i] = THREE.DataUtils.toHalfFloat(nor[i]);
+    const norTex = new THREE.DataTexture(norHalf, size, size, THREE.RGBAFormat, THREE.HalfFloatType);
+    norTex.minFilter = norTex.magFilter = THREE.NearestFilter;
+    norTex.needsUpdate = true;
+    this.norTex = norTex;
     this.material = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
       uniforms: {
