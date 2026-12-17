@@ -693,7 +693,7 @@ export class Viewer {
 
   /** Re-render the sun's shadow map on the next frame (something moved). */
   invalidateShadows() {
-    this.renderer.shadowMap.needsUpdate = true;
+    if (this.sun.intensity > 0) this.renderer.shadowMap.needsUpdate = true;
     this.requestRender();
   }
 

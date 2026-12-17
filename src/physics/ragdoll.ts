@@ -336,8 +336,9 @@ export class RagdollRig {
       r.Set(p.x, p.y, p.z);
       jq.Set(q.x, q.y, q.z, q.w);
       const id = this.bodies[i].GetID();
-      this.bi.SetPositionAndRotation(id, r, jq, J.EActivation_Activate);
+      this.bi.SetPositionAndRotation(id, r, jq, J.EActivation_DontActivate);
       this.bi.SetLinearAndAngularVelocity(id, zero, zero);
+      if (this.bodies[i].IsActive()) this.bi.DeactivateBody(id);
     }
     this.ragdoll.ResetWarmStart();
     J.destroy(r);

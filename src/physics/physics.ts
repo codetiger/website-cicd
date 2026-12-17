@@ -214,6 +214,7 @@ export class Physics {
   private characterSpec: CharacterSpec | null = null;
   private rig: RagdollRig | null = null;
   private rigAwake = false;
+  private rigSnapped = false;
   /** The ragdoll as its controller senses and moves it. */
   private body: CharacterBody | null = null;
   private rayIgnoreCharacter = false;
@@ -243,8 +244,10 @@ export class Physics {
   private dirty = false;
   private restKey = '';
   private time = 0;
-  /** Something moved this frame (loose objects awake, an arm dragged). */
+  /** Something moved this frame (loose objects awake, an arm dragged, or the character). */
   moving = false;
+  /** Coarse motion (loose objects, monitor drag, or non-seated character) that needs immediate shadow/mirror updates. */
+  majorMoving = false;
   onImpact?: (at: THREE.Vector3, strength: number, kind: 'ball' | 'soft' | 'chair' | 'body') => void;
   /** The character's ragdoll moved this frame (its pose is in `characterPose`). */
   onCharacterMoved?: () => void;
@@ -311,6 +314,7 @@ export class Physics {
     this.carryHand = null;
     this.carryGrip = null;
     this.rigAwake = false;
+    this.rigSnapped = false;
     this.closing.clear();
     this.debugShapes = [];
     this.debugLines?.removeFromParent();
@@ -772,7 +776,10 @@ export class Physics {
         const layer = this.layer(G.CHARACTER, enabled ? ALL : ALL & ~G.CHAIR);
         for (const b of rig.bodies) this.bi?.SetObjectLayer(b.GetID(), layer);
       },
-      snap: (p, q) => rig.snap(p, q),
+      snap: (p, q) => {
+        rig.snap(p, q);
+        this.rigSnapped = true;
+      },
     };
     spec.controller?.reset();
   }
@@ -957,16 +964,21 @@ export class Physics {
       placeWorld(l.src.parts[l.src.parts.length - 1].object, p, q);
       if (l.base) placeWorld(l.base.object, l.base.offset.clone().applyQuaternion(q).add(p), l.base.quat);
     }
-    if (moving) this.dirty = true;
+    if (moving) {
+      this.dirty = true;
+      this.majorMoving = true;
+    }
     const rig = this.rig;
     if (rig) {
-      // one more update after it falls asleep, for its last pose
+      // one more update after it falls asleep, for its last pose; also update after kinematic snap (sitting)
       const awake = rig.awake;
-      if (awake || this.rigAwake) {
+      if (awake || this.rigAwake || this.rigSnapped) {
         moving = true;
+        if (this.characterSpec?.controller?.state !== 'sitting') this.majorMoving = true;
         this.onCharacterMoved?.();
       }
       this.rigAwake = awake;
+      this.rigSnapped = false;
     }
     this.moving = moving || this.moving;
   }
@@ -1013,6 +1025,7 @@ export class Physics {
   /** Call once per frame after reading `moving`. */
   clearMoving() {
     this.moving = false;
+    this.majorMoving = false;
   }
 
   // ------------------------------------------------------------ picking and grabbing
@@ -1308,6 +1321,7 @@ export class Physics {
       this.bi!.SetPosition(mb.body.GetID(), this.rvec(arm.monitorAt(side, side.t)), this.J!.EActivation_Activate);
       this.dirty = true;
       this.moving = true;
+      this.majorMoving = true;
     }
   }
 
@@ -1412,6 +1426,7 @@ export class Physics {
     this.grab = null;
     this.sync();
     this.moving = true;
+    this.majorMoving = true;
     clearPhysicsState();
   }
 

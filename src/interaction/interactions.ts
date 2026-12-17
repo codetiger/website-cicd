@@ -240,6 +240,8 @@ export class Interactions {
   private pickClock = 0;
   private wasChanging = false;
   private time = 0;
+  private lastSubtleShadowAt = -Infinity;
+  private lastSubtleMirrorAt = -Infinity;
   private screenImages = new Map<string, THREE.Texture>();
   private acDisplayTex: THREE.Texture | null = null;
   readonly physics: Physics;
@@ -1267,8 +1269,24 @@ export class Interactions {
     this.physics.step(dt);
     const physicsMoving = this.physics.moving;
     if (this.physics.moving) {
-      this.viewer.invalidateShadows();
-      this.viewer.markMirrorsDirty();
+      const now = performance.now();
+      if (this.physics.majorMoving) {
+        this.viewer.invalidateShadows();
+        this.viewer.markMirrorsDirty();
+        this.lastSubtleShadowAt = now;
+        this.lastSubtleMirrorAt = now;
+      } else {
+        // Seated character typing: throttle 2048² shadow-map and planar mirror redraws
+        // while still rendering the main view smoothly every frame.
+        if (now - this.lastSubtleShadowAt >= 100) {
+          this.viewer.invalidateShadows();
+          this.lastSubtleShadowAt = now;
+        }
+        if (now - this.lastSubtleMirrorAt >= 66) {
+          this.viewer.markMirrorsDirty();
+          this.lastSubtleMirrorAt = now;
+        }
+      }
       this.physics.clearMoving();
     }
     if (this.physics.ready) {
