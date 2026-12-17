@@ -568,8 +568,7 @@ float roomSelectShadowMask( int chan, vec4 sm0, vec4 sm1, vec4 occ0, vec4 occ1 )
   return sm * occ;
 }`,
           )
-          // 6. Fine grain in colour: the tiling noise at 2 mm a texel, plus a second
-          //    lookup ~3.7x coarser along swapped axes so the 12.8 cm repeat doesn't line up
+          // 6. Fine grain in colour: single mipmapped 3D noise lookup at 2 mm a texel
           .replace(
             '#include <color_fragment>',
             `#include <color_fragment>
@@ -577,8 +576,7 @@ float roomSelectShadowMask( int chan, vec4 sm0, vec4 sm1, vec4 occ0, vec4 occ1 )
 vec2 roomGrain = vec2( 0.0 );
 if ( diffuseColor.a > 0.99 ) {
   roomGrain = texture( uRoomDetailNoise, vRoomObjPos * ${(1 / DETAIL_TILE).toFixed(4)} ).rg - 0.5;
-  float roomGrainMid = texture( uRoomDetailNoise, vRoomObjPos.zxy * ${(1 / DETAIL_TILE / 3.7).toFixed(4)} + 0.37 ).r - 0.5;
-  diffuseColor.rgb *= 1.0 + 0.08 * roomGrain.x + 0.05 * roomGrainMid;
+  diffuseColor.rgb *= 1.0 + 0.10 * roomGrain.x;
 }
 #endif`,
           )
@@ -735,7 +733,7 @@ if ( roomAtlasGi ) {
 }`,
           );
       };
-      mat.customProgramCacheKey = () => `room-box-env-surf-ao-sm-gi-occ-bevel-giatlas-occmap-v15-${giGroups}${casters ? '-casters' : ''}${matte ? '-matte' : ''}`;
+      mat.customProgramCacheKey = () => `room-box-env-surf-ao-sm-gi-occ-bevel-giatlas-occmap-v16-${giGroups}${casters ? '-casters' : ''}${matte ? '-matte' : ''}`;
       mat.needsUpdate = true;
     }
   });

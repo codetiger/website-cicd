@@ -1297,11 +1297,11 @@ export class Interactions {
       } else {
         // Seated character typing: throttle 2048² shadow-map and planar mirror redraws
         // while still rendering the main view smoothly every frame.
-        if (now - this.lastSubtleShadowAt >= 100) {
+        if (now - this.lastSubtleShadowAt >= 250) {
           this.viewer.invalidateShadows();
           this.lastSubtleShadowAt = now;
         }
-        if (now - this.lastSubtleMirrorAt >= 66) {
+        if (now - this.lastSubtleMirrorAt >= 200) {
           this.viewer.markMirrorsDirty();
           this.lastSubtleMirrorAt = now;
         }

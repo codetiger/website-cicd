@@ -323,6 +323,10 @@ export class BehaviourController implements Controller {
   private sitQ = new THREE.Quaternion();
   /** 1 while typing at the desk, smoothly blending to 0 if the chair is rolled away from the desk. */
   private typingBlend = 1;
+  /** True during brief reading pauses while seated at the desk so on-demand rendering can settle. */
+  private sitPaused = false;
+  private lastSeatPos = new THREE.Vector3();
+  private lastSeatYaw = NaN;
   private chairColliding = true;
   /** How far the trunk leans in the standing pose (degrees). */
   private standLean = 0;
@@ -425,7 +429,7 @@ export class BehaviourController implements Controller {
   }
 
   get busy() {
-    if (this.state === 'sitting') return true;
+    if (this.state === 'sitting') return !this.sitPaused;
     if (this.state === 'standing') return this.gazing || !!this.turn || !!this.goal;
     return !(this.state === 'fallen' && this.nowhere >= BEHAVIOUR.giveUpAfter);
   }
@@ -515,6 +519,8 @@ export class BehaviourController implements Controller {
 
   private go(state: BehaviourState) {
     if (state === this.state) return;
+    this.sitPaused = false;
+    this.lastSeatYaw = NaN;
     const from = this.state;
     if (from === 'getup' && state === 'standing' && !this.getup?.motion) this.popped = this.getup!.standP!.clone().setY(0);
     else if (from === 'standing' && this.popped) {
@@ -954,15 +960,30 @@ export class BehaviourController implements Controller {
       case 'sitting': {
         const seat = this.seatSource?.();
         if (!seat) {
+          this.sitPaused = false;
           this.go('standing');
           return;
         }
         this.heading = seat.yaw;
         const targetTyping = seat.atDesk ? 1 : 0;
         this.typingBlend += (targetTyping - this.typingBlend) * (1 - Math.exp(-dt / 0.25));
+        const seatMoved =
+          !Number.isFinite(this.lastSeatYaw) ||
+          Math.abs(seat.yaw - this.lastSeatYaw) > 1e-4 ||
+          seat.position.distanceToSquared(this.lastSeatPos) > 1e-8;
+        // Alternate 5 s typing bursts with 3.5 s reading pauses so the renderer can enter idle / still-frame AA.
+        const cycle = 8.5;
+        const burst = 5.0;
+        const phase = this.clock % cycle;
+        const canPause = seat.atDesk && this.typingBlend > 0.99 && !this.gazing && phase >= burst;
+        if (canPause && this.sitPaused && !seatMoved) {
+          this.tracking = true;
+          return;
+        }
+        const poseClock = canPause ? Math.floor(this.clock / cycle) * cycle + burst : this.clock;
         const sitPose =
           this.typingBlend > 0.99
-            ? sitTyping(this.restArmDeg, this.clock)
+            ? sitTyping(this.restArmDeg, poseClock)
             : this.typingBlend < 0.01
               ? sitRelaxed(this.restArmDeg, this.clock)
               : blend(sitRelaxed(this.restArmDeg, this.clock), sitTyping(this.restArmDeg, this.clock), this.typingBlend);
@@ -975,6 +996,9 @@ export class BehaviourController implements Controller {
         } else {
           for (let i = 0; i < this.wantP.length; i++) body.track(i, this.wantP[i], this.wantQ[i], dt);
         }
+        this.lastSeatPos.copy(seat.position);
+        this.lastSeatYaw = seat.yaw;
+        this.sitPaused = canPause && !this.gazing;
         this.tracking = true;
         return;
       }

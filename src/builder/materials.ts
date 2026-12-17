@@ -72,7 +72,9 @@ export class MaterialLibrary {
   }
 
   private create(d: MaterialDef): THREE.Material {
-    const useClearcoat = (d.clearcoat ?? 0) > 0.15;
+    // Low clearcoat (< 0.5: satin doors, UPVC, fluted panel) is approximated via tightened roughness
+    // on MeshStandardMaterial, reserving dual-lobe MeshPhysicalMaterial clearcoat for glossy hero surfaces.
+    const useClearcoat = (d.clearcoat ?? 0) >= 0.5;
     const physical =
       (d.transmission ?? 0) > 0 ||
       d.ior !== undefined ||
