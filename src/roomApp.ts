@@ -68,7 +68,10 @@ async function apply(source: RoomSource) {
     const { room, diagnostics } = source.load();
     showDiagnostics(diagnostics);
     for (const d of diagnostics) (d.level === 'error' ? console.error : console.warn)(`[room] ${d.where}: ${d.message}`);
-    if (!room) return; // keep showing the previous room if the new one fails validation
+    if (!room) {
+      if (firstLoad) showNoRoom(new Error('Room validation failed'));
+      return; // on live reload, keep showing the previous room
+    }
 
     // ?hide=id,id hides objects by id (handy for looking behind things)
     for (const id of hideIds) {

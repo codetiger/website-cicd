@@ -59,7 +59,7 @@
     <!-- (body-prefixed: the built stylesheet's link comes after this, and plain .quick there would win) -->
     <noscript>
       <style>
-        .loading, .hud, .time, .quick-toggle { display: none !important; }
+        .loading, .hud, .time, .quick-toggle, .quick-controls { display: none !important; }
         body .quick { top: 50%; left: 50%; right: auto; transform: translate(-50%, -50%); width: min(420px, calc(100vw - 28px)); }
         body .quick-body { width: auto; }
         .quick-body[hidden], .quick-fail[hidden] { display: block !important; }
@@ -93,7 +93,7 @@
         <span>Links</span>
       </button>
       <div class="quick-body" id="quick-body" hidden>
-        <p class="quick-fail" id="quick-fail" hidden>The 3D room can't start in this browser. Everything it links to is here.</p>
+        <p class="quick-fail" id="quick-fail" role="alert" hidden>The 3D room couldn't start. Everything it links to is here.</p>
         <p class="quick-bio">I'm Harishankar Narayanan (codetiger), an engineer who builds things out of curiosity: hardware, software, electronics and everything in between.</p>
         <ul class="quick-links">
           <li><a href="/blog/">Blog<span>Side projects, tinkering and the odd personal update</span></a></li>
