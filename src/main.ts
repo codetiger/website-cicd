@@ -265,10 +265,12 @@ $('reset-touch').onclick = () => resetAll();
 
 void apply(roomSource);
 
-// ?character stands the ragdoll character in front of you (src/character/character.ts).
-// Always in dev; in a build only with VITE_CHARACTER=1 (the deploy's default, see deploy.yml),
-// otherwise the code is left out of the bundle and public/humans/ out of dist/.
-if ((import.meta.env.DEV || import.meta.env.VITE_CHARACTER === '1') && params.has('character')) {
+// The ragdoll character (src/character/character.ts) loads by default; pass ?character=0 (or
+// off/false) to hide it, or ?character=procedural / ?character=limp for alternate modes.
+// Setting VITE_CHARACTER=0 at build time leaves its code out of the bundle and public/humans/ out of dist/.
+const charParam = params.get('character');
+const charDisabled = charParam === '0' || charParam === 'off' || charParam === 'false';
+if ((import.meta.env.DEV || import.meta.env.VITE_CHARACTER !== '0') && !charDisabled) {
   void import('./character/character').then((m) => m.startSandbox(viewer, interactions)).catch((e) => console.error('[room] character:', e));
 }
 

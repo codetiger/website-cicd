@@ -307,13 +307,47 @@ export class RagdollRig {
     this.bi.ActivateBody(id);
   }
 
-  /** Back to the rest pose at `spawn` (or the last spawn), still. */
-  place(spawn?: THREE.Matrix4) {
+  /** Updates the saved spawn transform without moving the bodies. */
+  setSpawn(spawn: THREE.Matrix4) {
+    this.spawn.copy(spawn);
+  }
+
+  /** The last spawn transform passed to `place` or `setSpawn`. */
+  getSpawn(): THREE.Matrix4 {
+    return this.spawn;
+  }
+
+  /** Back to the rest pose (or posed by local joint `targets`) at `spawn` (or the last spawn), still. */
+  place(spawn?: THREE.Matrix4, targets?: THREE.Quaternion[]) {
     if (spawn) this.spawn.copy(spawn);
+    const rootP = new THREE.Vector3(...this.data.parts[0].position).applyMatrix4(this.spawn);
+    const rootQ = new THREE.Quaternion();
+    this.spawn.decompose(new THREE.Vector3(), rootQ, new THREE.Vector3());
+    if (targets) {
+      const positions: THREE.Vector3[] = [];
+      const rotations: THREE.Quaternion[] = [];
+      const off = new THREE.Vector3();
+      this.data.parts.forEach((part, i) => {
+        const p = new THREE.Vector3();
+        const q = new THREE.Quaternion();
+        if (part.parent < 0) {
+          p.copy(rootP);
+          q.copy(rootQ);
+        } else {
+          const pp = positions[part.parent], pq = rotations[part.parent], rest = this.data.parts[part.parent].position;
+          off.set(part.position[0] - rest[0], part.position[1] - rest[1], part.position[2] - rest[2]).applyQuaternion(pq);
+          p.copy(pp).add(off);
+          q.copy(pq).multiply(targets[i]);
+        }
+        positions.push(p);
+        rotations.push(q);
+      });
+      this.placePose(positions, rotations, true);
+      return;
+    }
     const J = this.J;
-    const p = new THREE.Vector3(), q = new THREE.Quaternion();
-    this.spawn.decompose(new THREE.Vector3(), q, new THREE.Vector3());
-    const r = new J.RVec3(), jq = new J.Quat(q.x, q.y, q.z, q.w), zero = new J.Vec3(0, 0, 0);
+    const p = new THREE.Vector3();
+    const r = new J.RVec3(), jq = new J.Quat(rootQ.x, rootQ.y, rootQ.z, rootQ.w), zero = new J.Vec3(0, 0, 0);
     this.data.parts.forEach((part, i) => {
       p.set(...part.position).applyMatrix4(this.spawn);
       r.Set(p.x, p.y, p.z);
@@ -327,21 +361,27 @@ export class RagdollRig {
     J.destroy(zero);
   }
 
-  /** Teleports every part directly into a world pose, still (e.g. starting seated without sweeping through walls). */
-  snap(positions: THREE.Vector3[], rotations: THREE.Quaternion[]) {
+  /** Teleports every part directly into a world pose, still (optionally activating bodies for dynamic standing). */
+  placePose(positions: THREE.Vector3[], rotations: THREE.Quaternion[], activate = true) {
     const J = this.J;
     const r = this.r, jq = this.q, zero = this.v;
+    const mode = activate ? J.EActivation_Activate : J.EActivation_DontActivate;
     zero.Set(0, 0, 0);
     for (let i = 0; i < this.bodies.length; i++) {
       const p = positions[i], q = rotations[i];
       r.Set(p.x, p.y, p.z);
       jq.Set(q.x, q.y, q.z, q.w);
       const id = this.bodies[i].GetID();
-      this.bi.SetPositionAndRotation(id, r, jq, J.EActivation_DontActivate);
+      this.bi.SetPositionAndRotation(id, r, jq, mode);
       this.bi.SetLinearAndAngularVelocity(id, zero, zero);
-      if (this.bodies[i].IsActive()) this.bi.DeactivateBody(id);
+      if (!activate && this.bodies[i].IsActive()) this.bi.DeactivateBody(id);
     }
     this.ragdoll.ResetWarmStart();
+  }
+
+  /** Teleports every part directly into a world pose, still and deactivated (e.g. starting seated without sweeping through walls). */
+  snap(positions: THREE.Vector3[], rotations: THREE.Quaternion[]) {
+    this.placePose(positions, rotations, false);
   }
 
   /** The part whose body has this id (Jolt index and sequence), or -1. */

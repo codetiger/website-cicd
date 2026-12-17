@@ -61,9 +61,8 @@ jobs:
           # Same, for the place-name label pyramid (manifest.json + base.bin + tileindex.bin + tiles/).
           # Also a repo VARIABLE — empty/unset falls back to build.sh's live-R2 default.
           VISHWAKARMA_LABELS_BASE: ${{ vars.VISHWAKARMA_LABELS_BASE }}
-          # The room's ragdoll character (?character): '1' ships it, anything else leaves its
-          # code and public/humans/ out of the site. On: codetiger.in/?character shows it (the
-          # plain room never loads it). To turn it off, set the repo VARIABLE VITE_CHARACTER to 0.
+          # The room's ragdoll character: ships and loads by default.
+          # To turn it off, set the repo VARIABLE VITE_CHARACTER to 0.
           VITE_CHARACTER: ${{ vars.VITE_CHARACTER || '1' }}
           # Google Tag Manager container added to every page of the site, sub-projects included
           # (scripts/analytics.mjs). Override with the repo VARIABLE GTM_ID; set it to "off" for none.

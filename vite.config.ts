@@ -110,9 +110,8 @@ function bakeCodeHash(): Plugin {
 }
 
 /**
- * A build without the character (VITE_CHARACTER unset or not '1'; the deploy sets it to 1)
- * leaves its code out of the bundle (main.ts) and its models and clips (public/humans/,
- * ~10 MB) out of dist/.
+ * A build with VITE_CHARACTER=0 leaves the character's code out of the bundle (main.ts)
+ * and its models and clips (public/humans/, ~10 MB) out of dist/. Enabled by default.
  */
 function characterFiles(enabled: boolean): Plugin {
   let outDir = '';
@@ -206,7 +205,7 @@ function devSiteMounts(): Plugin {
 }
 
 export default defineConfig(({ mode }) => ({
-  plugins: [prebuiltRoom(), bakeCodeHash(), devSiteMounts(), characterFiles(loadEnv(mode, root, 'VITE_').VITE_CHARACTER === '1')],
+  plugins: [prebuiltRoom(), bakeCodeHash(), devSiteMounts(), characterFiles(loadEnv(mode, root, 'VITE_').VITE_CHARACTER !== '0')],
   // the repo root also holds the sub-project submodules (projects/), the stitched site (dist/)
   // and the Python human generator with its virtualenv (human/):
   // keep Vite's dependency scan and file watcher out of them

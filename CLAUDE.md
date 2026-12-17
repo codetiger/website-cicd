@@ -49,9 +49,9 @@ git -C projects/blog pull && git add projects/blog       # bump one sub-project,
 
 There is no test suite: `npm run check` and `npm run typecheck` are the checks. Room URL
 params: `?view=plan`, `?cam=x,y,z&look=x,y,z`, `?hide=id,id` (forces a live bake), `?time=18:30`,
-`?bounds`, `?stats`, `?fullres`, `?still=N` (frames averaged when still; 0 off). In a build only with `VITE_CHARACTER=1` (the deploy's
-default; a repo variable `VITE_CHARACTER=0` leaves its code and `public/humans/` out of the site): `?character` stands the ragdoll character in front
-of you (`src/character/character.ts`; C stands it there again). It stands on motors and
+`?bounds`, `?stats`, `?fullres`, `?still=N` (frames averaged when still; 0 off). The ragdoll character
+loads by default (`src/character/character.ts`; `?character=0` hides it, and setting `VITE_CHARACTER=0` at
+build time leaves its code and `public/humans/` out of the site; C stands it in front of you). It stands on motors and
 puppet strings (`src/character/controller.ts`), playing the Mixamo clips;
 `?character=procedural` uses the hand-made poses in `pose.ts`, `?character=limp` none.
 Held while standing it is tugged (a soft pull; only the held limb gives) until it is pulled

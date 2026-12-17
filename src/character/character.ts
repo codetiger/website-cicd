@@ -9,6 +9,7 @@ import { Face } from './face';
 import { clothOf, Garments } from './garment';
 import { motionsFor, type MotionsFile } from './motion';
 import { Personality } from './personality';
+import { PoseSpace, STAND } from './pose';
 import { Voice } from './voice';
 import { findPath } from './walk';
 
@@ -143,26 +144,29 @@ export async function loadCharacter(url: string): Promise<CharacterView> {
 
 /**
  * Where to stand the character: on clear floor in front of the camera (the nearest of a
- * few spots about `ahead` metres away, straight ahead first), facing it.
+ * few spots about `ahead` metres away, straight ahead first), facing it. Prefers extra
+ * radial clearance (38 cm) so arms and hands stay well clear of walls and cupboards.
  */
-export function standInFront(camera: THREE.Camera, canStand: (at: THREE.Vector3) => boolean, ahead = 1.4): THREE.Matrix4 {
+export function standInFront(camera: THREE.Camera, canStand: (at: THREE.Vector3, radius?: number) => boolean, ahead = 1.4): THREE.Matrix4 {
   const fwd = camera.getWorldDirection(new THREE.Vector3()).setY(0);
   if (fwd.lengthSq() < 1e-6) fwd.set(0, 0, -1);
   fwd.normalize();
   const eye = camera.getWorldPosition(new THREE.Vector3()).setY(0.01);
   let at: THREE.Vector3 | null = null, dir = fwd;
-  search: for (const dist of [ahead, ahead + 0.4, ahead - 0.3, ahead + 0.8, ahead + 1.2]) {
-    for (const deg of [0, 20, -20, 40, -40, 60, -60, 80, -80]) {
-      const d = fwd.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), THREE.MathUtils.degToRad(deg));
-      const p = eye.clone().addScaledVector(d, dist);
-      if (canStand(p)) {
-        at = p;
-        dir = d;
-        break search;
+  search: for (const radius of [0.38, 0.25]) {
+    for (const dist of [ahead, ahead + 0.4, ahead - 0.3, ahead - 0.6, ahead + 0.8, ahead + 1.2]) {
+      for (const deg of [0, 20, -20, 40, -40, 60, -60, 80, -80, 110, -110, 140, -140, 180]) {
+        const d = fwd.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), THREE.MathUtils.degToRad(deg));
+        const p = eye.clone().addScaledVector(d, dist);
+        if (canStand(p, radius)) {
+          at = p;
+          dir = d;
+          break search;
+        }
       }
     }
   }
-  at ??= eye.clone().addScaledVector(fwd, ahead); // nowhere clear: straight ahead, it'll be pushed out
+  at ??= eye.clone(); // nowhere clear ahead: place where the viewer stands (inside the room)
   const facing = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(-dir.x, -dir.z)); // its +z towards the camera
   return new THREE.Matrix4().compose(at, facing, new THREE.Vector3(1, 1, 1));
 }
@@ -237,6 +241,8 @@ export async function startSandbox(viewer: Viewer, interactions: Interactions) {
   const isMode = mode === null || mode === '' || mode === 'limp' || mode === 'procedural';
   const charName = isMode ? DEFAULT_CHARACTER : mode;
   const view = await loadCharacter(`${import.meta.env.BASE_URL}humans/${charName}.glb`);
+  // Keep hidden until physics poses the ragdoll into its normal pose (never flash the glTF T-pose at origin)
+  view.root.visible = false;
   viewer.addDynamic(view.root);
   physics.onCharacterMoved = () => {
     view.update(physics);
@@ -296,17 +302,21 @@ export async function startSandbox(viewer: Viewer, interactions: Interactions) {
     };
   }
   const seatSource = createChairSeatSource(viewer.scene);
+  const restTargets = new PoseSpace(view.data).targets(STAND, []);
+  const canStand = (at: THREE.Vector3, radius?: number) => physics.canStand(at, radius);
   const spawnInitial = () => {
     const seated = controller ? seatSource() : null;
     // Always register seatSource so pressing R (reset) sits the character back on the chair once it resets to the desk
     if (controller) controller.sitAt(seatSource);
-    const spawn = seated?.atDesk ? seated.spawn : standInFront(viewer.camera, (at) => physics.canStand(at));
-    physics.setCharacter({ data: view.data, spawn, hint: 'Harishankar', controller });
+    const spawn = seated?.atDesk ? seated.spawn : standInFront(viewer.camera, canStand);
+    physics.setCharacter({ data: view.data, spawn, hint: 'Harishankar', controller, restTargets });
+    view.root.visible = true;
     view.garments?.reset();
   };
   const spawnStanding = () => {
     controller?.standUp();
-    physics.setCharacter({ data: view.data, spawn: standInFront(viewer.camera, (at) => physics.canStand(at)), hint: 'Harishankar', controller });
+    physics.setCharacter({ data: view.data, spawn: standInFront(viewer.camera, canStand), hint: 'Harishankar', controller, restTargets });
+    view.root.visible = true;
     view.garments?.reset();
   };
   spawnInitial();

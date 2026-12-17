@@ -72,6 +72,8 @@ export interface CharacterSpec {
   hint: string;
   /** What moves it (every physics step); without one it is a limp ragdoll. */
   controller?: Controller;
+  /** Normal standing joint targets used when placing without a controller (avoids T-pose). */
+  restTargets?: THREE.Quaternion[];
 }
 
 export interface PhysicsHit {
@@ -785,8 +787,14 @@ export class Physics {
         rig.snap(p, q);
         this.rigSnapped = true;
       },
+      placePose: (p, q) => {
+        rig.placePose(p, q, true);
+        this.rigAwake = true;
+      },
     };
-    spec.controller?.reset();
+    if (spec.controller) spec.controller.reset(this.body, spec.spawn);
+    else if (spec.restTargets) rig.place(spec.spawn, spec.restTargets);
+    this.onCharacterMoved?.();
   }
 
   /** Adds the character, or stands it somewhere else. It stays through room reloads. */
@@ -799,19 +807,24 @@ export class Physics {
     }
     this.releaseCharacter();
     if (this.grab?.thing.kind === 'character') this.grab = null;
-    this.rig.place(spec.spawn);
-    spec.controller?.reset();
-    this.rigAwake = true;
+    this.rig.setSpawn(spec.spawn);
+    if (spec.controller && this.body) {
+      spec.controller.reset(this.body, spec.spawn);
+    } else {
+      this.rig.place(spec.spawn, spec.restTargets);
+      this.rigAwake = true;
+    }
+    this.onCharacterMoved?.();
   }
 
   /**
    * Whether a person could stand at `at` (on the floor): something still under it, and
-   * nothing but the floor (and the walker) within 25 cm of the line from there up to 1.7 m.
+   * nothing but the floor (and the walker) within `radius` (default 25 cm) of the line from there up to 1.7 m.
    */
-  canStand(at: THREE.Vector3): boolean {
+  canStand(at: THREE.Vector3, radius = 0.25): boolean {
     const J = this.J, s = this.s, sys = this.sys;
     if (!J || !s || !sys) return false;
-    const ball = this.made(new J.SphereShapeSettings(0.25));
+    const ball = this.made(new J.SphereShapeSettings(radius));
     if (!ball) return false;
     const from = J.RMat44.prototype.sRotationTranslation(this.quat(new THREE.Quaternion()), this.rvec({ x: at.x, y: at.y + 1.7, z: at.z }));
     const cast = new J.RShapeCast(ball, this.vec2({ x: 1, y: 1, z: 1 }), from, this.vec({ x: 0, y: -1.4, z: 0 })); // down to 5 cm off the floor
@@ -1428,8 +1441,13 @@ export class Physics {
     }
     this.releaseCharacter();
     this.sync(); // update chair `swivel` transforms before controller.reset() checks if the chair is at the desk
-    this.rig?.place();
-    this.characterSpec?.controller?.reset();
+    if (this.rig) {
+      if (this.characterSpec?.controller && this.body) {
+        this.characterSpec.controller.reset(this.body, this.rig.getSpawn());
+      } else {
+        this.rig.place(undefined, this.characterSpec?.restTargets);
+      }
+    }
     this.rigAwake = true;
     this.grab = null;
     this.sync();

@@ -89,12 +89,12 @@ export function add(a: Pose, b: Pose): Pose {
 
 // ------------------------------------------------------------ the poses (procedural, until clips)
 
-/** Standing at ease: arms hanging close to the body, knees soft. */
+/** Standing at ease: arms hanging close to the body, knees soft (in the Mixamo T-pose ragdoll frame). */
 export const STAND: Pose = {
   abdomen: { flex: 2 },
   chest: { flex: 0 },
   head: { flex: 4 },
-  upperarm: { abduct: -24, flex: -4, twist: 10 }, // hands clear of the thighs
+  upperarm: { flex: -72, abduct: -18, twist: 0 }, // arms down cleanly at the sides, clear of thighs
   forearm: { bend: 18 },
   hand: { flex: 0 },
   thigh: { flex: -3, abduct: 1 },

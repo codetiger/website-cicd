@@ -41,8 +41,10 @@ export interface CharacterBody {
   wake(): void;
   /** Enables or disables ragdoll-vs-chair collisions (disabled while seated so the chair holds the character cleanly). */
   setChairCollision?(enabled: boolean): void;
-  /** Teleports all parts directly to a world pose (zero velocity). */
+  /** Teleports all parts directly to a world pose (zero velocity, deactivated — e.g. seated). */
   snap?(positions: THREE.Vector3[], rotations: THREE.Quaternion[]): void;
+  /** Teleports all parts directly to a world pose (zero velocity, activated — e.g. standing without T-pose). */
+  placePose?(positions: THREE.Vector3[], rotations: THREE.Quaternion[]): void;
 }
 
 export interface Controller {
@@ -50,7 +52,7 @@ export interface Controller {
   /** It has something to do even while the body sleeps (getting up): keep stepping. */
   readonly busy: boolean;
   /** Standing still in its rest place (after it was stood somewhere, or a reset). */
-  reset(): void;
+  reset(body?: CharacterBody, spawn?: THREE.Matrix4): void;
   /** Once per physics step, before it. */
   step(dt: number, body: CharacterBody): void;
 }
@@ -359,7 +361,7 @@ export class BehaviourController implements Controller {
     this.startSeated = false;
   }
 
-  reset() {
+  reset(body?: CharacterBody, spawn?: THREE.Matrix4) {
     const cur = this.startSeated ? this.seatSource?.() : null;
     this.typingBlend = cur?.atDesk ? 1 : 0;
     this.go(cur?.atDesk ? 'sitting' : 'standing');
@@ -383,6 +385,43 @@ export class BehaviourController implements Controller {
     this.blocked = 0;
     this.tracking = false;
     this.why = '';
+
+    if (!body) return;
+    if (!this.poses || this.poses.data !== body.data) this.setup(body.data);
+
+    if (this.state === 'sitting' && cur) {
+      if (this.chairColliding) {
+        this.chairColliding = false;
+        body.setChairCollision?.(false);
+      }
+      this.heading = cur.yaw;
+      this.poses!.targets(sitTyping(this.restArmDeg, this.clock), this.targets);
+      this.sitQ.setFromAxisAngle(UP, cur.yaw);
+      worldPose(body.data, cur.position, this.sitQ, this.targets, this.wantP, this.wantQ);
+      body.setStrength(0);
+      body.snap?.(this.wantP, this.wantQ);
+      this.tracking = true;
+      return;
+    }
+
+    if (!this.chairColliding) {
+      this.chairColliding = true;
+      body.setChairCollision?.(true);
+    }
+    if (this.motions.idle) this.motions.idle.sample(this.clock, this.targets);
+    else this.poses!.targets(STAND, this.targets);
+    if (spawn) {
+      const rootP = new THREE.Vector3(...body.data.parts[this.idx.pelvis].position).applyMatrix4(spawn);
+      const rootQ = new THREE.Quaternion();
+      spawn.decompose(new THREE.Vector3(), rootQ, new THREE.Vector3());
+      const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(rootQ);
+      this.heading = Math.atan2(fwd.x, fwd.z);
+      worldPose(body.data, rootP, rootQ, this.targets, this.wantP, this.wantQ);
+      body.placePose?.(this.wantP, this.wantQ);
+    }
+    const st = STRENGTH.standing;
+    body.setStrength(this.arms.map((arm) => (arm ? st.arms : st.body)));
+    body.drive(this.targets);
   }
 
   get busy() {
@@ -435,7 +474,7 @@ export class BehaviourController implements Controller {
     const tm = trunk.reduce((a, i) => a + data.parts[i].mass, 0);
     this.trunk = trunk.map((part) => ({ part, share: data.parts[part].mass / tm }));
     this.targets = data.parts.map(() => new THREE.Quaternion());
-    this.standTargets = this.poses.targets(STAND, []);
+    this.standTargets = this.motions.idle ? this.motions.idle.sample(0, []) : this.poses.targets(STAND, []);
     // the walk's double-support moments (one each step, half a cycle apart): its higher ankle at its lowest
     const walk = this.motions.walk;
     this.restPhases = [];
@@ -464,7 +503,7 @@ export class BehaviourController implements Controller {
       up: Math.sign(fwd(this.idx.head, { head: { flex: 10 } }).y) || 1,
     };
     // the standing pose's own lean: chain the trunk's targets from an upright pelvis
-    const t = this.poses.targets(STAND, []);
+    const t = this.standTargets;
     const up = new THREE.Vector3(), q = new THREE.Quaternion();
     for (const { part, share } of this.trunk) {
       q.identity();
@@ -871,8 +910,7 @@ export class BehaviourController implements Controller {
       const rise = THREE.MathUtils.smoothstep((t - 0.4 * g.duration) / (0.6 * g.duration), 0, 1);
       rp.set(g.fromP.x + (g.standP!.x - g.fromP.x) * slide, g.fromP.y + (g.standP!.y - g.fromP.y) * rise, g.fromP.z + (g.standP!.z - g.fromP.z) * slide);
       rq.slerpQuaternions(g.fromQ, g.yaw, rise);
-      this.poses!.targets(STAND, this.targets);
-      for (let i = 0; i < data.parts.length; i++) this.targets[i].slerpQuaternions(g.fromJoint[i], this.targets[i], rise);
+      for (let i = 0; i < data.parts.length; i++) this.targets[i].slerpQuaternions(g.fromJoint[i], this.standTargets[i], rise);
       worldPose(data, rp, rq, this.targets, this.wantP, this.wantQ);
       return;
     }
