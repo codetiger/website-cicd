@@ -106,3 +106,122 @@ export class GiAtlasCompositor {
     this.quad.dispose();
   }
 }
+
+const GI_L0_SH = 0.886227;
+
+/**
+ * Composites the active L0 blocks (light groups + 4 sun-grid layers) of the 3D GI volume
+ * into a single block (block 4) alongside the 4 sky L1 blocks (blocks 0..3).
+ * Cuts per-pixel 3D trilinear texture fetches on curved/moving/character surfaces from
+ * up to 13 down to 5 (daytime) or 1 (night), and reduces 3D texture VRAM ~8x.
+ */
+export class GiVolumeCompositor {
+  readonly texture: THREE.Data3DTexture;
+  private outData: Uint16Array;
+  private voxelCount: number;
+  private l0Slices: number;
+  /** Decoded RGB float32 for blocks 4..(blocks-1), packed as [slice][voxel * 3]. */
+  private l0Rgb: Float32Array;
+  /** Reusable RGB scratch buffer for the composited L0 block. */
+  private sumRgb: Float32Array;
+
+  constructor(giVolData: Uint16Array, dims: [number, number, number], blocks: number) {
+    const [gx, gy, gz] = dims;
+    const voxelCount = gx * gy * gz;
+    this.voxelCount = voxelCount;
+    this.l0Slices = Math.max(0, blocks - 4);
+
+    // Output 3D texture: 5 blocks (0..3 sky L1, 4 combined L0 of groups + sun)
+    const blockU16 = voxelCount * 4;
+    this.outData = new Uint16Array(blockU16 * 5);
+    // Copy sky L1 blocks (0..3) directly — they never change
+    this.outData.set(giVolData.subarray(0, Math.min(giVolData.length, blockU16 * 4)), 0);
+
+    // Decode L0 blocks (4..blocks-1) once into Float32 RGB for fast summing on light changes
+    this.l0Rgb = new Float32Array(this.l0Slices * voxelCount * 3);
+    for (let s = 0; s < this.l0Slices; s++) {
+      const srcOff = (4 + s) * blockU16;
+      const dstOff = s * voxelCount * 3;
+      for (let v = 0; v < voxelCount; v++) {
+        const si = srcOff + v * 4;
+        const di = dstOff + v * 3;
+        this.l0Rgb[di] = THREE.DataUtils.fromHalfFloat(giVolData[si]);
+        this.l0Rgb[di + 1] = THREE.DataUtils.fromHalfFloat(giVolData[si + 1]);
+        this.l0Rgb[di + 2] = THREE.DataUtils.fromHalfFloat(giVolData[si + 2]);
+      }
+    }
+    this.sumRgb = new Float32Array(voxelCount * 3);
+
+    const tex = new THREE.Data3DTexture(this.outData, gx, gy, gz * 5);
+    tex.format = THREE.RGBAFormat;
+    tex.type = THREE.HalfFloatType;
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.wrapS = tex.wrapT = tex.wrapR = THREE.ClampToEdgeWrapping;
+    tex.unpackAlignment = 1;
+    tex.colorSpace = THREE.NoColorSpace;
+    tex.needsUpdate = true;
+    this.texture = tex;
+  }
+
+  update(uniforms: RoomShaderUniforms) {
+    const sum = this.sumRgb;
+    sum.fill(0);
+    const n = this.voxelCount * 3;
+    const l0 = this.l0Rgb;
+
+    // 1. Active switchable light groups (slices 0..groupCount-1)
+    const groups = Math.min(this.l0Slices, Math.round(uniforms.uRoomGiGroupCount.value));
+    const weights = uniforms.uRoomGiWeights.value;
+    for (let g = 0; g < groups; g++) {
+      const w = weights[g] * GI_L0_SH;
+      if (w <= 0) continue;
+      const off = g * n;
+      for (let i = 0; i < n; i++) sum[i] += l0[off + i] * w;
+    }
+
+    // 2. Active 4 sun-grid layers (atlas layer L -> volume block L + 3 -> L0 slice L - 1)
+    const sl = uniforms.uRoomGiSunLayer.value;
+    if (sl.x >= 0) {
+      const sw = uniforms.uRoomGiSunWeight.value;
+      const sc = uniforms.uRoomGiSunColor.value;
+      const sr = sc.r * GI_L0_SH;
+      const sg = sc.g * GI_L0_SH;
+      const sb = sc.b * GI_L0_SH;
+      if (sr > 0 || sg > 0 || sb > 0) {
+        const layers = [sl.x, sl.y, sl.z, sl.w];
+        const lWeights = [sw.x, sw.y, sw.z, sw.w];
+        for (let k = 0; k < 4; k++) {
+          const w = lWeights[k];
+          const slice = Math.round(layers[k]) - 1;
+          if (w <= 0 || slice < 0 || slice >= this.l0Slices) continue;
+          const off = slice * n;
+          const wr = w * sr, wg = w * sg, wb = w * sb;
+          for (let i = 0; i < n; i += 3) {
+            sum[i] += l0[off + i] * wr;
+            sum[i + 1] += l0[off + i + 1] * wg;
+            sum[i + 2] += l0[off + i + 2] * wb;
+          }
+        }
+      }
+    }
+
+    // Encode combined L0 into block 4 of the 3D texture
+    const dstBase = 4 * this.voxelCount * 4;
+    const out = this.outData;
+    const oneHalf = THREE.DataUtils.toHalfFloat(1);
+    for (let v = 0; v < this.voxelCount; v++) {
+      const si = v * 3;
+      const di = dstBase + v * 4;
+      out[di] = THREE.DataUtils.toHalfFloat(sum[si]);
+      out[di + 1] = THREE.DataUtils.toHalfFloat(sum[si + 1]);
+      out[di + 2] = THREE.DataUtils.toHalfFloat(sum[si + 2]);
+      out[di + 3] = oneHalf;
+    }
+    this.texture.needsUpdate = true;
+  }
+
+  dispose() {
+    this.texture.dispose();
+  }
+}

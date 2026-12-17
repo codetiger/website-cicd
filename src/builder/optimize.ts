@@ -25,6 +25,8 @@ export function optimizeStaticMeshes(root: THREE.Object3D): { before: number; af
   root.updateMatrixWorld(true);
   const rootInv = root.matrixWorld.clone().invert();
   const relMatrix = new THREE.Matrix4();
+  const shadowBox = new THREE.Box3();
+  const shadowSize = new THREE.Vector3();
 
   type Entry = { mesh: THREE.Mesh; bone: THREE.Object3D | null; geom?: THREE.BufferGeometry };
   // Map<Material, Map<shadowFlags, Entry[]>>, static and moving
@@ -54,8 +56,17 @@ export function optimizeStaticMeshes(root: THREE.Object3D): { before: number; af
         !!mesh.userData.cloth ||
         !!mesh.userData.dynamicGeometry;
       if (!isSpecial && mesh.geometry) {
+        let cast = mesh.castShadow;
+        if (cast) {
+          if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+          if (mesh.geometry.boundingBox) {
+            shadowBox.copy(mesh.geometry.boundingBox).applyMatrix4(mesh.matrixWorld).getSize(shadowSize);
+            // Tiny hardware/knobs/rockers/keys (< 6 cm) contribute ~15k tris to the sun shadow map with no visible shadow.
+            if (Math.max(shadowSize.x, shadowSize.y, shadowSize.z) < 0.06) cast = false;
+          }
+        }
         const isBox = mesh.geometry.type === 'BoxGeometry' || mesh.geometry.type === 'PlaneGeometry';
-        const flags = (mesh.castShadow ? 1 : 0) | (mesh.receiveShadow ? 2 : 0) | (isBox && !bone ? 4 : 0);
+        const flags = (cast ? 1 : 0) | (mesh.receiveShadow ? 2 : 0) | (isBox && !bone ? 4 : 0);
         const target = bone || mesh.userData.skinBones ? movingBuckets : buckets;
         if (Array.isArray(mesh.material)) {
           const split = splitByMaterial(mesh.geometry, mesh.material);

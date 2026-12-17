@@ -16,7 +16,7 @@ import {
 } from './lighting/roomShaders';
 import { dateAtMinutes, sunAt } from './lighting/sun';
 import { giLayerCount, sunGridWeights, sunSite } from './lighting/giAtlas';
-import { GiAtlasCompositor } from './lighting/giComposite';
+import { GiAtlasCompositor, GiVolumeCompositor } from './lighting/giComposite';
 import { buildBakeInputs, computeInnerBox } from './lighting/bakeInputs';
 import { collectOccluders, type OccluderSet } from './lighting/occluders';
 import { OcclusionMap, type OcclusionLight } from './lighting/occlusionMap';
@@ -161,7 +161,7 @@ export class Viewer {
   private floorMirrorIntervalMs = 100;
   private roomUniforms = createRoomShaderUniforms();
   private volumeAoTex: THREE.Data3DTexture | null = null;
-  private volumeGiTex: THREE.Data3DTexture | null = null;
+  private volumeGiComposite: GiVolumeCompositor | null = null;
   private surfaceTex: SurfaceBakeTextures | null = null;
   /** The bounced-light atlas and its pre-composited 2D result (giAtlas.ts, giComposite.ts). */
   private giAtlasTex: THREE.DataArrayTexture | null = null;
@@ -530,8 +530,8 @@ export class Viewer {
   private disposeBakeTextures() {
     this.volumeAoTex?.dispose();
     this.volumeAoTex = null;
-    this.volumeGiTex?.dispose();
-    this.volumeGiTex = null;
+    this.volumeGiComposite?.dispose();
+    this.volumeGiComposite = null;
     this.giAtlasTex?.dispose();
     this.giAtlasTex = null;
     this.giComposite?.dispose();
@@ -618,25 +618,18 @@ export class Viewer {
     this.roomUniforms.uRoomAoNormalBias.value = resp.aoVolNormalBias;
     this.roomUniforms.uRoomAoEnabled.value = 1;
 
-    // 2. 3D Volume GI (switchable per light group)
+    // 2. 3D Volume GI (pre-composited: 4 sky L1 blocks + 1 combined L0 block for groups + sun)
     const [gx, gy, gz] = resp.giVolDims;
-    const giTex = new THREE.Data3DTexture(resp.giVolData, gx, gy, resp.giVolDepth);
-    giTex.format = THREE.RGBAFormat;
-    giTex.type = THREE.HalfFloatType;
-    giTex.minFilter = THREE.LinearFilter;
-    giTex.magFilter = THREE.LinearFilter;
-    giTex.wrapS = giTex.wrapT = giTex.wrapR = THREE.ClampToEdgeWrapping;
-    giTex.unpackAlignment = 1;
-    giTex.colorSpace = THREE.NoColorSpace;
-    giTex.needsUpdate = true;
-    this.volumeGiTex = giTex;
-    this.roomUniforms.uRoomGiMap.value = giTex;
+    const giBlocks = Math.round(resp.giVolDepth / gz);
+    this.volumeGiComposite = new GiVolumeCompositor(resp.giVolData, [gx, gy, gz], giBlocks);
+    this.roomUniforms.uRoomGiMap.value = this.volumeGiComposite.texture;
     this.roomUniforms.uRoomGiBoxMin.value.set(...resp.giBoxMin);
     this.roomUniforms.uRoomGiBoxMax.value.set(...resp.giBoxMax);
     this.roomUniforms.uRoomGiDims.value.set(gx, gy, gz);
-    this.roomUniforms.uRoomGiBlocks.value = resp.giVolDepth / gz;
+    this.roomUniforms.uRoomGiBlocks.value = 5;
     this.roomUniforms.uRoomGiNormalBias.value = resp.giVolNormalBias;
     this.roomUniforms.uRoomGiEnabled.value = 1;
+    this.giAtlasDirty = true;
 
     // 3. High-res UV2 Surface AO + Bent Normals + Per-Circuit Soft Shadowmasks
     this.surfaceTex = createSurfaceBakeTextures({
@@ -905,11 +898,14 @@ export class Viewer {
     this.giAtlasDirty = true;
   }
 
-  /** Re-composites the active GI atlas layers into a single 2D texture when lighting weights changed. */
+  /** Re-composites the active GI atlas and 3D volume L0 block when lighting weights changed. */
   private syncGiAtlas() {
-    if (!this.giAtlasDirty || !this.giAtlasTex || !this.giComposite) return;
+    if (!this.giAtlasDirty) return;
     this.giAtlasDirty = false;
-    this.giComposite.render(this.renderer, this.giAtlasTex);
+    if (this.giAtlasTex && this.giComposite) {
+      this.giComposite.render(this.renderer, this.giAtlasTex);
+    }
+    this.volumeGiComposite?.update(this.roomUniforms);
   }
 
   /** Re-capture the reflection probe shortly after lighting changes (debounced for the slider). */

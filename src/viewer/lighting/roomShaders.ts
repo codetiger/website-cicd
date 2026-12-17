@@ -672,28 +672,15 @@ if ( roomAtlasGi ) {
   float giGz = clamp( ( giPos.z - uRoomGiBoxMin.z ) / giSize.z, 0.5 / uRoomGiDims.z, 1.0 - 0.5 / uRoomGiDims.z );
   float giSlice = giGz * uRoomGiDims.z;
   float giDepth = uRoomGiDims.z * uRoomGiBlocks;
-  vec3 gi = vec3( 0.0 );
-  for ( int g = 0; g < ROOM_GI_GROUPS; g++ ) {
-    if ( uRoomGiWeights[ g ] > 0.0 ) {
-      float giW = ( float( 4 + g ) * uRoomGiDims.z + giSlice ) / giDepth;
-      vec3 giL0 = texture( uRoomGiMap, vec3( giUv, giW ) ).rgb;
-      gi += 0.886227 * giL0 * uRoomGiWeights[ g ];
-    }
-  }
-  vec3 giC0 = texture( uRoomGiMap, vec3( giUv, ( 0.0 * uRoomGiDims.z + giSlice ) / giDepth ) ).rgb;
-  vec3 giC1 = texture( uRoomGiMap, vec3( giUv, ( 1.0 * uRoomGiDims.z + giSlice ) / giDepth ) ).rgb;
-  vec3 giC2 = texture( uRoomGiMap, vec3( giUv, ( 2.0 * uRoomGiDims.z + giSlice ) / giDepth ) ).rgb;
-  vec3 giC3 = texture( uRoomGiMap, vec3( giUv, ( 3.0 * uRoomGiDims.z + giSlice ) / giDepth ) ).rgb;
-  vec3 giSky = max( vec3( 0.0 ), 0.886227 * giC0 + 1.023328 * ( giC1 * giWorldN.y + giC2 * giWorldN.z + giC3 * giWorldN.x ) );
-  gi += giSky * uRoomGiSkyWeight;
-  // the sun: its four grid directions' slices (atlas layer 1 + groups + s is volume slice 4 + groups + s)
-  if ( uRoomGiSunLayer.x >= 0.0 ) {
-    vec4 sl = ( ( uRoomGiSunLayer + 3.0 ) * uRoomGiDims.z + giSlice ) / giDepth;
-    vec3 sun = texture( uRoomGiMap, vec3( giUv, sl.x ) ).rgb * uRoomGiSunWeight.x
-      + texture( uRoomGiMap, vec3( giUv, sl.y ) ).rgb * uRoomGiSunWeight.y
-      + texture( uRoomGiMap, vec3( giUv, sl.z ) ).rgb * uRoomGiSunWeight.z
-      + texture( uRoomGiMap, vec3( giUv, sl.w ) ).rgb * uRoomGiSunWeight.w;
-    gi += 0.886227 * sun * uRoomGiSunColor;
+  // Block 4 holds pre-composited L0 from all active light groups + 4 sun-grid layers (GiVolumeCompositor).
+  vec3 gi = texture( uRoomGiMap, vec3( giUv, ( 4.0 * uRoomGiDims.z + giSlice ) / giDepth ) ).rgb;
+  if ( uRoomGiSkyWeight > 0.001 ) {
+    vec3 giC0 = texture( uRoomGiMap, vec3( giUv, ( 0.0 * uRoomGiDims.z + giSlice ) / giDepth ) ).rgb;
+    vec3 giC1 = texture( uRoomGiMap, vec3( giUv, ( 1.0 * uRoomGiDims.z + giSlice ) / giDepth ) ).rgb;
+    vec3 giC2 = texture( uRoomGiMap, vec3( giUv, ( 2.0 * uRoomGiDims.z + giSlice ) / giDepth ) ).rgb;
+    vec3 giC3 = texture( uRoomGiMap, vec3( giUv, ( 3.0 * uRoomGiDims.z + giSlice ) / giDepth ) ).rgb;
+    vec3 giSky = max( vec3( 0.0 ), 0.886227 * giC0 + 1.023328 * ( giC1 * giWorldN.y + giC2 * giWorldN.z + giC3 * giWorldN.x ) );
+    gi += giSky * uRoomGiSkyWeight;
   }
   irradiance += gi * uRoomGiIntensity;
 }`,
@@ -748,7 +735,7 @@ if ( roomAtlasGi ) {
 }`,
           );
       };
-      mat.customProgramCacheKey = () => `room-box-env-surf-ao-sm-gi-occ-bevel-giatlas-occmap-v14-${giGroups}${casters ? '-casters' : ''}${matte ? '-matte' : ''}`;
+      mat.customProgramCacheKey = () => `room-box-env-surf-ao-sm-gi-occ-bevel-giatlas-occmap-v15-${giGroups}${casters ? '-casters' : ''}${matte ? '-matte' : ''}`;
       mat.needsUpdate = true;
     }
   });

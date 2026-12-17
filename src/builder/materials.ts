@@ -181,16 +181,17 @@ export class MaterialLibrary {
       // materials and shaders are final) and are uploaded once filled; the viewer
       // waits for ready() before showing the room.
       const n = t.proc === 'branches' ? BRANCHES_SIZE : patternSize(t.proc as PatternProc);
-      const dataTexture = (srgb: boolean) => {
-        const tex = new THREE.DataTexture(null, n, n);
+      const dataTexture = (srgb: boolean, format: THREE.PixelFormat = THREE.RGBAFormat) => {
+        const tex = new THREE.DataTexture(null, n, n, format);
         // as CanvasTexture had them (DataTexture defaults to nearest, no mipmaps)
         tex.magFilter = THREE.LinearFilter;
         tex.minFilter = THREE.LinearMipmapLinearFilter;
         tex.generateMipmaps = true;
-        tex.unpackAlignment = 4;
+        tex.unpackAlignment = format === THREE.RGBAFormat ? 4 : 2;
         return configure(tex, srgb);
       };
-      const map = dataTexture(true), roughnessMap = dataTexture(false), normalMap = dataTexture(false);
+      // Three.js roughnessMap reads the G channel: RGFormat halves roughness VRAM vs RGBA.
+      const map = dataTexture(true), roughnessMap = dataTexture(false, THREE.RGFormat), normalMap = dataTexture(false);
       bundle = {
         map,
         roughnessMap,
@@ -210,7 +211,13 @@ export class MaterialLibrary {
         pixels.then(
           (px) => {
             if (this.disposed) return;
-            for (const [tex, data] of [[map, px.albedo], [roughnessMap, px.roughness], [normalMap, px.normal]] as const) {
+            const roughRg = new Uint8Array((px.roughness.length / 4) * 2);
+            for (let i = 0, j = 0; i < px.roughness.length; i += 4, j += 2) {
+              const g = px.roughness[i + 1];
+              roughRg[j] = g;
+              roughRg[j + 1] = g;
+            }
+            for (const [tex, data] of [[map, px.albedo], [roughnessMap, roughRg], [normalMap, px.normal]] as const) {
               tex.image.data = data;
               tex.needsUpdate = true;
             }
