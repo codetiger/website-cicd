@@ -323,7 +323,8 @@ export async function startSandbox(viewer: Viewer, interactions: Interactions) {
   spawnInitial();
   viewer.requestRender();
   window.addEventListener('keydown', (e) => {
-    if (e.code !== 'KeyC' || e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement)?.tagName === 'INPUT') return;
+    if (e.code !== 'KeyC' || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (!viewer.controls.locked && e.target instanceof Element && e.target.closest('a, button, input, select, textarea, [contenteditable]')) return;
     spawnStanding();
     viewer.requestRender();
   });

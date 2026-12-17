@@ -136,6 +136,8 @@ body.locked .hud { opacity: 0.35; }
 }
 .hud-more[hidden] { display: none; }
 .hud-more li { display: contents; }
+.hud-more .character-control { display: none; }
+body.character-controls .hud-more .character-control { display: contents; }
 .hud-more .keyset { display: flex; gap: 2px; justify-self: end; color: var(--text); }
 .hud-more .ico { width: 18px; height: 18px; }
 kbd {

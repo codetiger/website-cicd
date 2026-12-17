@@ -259,7 +259,10 @@ void apply(roomSource);
 // Setting VITE_CHARACTER=0 at build time leaves its code out of the bundle and public/humans/ out of dist/.
 function startCharacter() {
   if ((import.meta.env.DEV || import.meta.env.VITE_CHARACTER !== '0') && !charDisabled && (!reducedMotion || charParam !== null)) {
-    void import('./character/character').then((m) => m.startSandbox(viewer, interactions)).catch((e) => console.error('[room] character:', e));
+    void import('./character/character')
+      .then((m) => m.startSandbox(viewer, interactions))
+      .then(() => { if (charParam !== 'limp') document.body.classList.add('character-controls'); })
+      .catch((e) => console.error('[room] character:', e));
   }
 }
 
