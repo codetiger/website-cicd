@@ -33,6 +33,8 @@ export class BoundedFpsControls {
   private suppressClick = false;
   /** The walker's body; without it the camera only stays inside the bounds. */
   mover: BodyMover | null = null;
+  /** False while a focused micro-game (e.g. GameTiger) owns keyboard & pointer input. */
+  enabled = true;
   /** Whether a click captures the mouse (pointer lock): not on phones and tablets (or their emulation). */
   readonly captureMouse = !HANDHELD && matchMedia('(pointer: fine)').matches;
   onLockChange?: (locked: boolean) => void;
@@ -93,7 +95,7 @@ export class BoundedFpsControls {
   }
 
   update(dt: number) {
-    if (!this.cfg) return;
+    if (!this.cfg || !this.enabled) return;
     const k = this.keys;
     const input = new THREE.Vector3(
       (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0),
@@ -149,6 +151,7 @@ export class BoundedFpsControls {
   }
 
   private onClick = (e: MouseEvent) => {
+    if (!this.enabled) return;
     // a drag to look around (or a grab) is not a click
     if (this.suppressClick) {
       this.suppressClick = false;
@@ -162,6 +165,7 @@ export class BoundedFpsControls {
     }
   };
   private onPointerDown = (e: PointerEvent) => {
+    if (!this.enabled) return;
     this.lastDrag = 0;
     this.suppressClick = false;
     if (e.button !== 0) return;
@@ -170,7 +174,7 @@ export class BoundedFpsControls {
     this.dragging = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0 };
   };
   private onPointerMove = (e: PointerEvent) => {
-    if (!this.cfg) return;
+    if (!this.cfg || !this.enabled) return;
     if (this.locked) this.look(e.movementX, e.movementY, 0.0022);
     else if (this.dragging && e.pointerId === this.dragging.id) {
       this.dragging.moved += Math.hypot(e.clientX - this.dragging.x, e.clientY - this.dragging.y);
@@ -188,6 +192,7 @@ export class BoundedFpsControls {
     }
   };
   private onKeyDown = (e: KeyboardEvent) => {
+    if (!this.enabled) return;
     if (!this.locked && e.target instanceof Element && e.target.closest('a, button, input, select, textarea, [contenteditable]')) return;
     this.keys.add(e.code);
   };

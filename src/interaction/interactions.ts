@@ -23,6 +23,15 @@ const DEG = Math.PI / 180;
 /** Atomberg Renesa speeds 1..5 (rpm, approximate). */
 const FAN_RPM = [0, 120, 175, 230, 285, 340];
 
+/** A dynamically added interactive 3D prop (e.g. GameTiger handheld, Mini-Hari). */
+export interface InteractiveProp {
+  id: string;
+  object: THREE.Object3D;
+  title: string;
+  action: string;
+  onActivate: () => void;
+}
+
 type Target = (
   | { kind: 'board'; board: Board; dist: number }
   | { kind: 'drawer'; drawer: Drawer; dist: number }
@@ -30,6 +39,7 @@ type Target = (
   | { kind: 'curtain'; sim: ClothSim; dist: number; point: THREE.Vector3 }
   | { kind: 'thing'; thing: Thing & { kind: 'loose' | 'monitor' | 'character' }; dist: number; point: THREE.Vector3 }
   | { kind: 'link'; spot: LinkSpot; dist: number }
+  | { kind: 'prop'; prop: InteractiveProp; dist: number }
   /** Something that only has a name (`model:`): pointing at it says what it is, a click does nothing. */
   | { kind: 'model'; dist: number }
 ) & {
@@ -249,11 +259,23 @@ export class Interactions {
   private hold: Hold | null = null;
   private holdPointer = new THREE.Vector2();
   private cachedRect: DOMRect | null = null;
+  private props: InteractiveProp[] = [];
   /**
    * Touch screens: there is no hover, so what is in the middle of the view (at the
    * dot) is pointed at, as with a captured mouse, and its label is a button.
    */
   touchAim = false;
+
+  /** Register a dynamic interactive 3D prop (e.g. a desk micro-game device). */
+  registerProp(prop: InteractiveProp) {
+    this.unregisterProp(prop.id);
+    this.props.push(prop);
+  }
+
+  unregisterProp(id: string) {
+    const i = this.props.findIndex((p) => p.id === id);
+    if (i >= 0) this.props.splice(i, 1);
+  }
 
   constructor(private viewer: Viewer, container: HTMLElement) {
     this.state = new ElectricalState('voxelroom:electrical:v1');
@@ -826,6 +848,7 @@ export class Interactions {
     else if (target.kind === 'drawer') this.toggleDrawer(target.drawer);
     else if (target.kind === 'door') this.toggleDoor(target.door);
     else if (target.kind === 'curtain') this.toggleCurtain(target.sim);
+    else if (target.kind === 'prop') target.prop.onActivate();
     else if (target.kind === 'thing') this.physics.poke(target.thing, target.point, this.raycaster.ray.direction);
   }
 
@@ -1174,6 +1197,12 @@ export class Interactions {
       const h = this.raycaster.intersectObject(l.proxy, false)[0];
       if (h && h.distance <= firstDist + 0.004 && (!best || h.distance < best.dist)) best = { kind: 'link', spot: l, dist: h.distance };
     }
+    // dynamic interactive props (e.g. GameTiger handheld on the desk)
+    for (const p of this.props) {
+      if (!p.object.visible) continue;
+      const h = this.raycaster.intersectObject(p.object, true)[0];
+      if (h && h.distance <= firstDist + 0.008 && (!best || h.distance < best.dist)) best = { kind: 'prop', prop: p, dist: h.distance };
+    }
     if (!at) return best;
     const model = this.modelAt(at.point, at.tol, best && this.nodeOf(best));
     if (best) return model ? { ...best, model } : best;
@@ -1188,6 +1217,7 @@ export class Interactions {
       case 'door': return t.door.root;
       case 'curtain': return t.sim.half;
       case 'link': return t.spot.node;
+      case 'prop': return t.prop.object;
       case 'thing': return t.thing.kind === 'monitor' ? t.thing.object : t.thing.kind === 'loose' ? t.thing.loose.src.node : null;
       case 'model': return null;
     }
@@ -1205,6 +1235,7 @@ export class Interactions {
     if (t.kind === 'drawer') return { title: t.drawer.hint, action: t.drawer.target > 0.5 ? 'Click to close' : 'Click to open' };
     if (t.kind === 'door') return { title: t.door.hint, action: t.door.target > 0.5 ? 'Click to close' : 'Click to open' };
     if (t.kind === 'thing') return { title: t.thing.hint, action: t.thing.action };
+    if (t.kind === 'prop') return { title: t.prop.title, action: t.prop.action };
     if (t.kind === 'curtain') return { title: 'Curtain', action: `${t.sim.open ? 'Click to draw it closed' : 'Click to draw it open'}, drag to pull it` };
     return { title: t.spot.link.title, action: 'Click to visit' };
   }
@@ -1262,7 +1293,7 @@ export class Interactions {
 
     // hover (about 30 times a second)
     this.pickClock += dt;
-    if (this.viewer.planView) this.hover = null;
+    if (this.viewer.planView || !this.viewer.controls.enabled) this.hover = null;
     else if (this.pickClock > 1 / 30) {
       this.pickClock = 0;
       const locked = this.viewer.controls.locked;

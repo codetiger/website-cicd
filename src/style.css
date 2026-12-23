@@ -443,3 +443,36 @@ body.plan .pick-hint, .pick-hint[hidden] { display: none; }
 .bp-link-arrow { transition: transform 0.15s; }
 .bp-link:hover .bp-link-arrow, .bp-link.is-hover .bp-link-arrow { transform: translateX(3px); }
 .bp-link-url { color: var(--muted); font-size: 11px; text-align: center; opacity: 0.8; }
+
+/* GameTiger 3D handheld close-up HUD */
+body.gametiger-open .time,
+body.gametiger-open .stick,
+body.gametiger-open #hud { opacity: 0; pointer-events: none; transition: opacity 0.2s ease; }
+
+.gt-hud {
+  position: fixed; left: 50%; bottom: calc(18px + var(--safe-b)); transform: translateX(-50%);
+  z-index: 12; max-width: calc(100vw - 24px);
+}
+.gt-hud[hidden] { display: none; }
+.gt-hud-bar {
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap; justify-content: center;
+  padding: 9px 14px; border-radius: 14px;
+  background: rgb(18 20 24 / 0.92); border: 1px solid rgb(255 255 255 / 0.14);
+  box-shadow: 0 10px 36px rgb(0 0 0 / 0.45);
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  color: var(--text); font-size: 12px;
+}
+.gt-hud-title { display: flex; flex-direction: column; gap: 2px; }
+.gt-hud-title strong { font-size: 13px; letter-spacing: 0.01em; }
+.gt-hud-sub { color: var(--muted); font-size: 11px; }
+.gt-hud-actions { display: flex; align-items: center; gap: 8px; }
+.gt-btn {
+  font: inherit; font-weight: 600; font-size: 12px; text-decoration: none;
+  padding: 6px 11px; border-radius: 8px; cursor: pointer;
+  color: var(--text); background: rgb(255 255 255 / 0.08);
+  border: 1px solid rgb(255 255 255 / 0.12);
+  transition: background 0.15s, border-color 0.15s;
+}
+.gt-btn:hover { background: rgb(255 255 255 / 0.14); border-color: rgb(255 255 255 / 0.22); }
+.gt-btn-primary { color: #1a1408; background: var(--accent); border-color: transparent; }
+.gt-btn-primary:hover { background: #f6c778; }

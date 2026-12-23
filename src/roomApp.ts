@@ -113,8 +113,11 @@ async function apply(source: RoomSource) {
     if (firstLoad && cam && look) viewer.controls.setPose(cam, look);
     if (firstLoad && params.has('rt')) void startPathTrace();
     $('time-now').onclick = () => sun && setTime(nowMinutes());
-    // The room has painted once; let the loading overlay clear before fetching the character.
-    if (firstLoad) window.setTimeout(startCharacter, 350);
+    // The room has painted once; let the loading overlay clear before fetching the character & desk gadgets.
+    if (firstLoad) {
+      window.setTimeout(startCharacter, 350);
+      window.setTimeout(startHandheld, 200);
+    }
     firstLoad = false;
   } catch (err) {
     console.error('[room] failed to load room:', err);
@@ -244,6 +247,7 @@ helpToggle.onclick = () => {
   helpToggle.setAttribute('aria-expanded', String(!more.hidden));
 };
 window.addEventListener('keydown', (e) => {
+  if (!viewer.controls.enabled) return;
   if (!viewer.controls.locked && e.target instanceof Element && e.target.closest('a, button, input, select, textarea, [contenteditable]')) return;
   if (e.code === 'KeyR' && !e.metaKey && !e.ctrlKey && !e.altKey) resetAll();
   if (e.code === 'KeyB') viewer.toggleHelpers();
@@ -274,6 +278,12 @@ function startCharacter() {
       .then(() => { if (charParam !== 'limp') document.body.classList.add('character-controls'); })
       .catch((e) => console.error('[room] character:', e));
   }
+}
+
+function startHandheld() {
+  void import('./games/gametiger')
+    .then((m) => m.startGameTiger(viewer, interactions))
+    .catch((e) => console.error('[room] gametiger:', e));
 }
 
 // Live reload: editing room/room.yaml or a component file rebuilds the scene and keeps the camera where it is.

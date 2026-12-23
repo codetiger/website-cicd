@@ -14,7 +14,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = path.join(ROOT, 'dist');
 
 // Top-level dist/ dirs already minified by their own bundler (`assets` is the room's Vite output).
-const EXCLUDE_TOPLEVEL = new Set(['blog', 'avarta', 'resume', 'earth', 'assets']);
+const EXCLUDE_TOPLEVEL = new Set(['blog', 'avarta', 'resume', 'earth', 'assets', 'gametiger']);
 // extension -> minifier kind
 const EXT = { '.html': 'html', '.css': 'css', '.js': 'js' };
 
