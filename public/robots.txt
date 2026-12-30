@@ -4,3 +4,4 @@ Allow: /
 
 Sitemap: https://codetiger.in/sitemap.xml
 Sitemap: https://codetiger.in/blog/sitemap-index.xml
+Sitemap: https://codetiger.in/gametiger/sitemap.xml

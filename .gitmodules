@@ -18,3 +18,7 @@
 	path = projects/vishwakarma
 	url = git@github.com:codetiger/vishwakarma.git
 	branch = main
+[submodule "projects/gametiger"]
+	path = projects/gametiger
+	url = https://github.com/GameTiger-console/web.git
+	branch = main

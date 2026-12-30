@@ -227,7 +227,7 @@ export async function startGameTiger(viewer: Viewer, interactions: Interactions)
       </div>
       <div class="gt-hud-actions">
         <button type="button" class="gt-btn" data-act="reset" title="Reboot GameTiger OS">Reset</button>
-        <a class="gt-btn" href="/blog/my-first-attempt-on-pcb-designing-based-on-rp2040/" target="_blank" rel="noopener">Build story ↗</a>
+        <a class="gt-btn" href="/gametiger/" target="_blank" rel="noopener">Website ↗</a>
         <button type="button" class="gt-btn gt-btn-primary" data-act="close">Put down</button>
       </div>
     </div>

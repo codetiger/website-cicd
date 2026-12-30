@@ -7,8 +7,9 @@
 #   /resume/         projects/resume       Vite (game + static résumé), base "/resume/"
 #   /tamil/          projects/tamil        Rust wasm, static (no bundler)
 #   /earth/          projects/vishwakarma  Vite viewer, tiles + labels streamed from R2
+#   /gametiger/      projects/gametiger    Zola static site (coexists with public/gametiger/*.wasm)
 #
-# Needs node + npm, rust + wasm-pack. MINIFY=0 skips the minify pass.
+# Needs node + npm, rust + wasm-pack, zola. MINIFY=0 skips the minify pass.
 # GTM_ID=GTM-XXXXXXX adds that Google Tag Manager container to every page (scripts/analytics.mjs);
 # unset (the default outside the deploy) adds none.
 set -euo pipefail
@@ -24,7 +25,8 @@ if [ ! -f projects/blog/package.json ] \
   || [ ! -f projects/avarta/web/package.json ] \
   || [ ! -f projects/resume/package.json ] \
   || [ ! -f projects/tamil/wasm/Cargo.toml ] \
-  || [ ! -f projects/vishwakarma/web/package.json ]; then
+  || [ ! -f projects/vishwakarma/web/package.json ] \
+  || [ ! -f projects/gametiger/config.toml ]; then
   echo "==> Initializing submodules"
   git submodule update --init --recursive
 fi
@@ -79,6 +81,30 @@ echo "==> earth (Vite) -> /earth/"
 )
 mkdir -p "$DIST/earth"
 cp -R projects/vishwakarma/web/dist/. "$DIST/earth/"
+
+echo "==> gametiger (Zola) -> /gametiger/"
+: "${GAMETIGER_BASE_URL:=https://codetiger.in/gametiger}"
+(cd projects/gametiger && zola build --base-url "$GAMETIGER_BASE_URL" --output-dir public --force)
+mkdir -p "$DIST/gametiger"
+# Coexists with public/gametiger/{gametiger.js,gametiger.wasm} copied by the room build.
+cp -R projects/gametiger/public/. "$DIST/gametiger/"
+rm -f "$DIST/gametiger/robots.txt"
+# Markdown content in projects/gametiger uses root-relative /apps/, /img/, /demos/, etc.
+# Rewrite those to /gametiger/... so all links and images resolve under the subpath mount.
+node --input-type=module -e '
+  import fs from "node:fs";
+  import path from "node:path";
+  const root = process.argv[1];
+  const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => {
+    const p = path.join(d, e.name);
+    return e.isDirectory() ? walk(p) : e.name.endsWith(".html") ? [p] : [];
+  });
+  for (const file of walk(root)) {
+    const src = fs.readFileSync(file, "utf8");
+    const out = src.replace(/\b(href|src)=("|\x27)\/(?!\/|gametiger(?:\/|\2))/g, "$1=$2/gametiger/");
+    if (out !== src) fs.writeFileSync(file, out);
+  }
+' "$DIST/gametiger"
 
 echo "==> Analytics"
 node scripts/analytics.mjs

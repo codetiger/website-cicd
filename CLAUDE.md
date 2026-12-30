@@ -25,7 +25,7 @@ public/                             copied into dist/ by Vite:
   404.html, robots.txt, sitemap.xml   site-wide SEO files (see below)
   og.jpg, favicon.svg, *.png          link-preview image and icons, shared by the other pages
 scripts/                            build.sh + minify.mjs (site); *.ts (room tooling, run with tsx)
-projects/                           submodules: blog, avarta, resume, tamil, vishwakarma
+projects/                           submodules: blog, avarta, resume, tamil, vishwakarma, gametiger
 human/                              Python: parametric rigged humans (YAML -> .glb), not in the site build yet
 ```
 
@@ -40,7 +40,7 @@ npm run bake       # raytraced lighting -> public/room-bake.bin (~25 s). -- --th
 npm run schema     # regenerate room/*.schema.json after changing src/room/schema.ts
 npm run motions    # Mixamo clips in human/clips/ (git-ignored) -> public/humans/buddy.motions.json
 
-./scripts/build.sh                    # whole site -> dist/ (needs rust + wasm-pack); MINIFY=0 skips minify
+./scripts/build.sh                    # whole site -> dist/ (needs rust + wasm-pack + zola); MINIFY=0 skips minify
 python3 -m http.server 8000 -d dist   # serve it at the root so /blog/ etc. resolve
 
 git submodule update --init --recursive                 # first checkout
@@ -86,6 +86,7 @@ cd human && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 | `/resume/` | `projects/resume` (`master`) | Vite, base `/resume/` (game `index.html` + static `resume.html`) |
 | `/tamil/` | `projects/tamil` | wasm-pack, flat copy of `web/` (relative paths) |
 | `/earth/` | `projects/vishwakarma` | `web/` Vite, base `./` |
+| `/gametiger/` | `projects/gametiger` | Zola (`--base-url https://codetiger.in/gametiger`; coexists with `public/gametiger/*.wasm`) |
 
 - Mount paths only work because of each project's base config. Moving a mount means changing
   its base in its own repo.
